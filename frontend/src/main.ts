@@ -1,0 +1,761 @@
+import "./style.css";
+import {
+  apiGetMeta,
+  apiPostChat,
+  apiPostEstimate,
+  type CalcResult,
+  type EstimatePayload,
+  type Meta,
+} from "./api";
+
+// ============================================================
+// 命名慣例
+//   - DOM 參照：el 前綴（elChat / elQuick / elFreeText …）
+//   - UI 建構：render 前綴；事件提交：commit 前綴
+//   - 表單狀態 form 之 key 為 snake_case（對齊後端），其餘 camelCase
+//   - log 分類：[flow] 流程、[api] 通訊（於 api.ts）
+// ============================================================
+
+function logFlow(message: string, ...rest: unknown[]): void {
+  console.info(`%c[flow] ${message}`, "color:#7c5cff", ...rest);
+}
+
+// ---------- 狀態 ----------
+const form: Partial<EstimatePayload> = {
+  newlywed: false,
+  marriage_after_115: false,
+  num_children: 0,
+  has_post_115_newborn: false,
+  disadvantage: "none",
+  social_disadvantage: false,
+};
+const displayValues: Record<string, string> = {};
+const answeredIds = new Set<string>();
+let meta: Meta | null = null;
+let questionIndex = 0;
+let lastResultEl: HTMLElement | null = null;
+
+// ---------- 問題定義 ----------
+interface Choice {
+  label: string;
+  set: Partial<EstimatePayload>;
+  display: string;
+}
+interface Question {
+  id: string;
+  panelLabel?: string;
+  prompt: string;
+  kind: "county" | "district" | "choice" | "number";
+  choices?: Choice[];
+  placeholder?: string;
+  applyNumber?: (value: number) => void;
+  panelValue?: () => string;
+  when?: () => boolean;
+}
+
+const yesNoChoices = (
+  field: keyof EstimatePayload,
+  yes: string,
+  no: string,
+): Choice[] => [
+  { label: yes, set: { [field]: true } as Partial<EstimatePayload>, display: yes },
+  { label: no, set: { [field]: false } as Partial<EstimatePayload>, display: no },
+];
+
+const QUESTIONS: Question[] = [
+  { id: "county", panelLabel: "租屋縣市", prompt: "你在哪個縣市租屋？", kind: "county" },
+  {
+    id: "district",
+    panelLabel: "行政區",
+    prompt: "你租屋在哪一個行政區？（此縣市補貼金額依區而定）",
+    kind: "district",
+    when: () =>
+      !!meta &&
+      Object.prototype.hasOwnProperty.call(meta.district_counties, form.county as string),
+  },
+  {
+    id: "age",
+    panelLabel: "年齡",
+    prompt: "你今年幾歲？",
+    kind: "number",
+    placeholder: "例如 28",
+    applyNumber: (value) => (form.age = value),
+    panelValue: () => `${form.age} 歲`,
+  },
+  {
+    id: "marital",
+    panelLabel: "婚姻狀態",
+    prompt: "你的婚姻狀態是？",
+    kind: "choice",
+    choices: [
+      { label: "未婚 / 單身", set: { married: false, newlywed: false }, display: "未婚" },
+      {
+        label: "已婚・2 年內新婚（115 年後登記）",
+        set: { married: true, newlywed: true, marriage_after_115: true },
+        display: "新婚（115後登記）",
+      },
+      {
+        label: "已婚・2 年內新婚（114 年底前登記）",
+        set: { married: true, newlywed: true, marriage_after_115: false },
+        display: "新婚（114前登記）",
+      },
+      {
+        label: "已婚・結婚逾 2 年",
+        set: { married: true, newlywed: false },
+        display: "已婚・非新婚",
+      },
+    ],
+  },
+  {
+    id: "num_children",
+    panelLabel: "未成年子女",
+    prompt: "你有幾名未成年子女？（含胎兒；沒有請填 0）",
+    kind: "number",
+    placeholder: "例如 0",
+    applyNumber: (value) => (form.num_children = value),
+    panelValue: () => `${form.num_children} 名`,
+  },
+  {
+    id: "has_post_115_newborn",
+    prompt: "其中是否有 115 年 1 月 1 日以後出生的新生兒？（影響加碼倍數）",
+    kind: "choice",
+    when: () => (form.num_children ?? 0) > 0,
+    choices: yesNoChoices("has_post_115_newborn", "有", "沒有"),
+  },
+  {
+    id: "disadvantage",
+    panelLabel: "經濟弱勢身分",
+    prompt: "家庭是否具低收入戶或中低收入戶身分？",
+    kind: "choice",
+    choices: [
+      { label: "皆無", set: { disadvantage: "none" }, display: "無" },
+      { label: "中低收入戶", set: { disadvantage: "mid_low_income" }, display: "中低收入戶" },
+      { label: "低收入戶", set: { disadvantage: "low_income" }, display: "低收入戶" },
+    ],
+  },
+  {
+    id: "social_disadvantage",
+    panelLabel: "社會弱勢",
+    prompt: "是否具社會弱勢身分？（如身心障礙、原住民、特殊境遇家庭等）",
+    kind: "choice",
+    choices: yesNoChoices("social_disadvantage", "是", "否"),
+  },
+  {
+    id: "household_size",
+    panelLabel: "家庭人數",
+    prompt: "你的家庭成員共幾人？（含本人）",
+    kind: "number",
+    placeholder: "例如 1",
+    applyNumber: (value) => (form.household_size = value),
+    panelValue: () => `${form.household_size} 人`,
+  },
+  {
+    id: "monthly_income_total",
+    panelLabel: "家庭月所得",
+    prompt: "家庭每月總所得大約多少元？（全家合計）",
+    kind: "number",
+    placeholder: "例如 30000",
+    applyNumber: (value) => (form.monthly_income_total = value),
+    panelValue: () => `${(form.monthly_income_total ?? 0).toLocaleString()} 元`,
+  },
+  {
+    id: "owns_home",
+    panelLabel: "自有住宅",
+    prompt: "家庭成員是否有自有住宅？",
+    kind: "choice",
+    choices: yesNoChoices("owns_home", "有", "沒有"),
+  },
+  {
+    id: "housing_legal",
+    panelLabel: "房屋合法性",
+    prompt: "租屋是否為合法住宅（有房屋稅籍、已保存登記或有合法證明）？",
+    kind: "choice",
+    choices: [
+      { label: "是，合法住宅", set: { housing_legal: true }, display: "合法" },
+      { label: "否 / 不確定（如頂加、違建）", set: { housing_legal: false }, display: "非合法/不確定" },
+    ],
+  },
+  {
+    id: "other_housing_subsidy",
+    panelLabel: "其他住宅補助",
+    prompt: "你目前是否正在領取其他政府住宅補助（社宅、包租代管等）？",
+    kind: "choice",
+    choices: yesNoChoices("other_housing_subsidy", "有", "沒有"),
+  },
+];
+
+const PANEL_QUESTIONS = QUESTIONS.filter((q) => q.panelLabel);
+
+// ---------- DOM 參照與工具 ----------
+let elChat: HTMLDivElement;
+let elQuick: HTMLDivElement;
+let elFreeText: HTMLInputElement;
+let elPanel: HTMLDivElement;
+let elCount: HTMLSpanElement;
+
+function createEl<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className = "",
+  text = "",
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function createPill(label: string, onClick: () => void): HTMLButtonElement {
+  const button = createEl(
+    "button",
+    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 transition hover:border-brand hover:text-brand",
+    label,
+  );
+  button.onclick = onClick;
+  return button;
+}
+
+function scrollChat(): void {
+  elChat.scrollTop = elChat.scrollHeight;
+}
+
+function appendBotBubble(text: string): HTMLDivElement {
+  const bubble = createEl(
+    "div",
+    "bubble max-w-[85%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800",
+    text,
+  );
+  elChat.appendChild(bubble);
+  scrollChat();
+  return bubble;
+}
+
+function appendUserBubble(text: string): void {
+  const wrapper = createEl("div", "flex justify-end");
+  wrapper.appendChild(
+    createEl(
+      "div",
+      "bubble max-w-[85%] rounded-2xl rounded-tr-sm bg-brand px-4 py-2.5 text-[15px] text-white",
+      text,
+    ),
+  );
+  elChat.appendChild(wrapper);
+  scrollChat();
+}
+
+// ---------- 右側面板（含每項「修改」）----------
+function renderPanel(): void {
+  elPanel.replaceChildren();
+  const visibleQuestions = PANEL_QUESTIONS.filter((q) => !q.when || q.when());
+  let filledCount = 0;
+  for (const question of visibleQuestions) {
+    const isFilled = displayValues[question.id] !== undefined;
+    if (isFilled) filledCount++;
+    const isCurrent = currentQuestionId() === question.id;
+    const row = createEl(
+      "div",
+      "flex items-center justify-between border-b border-gray-100 py-2.5 text-sm",
+    );
+    row.appendChild(createEl("span", "text-gray-600", question.panelLabel!));
+
+    const right = createEl("div", "flex items-center gap-2");
+    right.appendChild(
+      createEl(
+        "span",
+        isFilled
+          ? "font-medium text-gray-900"
+          : isCurrent
+            ? "text-brand"
+            : "text-gray-300",
+        isFilled ? displayValues[question.id] : isCurrent ? "詢問中…" : "尚未提供",
+      ),
+    );
+    if (isFilled) {
+      const editButton = createEl("button", "text-xs text-brand hover:underline", "修改");
+      editButton.onclick = () => editField(question.id);
+      right.appendChild(editButton);
+    }
+    row.appendChild(right);
+    elPanel.appendChild(row);
+  }
+  elCount.textContent = `${filledCount} / ${visibleQuestions.length} 項`;
+}
+
+// ---------- 流程 ----------
+function currentQuestion(): Question | null {
+  let index = questionIndex;
+  while (index < QUESTIONS.length) {
+    const question = QUESTIONS[index];
+    if (!question.when || question.when()) {
+      questionIndex = index;
+      return question;
+    }
+    index++;
+  }
+  questionIndex = QUESTIONS.length;
+  return null;
+}
+
+function currentQuestionId(): string | null {
+  const question = QUESTIONS[questionIndex];
+  if (!question) return null;
+  if (question.when && !question.when()) return null;
+  return question.id;
+}
+
+function goToNextUnanswered(): void {
+  for (let i = 0; i < QUESTIONS.length; i++) {
+    const question = QUESTIONS[i];
+    if (question.when && !question.when()) continue;
+    if (!answeredIds.has(question.id)) {
+      questionIndex = i;
+      askNextQuestion();
+      return;
+    }
+  }
+  questionIndex = QUESTIONS.length;
+  void submitEstimate();
+}
+
+function proceed(): void {
+  goToNextUnanswered();
+}
+
+function renderQuickControls(question: Question): void {
+  if (question.kind === "choice") renderChoiceButtons(question);
+  else if (question.kind === "county") renderCountyPicker();
+  else if (question.kind === "district") renderDistrictPicker();
+}
+
+// resume=true 用於插話後回到原題目
+function presentQuestion(question: Question, resume = false): void {
+  elQuick.replaceChildren();
+  appendBotBubble(resume ? `我們回到剛才的問題：${question.prompt}` : question.prompt);
+  configureInputBar(question);
+  renderQuickControls(question);
+  renderPanel();
+}
+
+function askNextQuestion(): void {
+  const question = currentQuestion();
+  if (!question) {
+    void submitEstimate();
+    return;
+  }
+  logFlow(`詢問 ${question.id}`);
+  presentQuestion(question);
+}
+
+// ---------- 提交答案 ----------
+function commitChoice(question: Question, choice: Choice): void {
+  Object.assign(form, choice.set);
+  if (question.panelLabel) displayValues[question.id] = choice.display;
+  answeredIds.add(question.id);
+  logFlow(`回答 ${question.id} =`, choice.set);
+  appendUserBubble(choice.label);
+  proceed();
+}
+
+function commitSelection(questionId: string, value: string): void {
+  (form as Record<string, unknown>)[questionId] = value;
+  displayValues[questionId] = value;
+  answeredIds.add(questionId);
+  if (questionId === "county") resetDistrict();
+  logFlow(`回答 ${questionId} = ${value}`);
+  appendUserBubble(value);
+  proceed();
+}
+
+function commitNumber(question: Question, value: number): void {
+  question.applyNumber!(value);
+  displayValues[question.id] = question.panelValue!();
+  answeredIds.add(question.id);
+  logFlow(`回答 ${question.id} = ${value}`);
+  appendUserBubble(String(value));
+  proceed();
+}
+
+function resetDistrict(): void {
+  delete form.district;
+  delete displayValues.district;
+  answeredIds.delete("district");
+}
+
+function editField(questionId: string): void {
+  const index = QUESTIONS.findIndex((q) => q.id === questionId);
+  if (index < 0) return;
+  if (lastResultEl) {
+    lastResultEl.remove();
+    lastResultEl = null;
+  }
+  questionIndex = index;
+  logFlow(`修改 ${questionId}`);
+  askNextQuestion();
+}
+
+// ---------- 選項元件（顯示於輸入框上方）----------
+function renderChoiceButtons(question: Question): void {
+  for (const choice of question.choices!) {
+    elQuick.appendChild(createPill(choice.label, () => commitChoice(question, choice)));
+  }
+}
+
+function renderCountyPicker(): void {
+  for (const name of ["臺北市", "新北市", "桃園市"]) {
+    elQuick.appendChild(createPill(name, () => commitSelection("county", name)));
+  }
+  const select = createEl(
+    "select",
+    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700",
+  );
+  const placeholder = createEl("option", "", "其他縣市…");
+  placeholder.value = "";
+  select.appendChild(placeholder);
+  for (const name of meta!.counties) {
+    const option = createEl("option", "", name);
+    option.value = name;
+    select.appendChild(option);
+  }
+  select.onchange = () => {
+    if (select.value) commitSelection("county", select.value);
+  };
+  elQuick.appendChild(select);
+}
+
+function renderDistrictPicker(): void {
+  const districts = meta!.district_counties[form.county as string] ?? [];
+  const select = createEl(
+    "select",
+    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700",
+  );
+  const placeholder = createEl("option", "", "請選擇行政區…");
+  placeholder.value = "";
+  select.appendChild(placeholder);
+  for (const district of districts) {
+    const option = createEl("option", "", district);
+    option.value = district;
+    select.appendChild(option);
+  }
+  select.onchange = () => {
+    if (select.value) commitSelection("district", select.value);
+  };
+  elQuick.appendChild(select);
+}
+
+// ---------- 常駐輸入框（一律顯示於對話框底部）----------
+function configureInputBar(question: Question): void {
+  // 一律 text：數字題也要能打中文插話問問題（type=number 會擋中文）
+  elFreeText.type = "text";
+  elFreeText.value = "";
+  if (question.kind === "number") {
+    elFreeText.placeholder = `${question.placeholder ?? "請輸入數字"}（也可以打字問我問題）`;
+    if (question.id === "household_size") {
+      elFreeText.value = String(1 + (form.married ? 1 : 0) + (form.num_children ?? 0));
+    }
+  } else {
+    elFreeText.placeholder = "點上方選項回答，或隨時打字問我問題…";
+  }
+  elFreeText.focus();
+}
+
+function matchChoice(question: Question, text: string): Choice | null {
+  const choices = question.choices ?? [];
+  const exact = choices.find((c) => c.label === text || c.display === text);
+  if (exact) return exact;
+  const partial = choices.filter((c) => c.label.includes(text) || text.includes(c.display));
+  return partial.length === 1 ? partial[0] : null;
+}
+
+function normalizeCountyText(text: string): string {
+  return text.replace(/台/g, "臺");
+}
+
+function resolveCounty(text: string): string | null {
+  const target = normalizeCountyText(text);
+  const list = meta!.counties;
+  return (
+    list.find((c) => c === target) ??
+    list.find((c) => c.includes(target) || target.includes(c)) ??
+    null
+  );
+}
+
+function resolveDistrict(text: string): string | null {
+  const districts = meta!.district_counties[form.county as string] ?? [];
+  return (
+    districts.find((d) => d === text) ??
+    districts.find((d) => d.includes(text) || text.includes(d)) ??
+    null
+  );
+}
+
+function parseNumber(text: string): number | null {
+  if (text === "") return null;
+  const value = Number(text.replace(/,/g, ""));
+  return Number.isNaN(value) || value < 0 ? null : value;
+}
+
+// 嘗試把輸入視為「目前題目的答案」；成功提交回傳 true，否則 false。
+function tryCommitAnswer(question: Question, raw: string): boolean {
+  if (question.kind === "number") {
+    const value = parseNumber(raw);
+    if (value === null) return false;
+    commitNumber(question, value);
+    return true;
+  }
+  if (question.kind === "county") {
+    const matched = resolveCounty(raw);
+    if (!matched) return false;
+    commitSelection("county", matched);
+    return true;
+  }
+  if (question.kind === "district") {
+    const matched = resolveDistrict(raw);
+    if (!matched) return false;
+    commitSelection("district", matched);
+    return true;
+  }
+  const choice = matchChoice(question, raw);
+  if (!choice) return false;
+  commitChoice(question, choice);
+  return true;
+}
+
+// 插話：先回答使用者的自由提問，再自動回到原本的題目。
+async function handleInterruption(text: string): Promise<void> {
+  appendUserBubble(text);
+  elFreeText.value = "";
+  logFlow("插話（自由提問）", text);
+  const thinking = appendBotBubble("（讓我想想…）");
+  try {
+    const reply = await apiPostChat(text);
+    thinking.remove();
+    appendBotBubble(reply.answer);
+    if (reply.sources.length) {
+      appendBotBubble(`官方依據：${reply.sources.join("、")}`);
+    }
+  } catch {
+    thinking.remove();
+    appendBotBubble("問答服務暫時無法連線，請稍後再試。");
+  }
+  const question = currentQuestion();
+  if (question) presentQuestion(question, true);
+}
+
+function onFreeTextSubmit(): void {
+  const raw = elFreeText.value.trim();
+  if (!raw) return;
+  const question = currentQuestion();
+  // 先試著當作「目前題目的答案」；不是答案就當作插話對話。
+  if (question && tryCommitAnswer(question, raw)) return;
+  void handleInterruption(raw);
+}
+
+// ---------- 送出試算 ----------
+async function submitEstimate(): Promise<void> {
+  appendBotBubble("好的，我幫你估算中…");
+  const payload: EstimatePayload = {
+    county: form.county!,
+    district: form.district ?? null,
+    age: form.age!,
+    married: form.married ?? false,
+    newlywed: form.newlywed ?? false,
+    marriage_after_115: form.marriage_after_115 ?? false,
+    num_children: form.num_children ?? 0,
+    has_post_115_newborn: form.has_post_115_newborn ?? false,
+    owns_home: form.owns_home ?? false,
+    monthly_income_total: form.monthly_income_total!,
+    household_size: form.household_size ?? null,
+    housing_legal: form.housing_legal ?? true,
+    other_housing_subsidy: form.other_housing_subsidy ?? false,
+    disadvantage: form.disadvantage ?? "none",
+    social_disadvantage: form.social_disadvantage ?? false,
+  };
+  try {
+    const result = await apiPostEstimate(payload);
+    renderResult(result);
+  } catch {
+    appendBotBubble("估算服務暫時無法連線，請確認後端已啟動後重新整理再試。");
+  }
+}
+
+function renderResult(result: CalcResult): void {
+  const wrap = createEl("div", "space-y-2");
+  const card = createEl(
+    "div",
+    "bubble rounded-2xl border border-gray-200 bg-white p-4 shadow-sm",
+  );
+  if (result.eligible && result.estimated_amount !== null) {
+    card.appendChild(createEl("div", "text-sm text-gray-500", "初步估算・每月最高補貼"));
+    card.appendChild(
+      createEl(
+        "div",
+        "my-1 text-3xl font-bold text-brand",
+        `約 ${result.estimated_amount.toLocaleString()} 元`,
+      ),
+    );
+    card.appendChild(
+      createEl("div", "mb-3 text-xs text-gray-400", `第 ${result.level} 級・規則版本 ${result.rule_version}`),
+    );
+  } else {
+    card.appendChild(
+      createEl("div", "my-1 text-xl font-bold text-red-600", "依你提供的資訊，初步不符合申請資格"),
+    );
+    const list = createEl("ul", "mb-3 mt-1 list-disc pl-5 text-sm text-gray-700");
+    for (const reason of result.ineligible_reasons) list.appendChild(createEl("li", "", reason));
+    card.appendChild(list);
+  }
+
+  const stepsBox = createEl("div", "space-y-1.5 rounded-xl bg-gray-50 p-3 text-sm");
+  stepsBox.appendChild(createEl("div", "mb-1 font-medium text-gray-700", "計算與判定依據"));
+  for (const step of result.steps) {
+    const row = createEl("div", "flex items-start gap-2 text-gray-700");
+    row.appendChild(
+      createEl("span", "mt-0.5 shrink-0 rounded bg-brand-soft px-1.5 text-xs text-brand", step.label),
+    );
+    const detail = createEl("span", "", step.detail);
+    if (step.source_url) {
+      const link = createEl("a", "ml-1 text-xs text-brand underline", "來源");
+      link.href = step.source_url;
+      link.target = "_blank";
+      detail.append(" ", link);
+    }
+    row.appendChild(detail);
+    stepsBox.appendChild(row);
+  }
+  card.appendChild(stepsBox);
+
+  if (result.warnings.length) {
+    const warnList = createEl("ul", "mt-2 list-disc pl-5 text-xs text-amber-700");
+    for (const warning of result.warnings) warnList.appendChild(createEl("li", "", warning));
+    card.appendChild(warnList);
+  }
+  card.appendChild(
+    createEl("div", "mt-3 border-t border-gray-100 pt-2 text-xs text-gray-400", result.disclaimer),
+  );
+  wrap.appendChild(card);
+  wrap.appendChild(
+    createEl(
+      "div",
+      "text-xs text-gray-400",
+      "想改哪一項？點右側「已收集的資料」旁的「修改」即可重算。",
+    ),
+  );
+  elChat.appendChild(wrap);
+  lastResultEl = wrap;
+  scrollChat();
+
+  elQuick.replaceChildren(createPill("全部重新試算", () => location.reload()));
+}
+
+// ---------- 版面 ----------
+function buildLayout(): void {
+  const app = document.getElementById("app")!;
+  app.innerHTML = `
+  <header class="border-b border-gray-200 bg-white">
+    <div class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+      <div class="flex items-center gap-3">
+        <div class="grid h-11 w-11 place-items-center rounded-xl bg-brand text-lg font-bold text-white">租</div>
+        <div>
+          <div class="font-bold text-gray-900">租補查詢助手</div>
+          <div class="text-xs text-gray-500">300 億中央擴大租金補貼・查詢助手</div>
+        </div>
+      </div>
+      <span class="rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-700">非官方工具・僅供參考</span>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-5xl px-4 py-8">
+    <h1 class="text-center text-3xl font-bold text-gray-900">回答幾個問題，<span class="text-brand">3 分鐘</span>估算你的租金補貼</h1>
+    <p class="mt-2 text-center text-sm text-gray-500">不需要身分證號，不會儲存你的資料。試算結果附完整計算式與官方來源。</p>
+
+    <div class="mt-8 grid gap-5 md:grid-cols-[1.4fr_1fr]">
+      <section class="flex flex-col rounded-2xl border border-gray-200 bg-white">
+        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500">對話區</div>
+        <div id="chat" class="flex h-[400px] flex-col gap-2.5 overflow-y-auto px-4 py-4"></div>
+        <div id="quick" class="flex flex-wrap gap-2 px-4"></div>
+        <div class="flex items-center gap-2 border-t border-gray-100 px-4 py-3 mt-3">
+          <input id="freetext" type="text" placeholder="也可以直接輸入回答…"
+            class="flex-1 rounded-full border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand" />
+          <button id="send" aria-label="送出"
+            class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand text-white transition hover:bg-brand-dark">↑</button>
+        </div>
+      </section>
+
+      <aside class="rounded-2xl border border-gray-200 bg-white p-4">
+        <div class="mb-1 flex items-center justify-between">
+          <span class="text-sm font-medium text-gray-700">已收集的資料</span>
+          <span id="count" class="text-sm text-gray-400">0 / 0 項</span>
+        </div>
+        <div id="panel"></div>
+        <div class="mt-3 text-xs text-gray-400">🔒 全程不會要求身分證號或銀行帳戶資料</div>
+      </aside>
+    </div>
+
+    <footer class="mt-8 space-y-1 text-center text-xs text-gray-400">
+      <p>資料依據：三百億元中央擴大租金補貼作業規定（規則版本 <span id="ver">—</span>）。金額為估算，正式以各直轄市、縣（市）政府逐項核定結果為準。</p>
+      <p class="text-amber-600">⚠️ 防詐提醒：政府不會要求你操作 ATM、點擊簡訊連結或提供銀行密碼領補助。</p>
+    </footer>
+  </main>`;
+  elChat = document.getElementById("chat") as HTMLDivElement;
+  elQuick = document.getElementById("quick") as HTMLDivElement;
+  elFreeText = document.getElementById("freetext") as HTMLInputElement;
+  elPanel = document.getElementById("panel") as HTMLDivElement;
+  elCount = document.getElementById("count") as HTMLSpanElement;
+
+  const sendButton = document.getElementById("send") as HTMLButtonElement;
+  sendButton.onclick = onFreeTextSubmit;
+  elFreeText.onkeydown = (event) => {
+    if (event.key === "Enter") onFreeTextSubmit();
+  };
+}
+
+// ---------- 錯誤處理（避免白畫面）----------
+function showFatalError(message: string): void {
+  const app = document.getElementById("app");
+  if (app) {
+    app.innerHTML = `<div style="max-width:640px;margin:80px auto;padding:24px;border:1px solid #f0c0c0;border-radius:12px;background:#fff5f5;color:#7a2020;font-family:system-ui">
+      <div style="font-weight:700;font-size:18px;margin-bottom:8px">頁面發生錯誤</div>
+      <div style="font-size:14px">${message}</div>
+    </div>`;
+  }
+}
+
+function showBackendDown(): void {
+  elQuick.replaceChildren(createPill("重試連線", () => location.reload()));
+  appendBotBubble(
+    "無法連線到試算服務（後端未啟動）。請先於 backend 目錄執行 uvicorn app.main:app --port 8000，再點「重試連線」。",
+  );
+}
+
+window.addEventListener("error", (event) => {
+  console.error("[fatal] 未捕捉錯誤", event.error);
+  showFatalError(String(event.error?.message ?? event.message));
+});
+window.addEventListener("unhandledrejection", (event) => {
+  console.error("[fatal] 未處理的 Promise 拒絕", event.reason);
+});
+
+// ---------- 啟動 ----------
+async function boot(): Promise<void> {
+  buildLayout();
+  logFlow("版面已建立");
+  appendBotBubble(
+    "你好！我是租補查詢助手。回答幾個問題，我幫你估算 300 億中央租金補貼能領多少。過程中你也可以隨時打字問我租補問題，我回答完會回到原本的題目。全程不需要身分證號。",
+  );
+  try {
+    meta = await apiGetMeta();
+    (document.getElementById("ver") as HTMLElement).textContent = meta.rule_version;
+    logFlow(`meta 載入完成，規則版本 ${meta.rule_version}`);
+  } catch {
+    showBackendDown();
+    return;
+  }
+  askNextQuestion();
+}
+
+try {
+  void boot();
+} catch (error) {
+  console.error("[fatal] boot 失敗", error);
+  showFatalError(String(error));
+}

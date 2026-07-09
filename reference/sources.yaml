@@ -1,0 +1,97 @@
+# 租補政策文件來源清單（爬蟲與引用共用）
+# 抓取日：2026-07-09  |  由 ingest/crawl.py 依此清單下載
+#
+# 爬蟲可行性實測結論：
+#   - 各官方站可連線、無 robots.txt 限制。
+#   - 關鍵附表 PDF「有文字層」，可用 pypdf 直接解析（非掃描圖片，無需 OCR）。
+
+sources:
+  - name: 三百億元中央擴大租金補貼專案計畫作業規定（本文）
+    url: https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395
+    file: 作業規定_raw.html
+    format: html            # UTF-8；含條文（定義、級距、排除條件、所得倍數）
+    authoritative: true
+    version: "115-01-09"    # 修正日期 民國115年1月9日，發文字號 國署住字第1151002186號
+    note: 目前最新版本文，適合 RAG 與規則邏輯
+
+  - name: 作業規定附表一~五
+    url: https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW
+    file: 作業規定附表_115.pdf
+    format: pdf             # 有文字層，可解析
+    authoritative: true
+    version: "115-01-09"
+    note: >
+      附表一=所得門檻(3.0/3.5倍)、附表二=租金上限、附表三=弱勢認定、
+      附表四=各縣市各級距每月補貼金額(含行政區細分)、附表五=加碼倍數表。
+      精算金額之權威來源。
+
+  - name: 300億元中央擴大租金補貼專案計畫（核定本，歷史版）
+    url: https://www.nlma.gov.tw/uploads/files/609995de34a34cdb4eff00c31a9d4910.pdf
+    file: house300e_核定本.pdf
+    format: pdf
+    authoritative: false
+    version: "111-05"       # 民國111年5月，舊版，數字已過時，勿用於精算
+    note: 僅供沿革參考，數字以 115 年附表為準
+
+  - name: 國土管理署 300億租金補貼專案入口
+    url: https://has.nlma.gov.tw/house300e/
+    format: portal
+    note: 年度公告受理期間、申請入口
+
+  - name: 內政部不動產資訊平台 300億租金補貼專區
+    url: https://pip.moi.gov.tw/V3/B/SCRB0102.aspx
+    format: portal
+
+  - name: 新北市住宅補貼資訊服務網
+    url: https://nths.ntpc.gov.tw/
+    format: portal
+    note: 各縣市另有自辦加碼，之後補齊各縣市時使用
+
+# ============================================================
+# 爬蟲政策（實測 2026-07-09）
+# ============================================================
+crawl_policy:
+  glrs.moi.gov.tw:            # 內政部主管法規共用系統
+    robots: none             # 無 robots.txt（HTTP 404）→ 未設限
+    crawlable: true
+    note: 內政部主管之租屋法規大多在此，UTF-8 HTML，可解析；附件 PDF 有文字層
+  law.moj.gov.tw:            # 全國法規資料庫（法務部）
+    robots: "Disallow: /"    # 明確禁止爬蟲
+    crawlable: false
+    alternative: 官方「公開資料下載」批次 XML/JSON
+    license: 全國法規資料庫公開資料申請及使用規範（非專屬、免費；智財權屬法務部，須依規範標示、不得任意散布）
+    note: 民法等法務部主管法規改由開放資料取得，勿直接爬 law.moj.gov.tw
+
+# ============================================================
+# RAG 語料：租屋相關法規（依主管機關決定取得管道）
+# glrs=可爬；moj=改用開放資料。glrs 未確認 ID 者，上線前於 glrs 站內查號。
+# ============================================================
+laws:
+  - name: 住宅法
+    authority: 內政部
+    via: glrs                 # 內政部主管，可爬；moj pcode=D0070195（僅備查，勿爬）
+    note: 租金補貼之母法，第 9 章住宅補貼
+  - name: 租賃住宅市場發展及管理條例（租賃專法）
+    authority: 內政部
+    via: glrs
+    glrs_id: GL001049         # 已實測可抓
+    moj_pcode: D0060125
+    note: 押金上限 2 個月、提前終止、包租代管
+  - name: 住宅租賃定型化契約應記載及不得記載事項
+    authority: 內政部
+    via: glrs
+    glrs_id: GL000907
+    note: 不得記載「承租人不得申請租金補貼」等；租屋族權益高頻問題
+  - name: 住宅補貼作業規定（一般租金補貼）
+    authority: 內政部
+    via: glrs
+    note: 與 300 億專案並行之常態租金補貼，須釐清差異
+  - name: 民法（債編·租賃 第 421～463 條）
+    authority: 法務部
+    via: moj_opendata          # law.moj.gov.tw 禁爬 → 用開放資料 XML
+    moj_pcode: B0000001
+    note: 租賃契約、押租金、修繕義務、轉租、租賃物返還
+  - name: 土地法（第 97、99 條 租金/押金上限）
+    authority: 內政部
+    via: glrs                  # 內政部主管；moj pcode=D0060001
+    note: 城市房屋租金不得超過申報總價年息 10%、押金上限 2 個月

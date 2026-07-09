@@ -1,0 +1,138 @@
+"""FastAPI 進入點：把確定性試算引擎接成 API。
+
+端點：
+- GET  /api/health   → 健康檢查
+- GET  /api/meta     → 縣市清單、需選行政區之縣市與其行政區
+- POST /api/estimate → CalcInput → CalcResult
+
+所有請求皆記錄詳細 log（方法、路徑、耗時、狀態；試算另記輸入/輸出摘要），
+方便前後端溝通除錯。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from app.calc.engine import estimate
+from app.calc.loader import latest_ruleset
+from app.schemas.calc_io import CalcInput, CalcResult
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-5s | %(name)s | %(message)s",
+)
+logger = logging.getLogger("rent.api")
+
+app = FastAPI(title="租補查詢助手 API", version="0.1.0")
+
+# 本機開發：允許前端跨域。上線再收斂白名單。
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 全台 22 縣市（供前端下拉）；名稱須與規則表一致（未列名者引擎自動套「其餘縣（市）」）
+ALL_COUNTIES = [
+    "臺北市", "新北市", "桃園市", "臺中市", "臺南市", "高雄市",
+    "基隆市", "新竹市", "新竹縣", "苗栗縣", "彰化縣", "南投縣",
+    "雲林縣", "嘉義市", "嘉義縣", "屏東縣", "宜蘭縣", "花蓮縣",
+    "臺東縣", "澎湖縣", "金門縣", "連江縣",
+]
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    """記錄每個請求的方法、路徑、狀態與耗時。"""
+    started = time.perf_counter()
+    logger.info("→ %s %s", request.method, request.url.path)
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    logger.info(
+        "← %s %s | %s | %.1fms",
+        request.method,
+        request.url.path,
+        response.status_code,
+        elapsed_ms,
+    )
+    return response
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/api/meta")
+def meta():
+    rules = latest_ruleset()
+    district_counties: dict[str, list[str]] = {}
+    for name, rule in rules.counties.items():
+        if rule.requires_district():
+            districts: list[str] = []
+            for group in rule.amount_groups:
+                if group.districts:
+                    districts.extend(group.districts)
+            district_counties[name] = districts
+    logger.info(
+        "meta 提供：規則版本 %s、縣市 %d、需選區 %s",
+        rules.rule_version,
+        len(ALL_COUNTIES),
+        list(district_counties),
+    )
+    return {
+        "rule_version": rules.rule_version,
+        "counties": ALL_COUNTIES,
+        "district_counties": district_counties,
+    }
+
+
+class ChatIn(BaseModel):
+    message: str
+
+
+class ChatOut(BaseModel):
+    answer: str
+    sources: list[str] = []
+
+
+@app.post("/api/chat", response_model=ChatOut)
+def api_chat(payload: ChatIn) -> ChatOut:
+    logger.info("問答插話：%s", payload.message)
+    answer = (
+        f"（AI 問答功能建置中）你問的是：「{payload.message}」。"
+        "之後我會依官方法規與 FAQ 回答；現在先幫你把試算完成 🙂"
+    )
+    return ChatOut(answer=answer)
+
+
+@app.post("/api/estimate", response_model=CalcResult)
+def api_estimate(payload: CalcInput) -> CalcResult:
+    logger.info(
+        "試算輸入：%s%s、%d歲、婚%s/新婚%s、子女%d、弱勢%s、月所得%s、自有%s、合法%s",
+        payload.county,
+        payload.district or "",
+        payload.age,
+        payload.married,
+        payload.newlywed,
+        payload.num_children,
+        payload.disadvantage,
+        payload.monthly_income_total,
+        payload.owns_home,
+        payload.housing_legal,
+    )
+    result = estimate(payload, latest_ruleset())
+    logger.info(
+        "試算結果：符合=%s、級距=%s、金額=%s、不符原因=%s",
+        result.eligible,
+        result.level,
+        result.estimated_amount,
+        result.ineligible_reasons or "無",
+    )
+    return result

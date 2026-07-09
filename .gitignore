@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / 前端建置
+node_modules/
+dist/
+.vite/
+
+# Claude Code 本機個人設定
+.claude/settings.local.json
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.cache/
+
+# OS / 編輯器
+.DS_Store
+Thumbs.db
