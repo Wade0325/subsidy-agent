@@ -4,6 +4,7 @@ import {
   apiPostChat,
   apiPostEstimate,
   type CalcResult,
+  type Citation,
   type EstimatePayload,
   type Meta,
 } from "./api";
@@ -192,6 +193,7 @@ let elQuick: HTMLDivElement;
 let elFreeText: HTMLInputElement;
 let elPanel: HTMLDivElement;
 let elCount: HTMLSpanElement;
+let elSources: HTMLDivElement;
 
 function createEl<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -329,7 +331,7 @@ function renderQuickControls(question: Question): void {
 // resume=true 用於插話後回到原題目
 function presentQuestion(question: Question, resume = false): void {
   elQuick.replaceChildren();
-  appendBotBubble(resume ? `我們回到剛才的問題：${question.prompt}` : question.prompt);
+  appendBotBubble(resume ? `回到剛才的試算，${question.prompt}` : question.prompt);
   configureInputBar(question);
   renderQuickControls(question);
   renderPanel();
@@ -520,6 +522,109 @@ function tryCommitAnswer(question: Question, raw: string): boolean {
   return true;
 }
 
+// ---------- 引用來源（NotebookLM 風格：句尾標記 + 懸停彈窗 + 左欄原文）----------
+let popupEl: HTMLDivElement | null = null;
+let hidePopupTimer: number | undefined;
+
+function renderSourcesEmpty(): void {
+  elSources.replaceChildren(
+    createEl("div", "text-sm text-gray-400", "問我租補相關問題，這裡會顯示引用的法規原文。"),
+  );
+}
+
+function renderSourcesPanel(citations: Citation[]): void {
+  elSources.replaceChildren();
+  for (const c of citations) {
+    const card = createEl("div", "rounded-xl border border-gray-100 bg-gray-50 p-3 transition");
+    card.id = `source-${c.n}`;
+    const head = createEl("div", "mb-1 flex items-center gap-2");
+    head.appendChild(
+      createEl("span", "grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand text-xs font-bold text-white", String(c.n)),
+    );
+    head.appendChild(createEl("span", "text-sm font-medium text-gray-800", `${c.law_name} ${c.ref}`));
+    card.appendChild(head);
+    card.appendChild(
+      createEl("div", "max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600", c.text),
+    );
+    const foot = createEl("div", "mt-1.5 flex items-center justify-between");
+    foot.appendChild(createEl("span", "text-[11px] text-gray-400", c.revised));
+    const link = createEl("a", "text-xs text-brand underline", "官方來源");
+    link.href = c.url;
+    link.target = "_blank";
+    foot.appendChild(link);
+    card.appendChild(foot);
+    elSources.appendChild(card);
+  }
+}
+
+function getPopup(): HTMLDivElement {
+  if (!popupEl) {
+    popupEl = createEl("div", "citation-popup hidden");
+    popupEl.onmouseenter = () => window.clearTimeout(hidePopupTimer);
+    popupEl.onmouseleave = () => scheduleHidePopup();
+    document.body.appendChild(popupEl);
+  }
+  return popupEl;
+}
+
+function showCitationPopup(anchor: HTMLElement, c: Citation): void {
+  window.clearTimeout(hidePopupTimer);
+  const popup = getPopup();
+  popup.replaceChildren();
+  popup.appendChild(createEl("div", "mb-1 text-sm font-medium text-gray-800", `${c.law_name} ${c.ref}`));
+  const preview = c.text.length > 400 ? c.text.slice(0, 400) + "…" : c.text;
+  popup.appendChild(
+    createEl("div", "max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600", preview),
+  );
+  const link = createEl("a", "mt-2 inline-block text-xs text-brand underline", "查看官方來源");
+  link.href = c.url;
+  link.target = "_blank";
+  popup.appendChild(link);
+  popup.classList.remove("hidden");
+
+  const rect = anchor.getBoundingClientRect();
+  const width = 320;
+  const maxLeft = window.scrollX + document.documentElement.clientWidth - width - 12;
+  popup.style.left = `${Math.max(12, Math.min(rect.left + window.scrollX, maxLeft))}px`;
+  popup.style.top = `${rect.bottom + window.scrollY + 6}px`;
+}
+
+function scheduleHidePopup(): void {
+  hidePopupTimer = window.setTimeout(() => getPopup().classList.add("hidden"), 180);
+}
+
+function highlightSource(n: number): void {
+  const card = document.getElementById(`source-${n}`);
+  if (!card) return;
+  card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  card.classList.add("ring-2", "ring-brand");
+  window.setTimeout(() => card.classList.remove("ring-2", "ring-brand"), 1200);
+}
+
+function createCitationChip(c: Citation): HTMLElement {
+  const chip = createEl("span", "citation-chip", String(c.n));
+  chip.tabIndex = 0;
+  chip.onmouseenter = () => showCitationPopup(chip, c);
+  chip.onmouseleave = () => scheduleHidePopup();
+  chip.onfocus = () => showCitationPopup(chip, c);
+  chip.onclick = () => highlightSource(c.n);
+  return chip;
+}
+
+// AI 回覆：句尾接可懸停預覽的引用標記
+function appendBotAnswer(answer: string, citations: Citation[]): void {
+  const bubble = createEl(
+    "div",
+    "bubble max-w-[90%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800",
+  );
+  bubble.append(document.createTextNode(answer));
+  for (const c of citations) {
+    bubble.append(document.createTextNode(" "), createCitationChip(c));
+  }
+  elChat.appendChild(bubble);
+  scrollChat();
+}
+
 // 插話：先回答使用者的自由提問，再自動回到原本的題目。
 async function handleInterruption(text: string): Promise<void> {
   appendUserBubble(text);
@@ -529,10 +634,8 @@ async function handleInterruption(text: string): Promise<void> {
   try {
     const reply = await apiPostChat(text);
     thinking.remove();
-    appendBotBubble(reply.answer);
-    if (reply.sources.length) {
-      appendBotBubble(`官方依據：${reply.sources.join("、")}`);
-    }
+    appendBotAnswer(reply.answer, reply.citations);
+    if (reply.citations.length) renderSourcesPanel(reply.citations);
   } catch {
     thinking.remove();
     appendBotBubble("問答服務暫時無法連線，請稍後再試。");
@@ -668,12 +771,17 @@ function buildLayout(): void {
     <h1 class="text-center text-3xl font-bold text-gray-900">回答幾個問題，<span class="text-brand">3 分鐘</span>估算你的租金補貼</h1>
     <p class="mt-2 text-center text-sm text-gray-500">不需要身分證號，不會儲存你的資料。試算結果附完整計算式與官方來源。</p>
 
-    <div class="mt-8 grid gap-5 md:grid-cols-[1.4fr_1fr]">
+    <div class="mt-8 grid gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.5fr)_minmax(0,0.85fr)]">
+      <aside class="flex max-h-[560px] flex-col rounded-2xl border border-gray-200 bg-white">
+        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500">來源</div>
+        <div id="sources" class="flex-1 space-y-3 overflow-y-auto px-4 py-4"></div>
+      </aside>
+
       <section class="flex flex-col rounded-2xl border border-gray-200 bg-white">
-        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500">對話區</div>
+        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500">對話</div>
         <div id="chat" class="flex h-[400px] flex-col gap-2.5 overflow-y-auto px-4 py-4"></div>
         <div id="quick" class="flex flex-wrap gap-2 px-4"></div>
-        <div class="flex items-center gap-2 border-t border-gray-100 px-4 py-3 mt-3">
+        <div class="mt-3 flex items-center gap-2 border-t border-gray-100 px-4 py-3">
           <input id="freetext" type="text" placeholder="也可以直接輸入回答…"
             class="flex-1 rounded-full border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand" />
           <button id="send" aria-label="送出"
@@ -701,6 +809,8 @@ function buildLayout(): void {
   elFreeText = document.getElementById("freetext") as HTMLInputElement;
   elPanel = document.getElementById("panel") as HTMLDivElement;
   elCount = document.getElementById("count") as HTMLSpanElement;
+  elSources = document.getElementById("sources") as HTMLDivElement;
+  renderSourcesEmpty();
 
   const sendButton = document.getElementById("send") as HTMLButtonElement;
   sendButton.onclick = onFreeTextSubmit;

@@ -47,11 +47,27 @@ test("中途可隨時插話問問題，回答後自動回到原題目並繼續",
   await page.locator("#freetext").fill("押金最多可以收幾個月？");
   await page.locator("#send").click();
   await expect(page.locator("#chat")).toContainText("法規"); // RAG 檢索回傳法規依據
-  await expect(page.locator("#chat")).toContainText("我們回到剛才的問題"); // 自動回題
+  await expect(page.locator("#chat")).toContainText("回到剛才的試算"); // 自動回題
   // 回到年齡題後可正常繼續作答
   await fillNumber(page, "30");
   await expect(page.locator("#panel")).toContainText("30 歲");
   expect(errors).toEqual([]);
+});
+
+test("問答回覆有引用標記、左欄顯示來源原文、滑過標記彈窗預覽", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await clickPill(page, "臺北市");
+  await page.locator("#freetext").fill("押金最多可以收幾個月？");
+  await page.locator("#send").click();
+  // 句尾引用標記
+  const chip = page.locator("#chat .citation-chip").first();
+  await expect(chip).toBeVisible();
+  // 左欄「來源」顯示法規原文
+  await expect(page.locator("#sources")).toContainText("二個月");
+  // 滑過標記 → 彈窗預覽
+  await chip.hover();
+  await expect(page.locator(".citation-popup")).toBeVisible();
+  await expect(page.locator(".citation-popup")).toContainText("押金");
 });
 
 test("走完整份問卷並得到精算結果（臺北單身青年→3,600 元）", async ({ page }) => {

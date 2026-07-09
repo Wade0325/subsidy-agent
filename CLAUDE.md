@@ -17,7 +17,7 @@
 - `backend/`：FastAPI 後端與確定性試算引擎
   - `app/main.py`：API（`/api/health`、`/api/meta`、`/api/estimate`、`/api/chat`）
   - `app/calc/`：規則引擎（`engine.py`、`loader.py`、`rules/*.yaml`）
-  - `app/chat/`：RAG 檢索（`parse.py`、`embed.py`、`rerank.py`、`store.py`、`retrieve.py`）；嵌入/重排以環境變數 `RENT_EMBED_URL`／`RENT_RERANK_URL` 切換遠端 llama.cpp，未設定則用內建 mock
+  - `app/chat/`：RAG 檢索（`parse.py`、`embed.py`、`rerank.py`、`store.py`、`retrieve.py`）與提示注入防護（`guard.py`）；嵌入/重排以環境變數 `RENT_EMBED_URL`／`RENT_RERANK_URL` 切換遠端 llama.cpp，未設定則用內建 mock
   - `app/schemas/`：Pydantic 資料結構
   - `ingest/`：`crawl.py`（抓法規到 reference）、`build_index.py`（切塊+嵌入+建 Qdrant 向量庫）
   - `tests/`：pytest 規則對帳與檢索測試

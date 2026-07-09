@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
+from app.chat.guard import sanitize_input, screen_input
 from app.chat.retrieve import retrieve
 from app.schemas.calc_io import CalcInput, CalcResult
 
@@ -98,29 +99,51 @@ class ChatIn(BaseModel):
     message: str
 
 
+class Citation(BaseModel):
+    n: int
+    law_name: str
+    ref: str
+    url: str
+    revised: str
+    text: str
+
+
 class ChatOut(BaseModel):
     answer: str
-    sources: list[str] = []
+    citations: list[Citation] = []
 
 
 @app.post("/api/chat", response_model=ChatOut)
 def api_chat(payload: ChatIn) -> ChatOut:
-    logger.info("問答檢索：%s", payload.message)
-    hits = retrieve(payload.message)
+    message = sanitize_input(payload.message)
+    screen = screen_input(message)
+    if screen.blocked:
+        logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
+        return ChatOut(
+            answer="我只能協助租金補貼與租屋相關的查詢喔，換個租補問題再問我吧。",
+            citations=[],
+        )
+    logger.info("問答檢索：%s", message)
+    hits = retrieve(message)
     if not hits:
         return ChatOut(
             answer="目前查無相關法規片段，建議換個說法，或洽各直轄市、縣（市）政府。",
-            sources=[],
+            citations=[],
         )
-    lines = ["以下是與你問題最相關的法規依據（尚未接 AI 生成，先提供條文出處）："]
-    sources: list[str] = []
-    for h in hits:
-        c = h.chunk
-        snippet = c.text.replace("\n", " ")[:110]
-        lines.append(f"・【{c.law_name} {c.ref}】{snippet}…")
-        sources.append(c.source_url)
-    logger.info("檢索命中 %d 條，來源 %d 個", len(hits), len(set(sources)))
-    return ChatOut(answer="\n".join(lines), sources=list(dict.fromkeys(sources)))
+    citations = [
+        Citation(
+            n=i + 1,
+            law_name=h.chunk.law_name,
+            ref=h.chunk.ref,
+            url=h.chunk.source_url,
+            revised=h.chunk.revised,
+            text=h.chunk.text,
+        )
+        for i, h in enumerate(hits)
+    ]
+    answer = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
+    logger.info("檢索命中 %d 條", len(citations))
+    return ChatOut(answer=answer, citations=citations)
 
 
 @app.post("/api/estimate", response_model=CalcResult)

@@ -29,9 +29,18 @@ export interface Meta {
   district_counties: Record<string, string[]>;
 }
 
+export interface Citation {
+  n: number;
+  law_name: string;
+  ref: string;
+  url: string;
+  revised: string;
+  text: string;
+}
+
 export interface ChatReply {
   answer: string;
-  sources: string[];
+  citations: Citation[];
 }
 
 // 送往 /api/estimate 的酬載（snake_case，對齊後端 CalcInput）
