@@ -44,9 +44,9 @@ test("中途可隨時插話問問題，回答後自動回到原題目並繼續",
   await page.goto("/", { waitUntil: "networkidle" });
   await clickPill(page, "臺北市"); // 進到「年齡」題
   // 不回答年齡，改插話問一個問題
-  await page.locator("#freetext").fill("租金補貼什麼時候入帳？");
+  await page.locator("#freetext").fill("押金最多可以收幾個月？");
   await page.locator("#send").click();
-  await expect(page.locator("#chat")).toContainText("建置中"); // 佔位回答
+  await expect(page.locator("#chat")).toContainText("法規"); // RAG 檢索回傳法規依據
   await expect(page.locator("#chat")).toContainText("我們回到剛才的問題"); // 自動回題
   // 回到年齡題後可正常繼續作答
   await fillNumber(page, "30");

@@ -17,8 +17,10 @@
 - `backend/`：FastAPI 後端與確定性試算引擎
   - `app/main.py`：API（`/api/health`、`/api/meta`、`/api/estimate`、`/api/chat`）
   - `app/calc/`：規則引擎（`engine.py`、`loader.py`、`rules/*.yaml`）
+  - `app/chat/`：RAG 檢索（`parse.py`、`embed.py`、`rerank.py`、`store.py`、`retrieve.py`）；嵌入/重排以環境變數 `RENT_EMBED_URL`／`RENT_RERANK_URL` 切換遠端 llama.cpp，未設定則用內建 mock
   - `app/schemas/`：Pydantic 資料結構
-  - `tests/`：pytest 規則對帳測試
+  - `ingest/`：`crawl.py`（抓法規到 reference）、`build_index.py`（切塊+嵌入+建 Qdrant 向量庫）
+  - `tests/`：pytest 規則對帳與檢索測試
 - `frontend/`：Vite + TypeScript + Tailwind 對話式試算前端
   - `src/api.ts`：前後端通訊層
   - `src/main.ts`：問卷流程與畫面
@@ -31,6 +33,7 @@
 - Pydantic 2.13.4
 - PyYAML 6.0.3
 - pypdf 6.14.2
+- qdrant-client 1.18.0
 - pytest 9.1.1
 
 ### 前端（Node 24.18.0 / npm 11.16.0）

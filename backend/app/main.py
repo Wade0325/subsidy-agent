@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
+from app.chat.retrieve import retrieve
 from app.schemas.calc_io import CalcInput, CalcResult
 
 logging.basicConfig(
@@ -104,12 +105,22 @@ class ChatOut(BaseModel):
 
 @app.post("/api/chat", response_model=ChatOut)
 def api_chat(payload: ChatIn) -> ChatOut:
-    logger.info("問答插話：%s", payload.message)
-    answer = (
-        f"（AI 問答功能建置中）你問的是：「{payload.message}」。"
-        "之後我會依官方法規與 FAQ 回答；現在先幫你把試算完成 🙂"
-    )
-    return ChatOut(answer=answer)
+    logger.info("問答檢索：%s", payload.message)
+    hits = retrieve(payload.message)
+    if not hits:
+        return ChatOut(
+            answer="目前查無相關法規片段，建議換個說法，或洽各直轄市、縣（市）政府。",
+            sources=[],
+        )
+    lines = ["以下是與你問題最相關的法規依據（尚未接 AI 生成，先提供條文出處）："]
+    sources: list[str] = []
+    for h in hits:
+        c = h.chunk
+        snippet = c.text.replace("\n", " ")[:110]
+        lines.append(f"・【{c.law_name} {c.ref}】{snippet}…")
+        sources.append(c.source_url)
+    logger.info("檢索命中 %d 條，來源 %d 個", len(hits), len(set(sources)))
+    return ChatOut(answer="\n".join(lines), sources=list(dict.fromkeys(sources)))
 
 
 @app.post("/api/estimate", response_model=CalcResult)
