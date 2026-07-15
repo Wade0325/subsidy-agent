@@ -182,6 +182,18 @@ test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async (
   expect(errors).toEqual([]);
 });
 
+test("右上角主題 switch 可切換深色並記憶", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  const html = page.locator("html");
+  await expect(html).not.toHaveClass(/dark/); // Playwright 預設淺色偏好
+  await page.locator("#theme-toggle").click();
+  await expect(html).toHaveClass(/dark/);
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(html).toHaveClass(/dark/); // localStorage 記憶、重載仍深色
+  await page.locator("#theme-toggle").click();
+  await expect(html).not.toHaveClass(/dark/);
+});
+
 test("後端未連線時顯示明確提示，而非白畫面", async ({ page }) => {
   await page.route("**/api/meta", (route) => route.abort());
   await page.goto("/", { waitUntil: "domcontentloaded" });

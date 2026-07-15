@@ -209,7 +209,7 @@ function createEl<K extends keyof HTMLElementTagNameMap>(
 function createPill(label: string, onClick: () => void): HTMLButtonElement {
   const button = createEl(
     "button",
-    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 transition hover:border-brand hover:text-brand",
+    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 transition hover:border-brand hover:text-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-brand-light dark:hover:text-brand-light",
     label,
   );
   button.onclick = onClick;
@@ -223,7 +223,7 @@ function scrollChat(): void {
 function appendBotBubble(text: string): HTMLDivElement {
   const bubble = createEl(
     "div",
-    "bubble max-w-[85%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800",
+    "bubble max-w-[85%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800 dark:bg-brand-soft-dark dark:text-gray-100",
     text,
   );
   elChat.appendChild(bubble);
@@ -255,28 +255,28 @@ function renderPanel(): void {
     const isCurrent = currentQuestionId() === question.id;
     const row = createEl(
       "div",
-      "flex items-center justify-between border-b border-gray-100 py-2.5 text-sm",
+      "flex items-center justify-between border-b border-gray-100 py-2.5 text-sm dark:border-gray-800",
     );
-    row.appendChild(createEl("span", "text-gray-600", question.panelLabel!));
+    row.appendChild(createEl("span", "text-gray-600 dark:text-gray-300", question.panelLabel!));
 
     const right = createEl("div", "flex items-center gap-2");
     right.appendChild(
       createEl(
         "span",
         isFilled
-          ? "font-medium text-gray-900"
+          ? "font-medium text-gray-900 dark:text-gray-100"
           : isCurrent
-            ? "text-brand"
-            : "text-gray-300",
+            ? "text-brand dark:text-brand-light"
+            : "text-gray-300 dark:text-gray-600",
         isFilled ? displayValues[question.id] : isCurrent ? "詢問中…" : "尚未提供",
       ),
     );
     if (isFilled) {
-      const editButton = createEl("button", "text-xs text-brand hover:underline", "修改");
+      const editButton = createEl("button", "text-xs text-brand hover:underline dark:text-brand-light", "修改");
       editButton.onclick = () => editField(question.id);
       right.appendChild(editButton);
     } else {
-      const addButton = createEl("button", "text-xs text-brand hover:underline", "新增");
+      const addButton = createEl("button", "text-xs text-brand hover:underline dark:text-brand-light", "新增");
       addButton.onclick = () => openFieldModal(question);
       right.appendChild(addButton);
     }
@@ -413,9 +413,9 @@ function openFieldModal(question: Question): void {
   overlay.onclick = (event) => {
     if (event.target === overlay) closeFieldModal();
   };
-  const box = createEl("div", "w-full max-w-md rounded-2xl bg-white p-5 shadow-xl");
-  box.appendChild(createEl("div", "mb-1 text-sm text-gray-500", `新增「${question.panelLabel}」`));
-  box.appendChild(createEl("div", "mb-4 font-medium text-gray-900", question.prompt));
+  const box = createEl("div", "w-full max-w-md rounded-2xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900");
+  box.appendChild(createEl("div", "mb-1 text-sm text-gray-500 dark:text-gray-400", `新增「${question.panelLabel}」`));
+  box.appendChild(createEl("div", "mb-4 font-medium text-gray-900 dark:text-gray-100", question.prompt));
 
   // 套用答案後：只有「新增的正是目前詢問中的題目」才推進問卷，其餘不打斷。
   // display 省略時於 apply 後取面板顯示值（數字題的 panelValue 需先套用才有效）。
@@ -452,7 +452,7 @@ function openFieldModal(question: Question): void {
         : (meta!.district_counties[form.county as string] ?? []);
     const select = createEl(
       "select",
-      "w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-700",
+      "w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200",
     );
     const placeholder = createEl("option", "", question.kind === "county" ? "請選擇縣市…" : "請選擇行政區…");
     placeholder.value = "";
@@ -473,7 +473,7 @@ function openFieldModal(question: Question): void {
     };
     body.appendChild(select);
   } else {
-    const input = createEl("input", "flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand");
+    const input = createEl("input", "flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100");
     input.type = "text";
     input.placeholder = question.placeholder ?? "請輸入數字";
     const hint = createEl("div", "hidden w-full text-xs text-red-600", "請輸入有效的數字");
@@ -503,7 +503,7 @@ function openFieldModal(question: Question): void {
   box.appendChild(body);
 
   const foot = createEl("div", "mt-4 text-right");
-  const cancelButton = createEl("button", "text-sm text-gray-400 hover:text-gray-600", "取消");
+  const cancelButton = createEl("button", "text-sm text-gray-400 hover:text-gray-600 dark:hover:text-gray-300", "取消");
   cancelButton.onclick = closeFieldModal;
   foot.appendChild(cancelButton);
   box.appendChild(foot);
@@ -526,7 +526,7 @@ function renderCountyPicker(): void {
   }
   const select = createEl(
     "select",
-    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700",
+    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200",
   );
   const placeholder = createEl("option", "", "其他縣市…");
   placeholder.value = "";
@@ -546,7 +546,7 @@ function renderDistrictPicker(): void {
   const districts = meta!.district_counties[form.county as string] ?? [];
   const select = createEl(
     "select",
-    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700",
+    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200",
   );
   const placeholder = createEl("option", "", "請選擇行政區…");
   placeholder.value = "";
@@ -804,7 +804,7 @@ let hidePopupTimer: number | undefined;
 let lastChatQuery = ""; // 產生本批引用的提問，用於在原文中定位關鍵字
 
 // 螢光標記樣式（來源卡片與彈窗共用）
-const HIGHLIGHT_CLASS = "rounded-sm bg-amber-200 px-0.5 text-gray-900";
+const HIGHLIGHT_CLASS = "rounded-sm bg-amber-200 px-0.5 text-gray-900 dark:bg-amber-400/30 dark:text-amber-100";
 
 // 純虛詞/問句詞不值得標記
 const STOP_TOKENS = new Set(["可以", "最多", "多少", "什麼", "怎麼", "如何", "請問", "是否", "有沒有", "需要", "應該", "還是"]);
@@ -866,31 +866,31 @@ function scrollToFirstMark(container: HTMLElement): void {
 
 function renderSourcesEmpty(): void {
   elSources.replaceChildren(
-    createEl("div", "text-sm text-gray-400", "問我租補相關問題，這裡會顯示引用的法規原文。"),
+    createEl("div", "text-sm text-gray-400 dark:text-gray-500", "問我租補相關問題，這裡會顯示引用的法規原文。"),
   );
 }
 
 function renderSourcesPanel(citations: Citation[]): void {
   elSources.replaceChildren();
   for (const c of citations) {
-    const card = createEl("div", "rounded-xl border border-gray-100 bg-gray-50 p-3 transition");
+    const card = createEl("div", "rounded-xl border border-gray-100 bg-gray-50 p-3 transition dark:border-gray-800 dark:bg-gray-800/60");
     card.id = `source-${c.n}`;
     const head = createEl("div", "mb-1 flex items-center gap-2");
     head.appendChild(
       createEl("span", "grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand text-xs font-bold text-white", String(c.n)),
     );
-    head.appendChild(createEl("span", "text-sm font-medium text-gray-800", `${c.law_name} ${c.ref}`));
+    head.appendChild(createEl("span", "text-sm font-medium text-gray-800 dark:text-gray-100", `${c.law_name} ${c.ref}`));
     card.appendChild(head);
     // relative：讓 mark.offsetTop 以此容器為基準，才能捲到關鍵字那一行
     const body = createEl(
       "div",
-      "relative max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600",
+      "relative max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300",
     );
     body.appendChild(renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text)));
     card.appendChild(body);
     const foot = createEl("div", "mt-1.5 flex items-center justify-between");
-    foot.appendChild(createEl("span", "text-[11px] text-gray-400", c.revised));
-    const link = createEl("a", "text-xs text-brand underline", "官方來源");
+    foot.appendChild(createEl("span", "text-[11px] text-gray-400 dark:text-gray-500", c.revised));
+    const link = createEl("a", "text-xs text-brand underline dark:text-brand-light", "官方來源");
     link.href = c.url;
     link.target = "_blank";
     foot.appendChild(link);
@@ -914,15 +914,15 @@ function showCitationPopup(anchor: HTMLElement, c: Citation): void {
   window.clearTimeout(hidePopupTimer);
   const popup = getPopup();
   popup.replaceChildren();
-  popup.appendChild(createEl("div", "mb-1 text-sm font-medium text-gray-800", `${c.law_name} ${c.ref}`));
+  popup.appendChild(createEl("div", "mb-1 text-sm font-medium text-gray-800 dark:text-gray-100", `${c.law_name} ${c.ref}`));
   // 完整原文＋關鍵字螢光（截斷會把關鍵段落切掉；容器可捲動所以長度不是問題）
   const body = createEl(
     "div",
-    "relative max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600",
+    "relative max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300",
   );
   body.appendChild(renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text)));
   popup.appendChild(body);
-  const link = createEl("a", "mt-2 inline-block text-xs text-brand underline", "查看官方來源");
+  const link = createEl("a", "mt-2 inline-block text-xs text-brand underline dark:text-brand-light", "查看官方來源");
   link.href = c.url;
   link.target = "_blank";
   popup.appendChild(link);
@@ -964,7 +964,7 @@ function createCitationChip(c: Citation): HTMLElement {
 function appendBotAnswer(answer: string, citations: Citation[], chipFallback = true): void {
   const bubble = createEl(
     "div",
-    "bubble max-w-[90%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800 whitespace-pre-wrap",
+    "bubble max-w-[90%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800 whitespace-pre-wrap dark:bg-brand-soft-dark dark:text-gray-100",
   );
   const byN = new Map(citations.map((c) => [c.n, c]));
   let inlined = false;
@@ -1102,39 +1102,39 @@ function renderResult(result: CalcResult): void {
   const wrap = createEl("div", "space-y-2");
   const card = createEl(
     "div",
-    "bubble rounded-2xl border border-gray-200 bg-white p-4 shadow-sm",
+    "bubble rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900",
   );
   if (result.eligible && result.estimated_amount !== null) {
-    card.appendChild(createEl("div", "text-sm text-gray-500", "初步估算・每月最高補貼"));
+    card.appendChild(createEl("div", "text-sm text-gray-500 dark:text-gray-400", "初步估算・每月最高補貼"));
     card.appendChild(
       createEl(
         "div",
-        "my-1 text-3xl font-bold text-brand",
+        "my-1 text-3xl font-bold text-brand dark:text-brand-light",
         `約 ${result.estimated_amount.toLocaleString()} 元`,
       ),
     );
     card.appendChild(
-      createEl("div", "mb-3 text-xs text-gray-400", `第 ${result.level} 級・規則版本 ${result.rule_version}`),
+      createEl("div", "mb-3 text-xs text-gray-400 dark:text-gray-500", `第 ${result.level} 級・規則版本 ${result.rule_version}`),
     );
   } else {
     card.appendChild(
-      createEl("div", "my-1 text-xl font-bold text-red-600", "依你提供的資訊，初步不符合申請資格"),
+      createEl("div", "my-1 text-xl font-bold text-red-600 dark:text-red-400", "依你提供的資訊，初步不符合申請資格"),
     );
-    const list = createEl("ul", "mb-3 mt-1 list-disc pl-5 text-sm text-gray-700");
+    const list = createEl("ul", "mb-3 mt-1 list-disc pl-5 text-sm text-gray-700 dark:text-gray-300");
     for (const reason of result.ineligible_reasons) list.appendChild(createEl("li", "", reason));
     card.appendChild(list);
   }
 
-  const stepsBox = createEl("div", "space-y-1.5 rounded-xl bg-gray-50 p-3 text-sm");
-  stepsBox.appendChild(createEl("div", "mb-1 font-medium text-gray-700", "計算與判定依據"));
+  const stepsBox = createEl("div", "space-y-1.5 rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-800/60");
+  stepsBox.appendChild(createEl("div", "mb-1 font-medium text-gray-700 dark:text-gray-200", "計算與判定依據"));
   for (const step of result.steps) {
-    const row = createEl("div", "flex items-start gap-2 text-gray-700");
+    const row = createEl("div", "flex items-start gap-2 text-gray-700 dark:text-gray-300");
     row.appendChild(
-      createEl("span", "mt-0.5 shrink-0 rounded bg-brand-soft px-1.5 text-xs text-brand", step.label),
+      createEl("span", "mt-0.5 shrink-0 rounded bg-brand-soft px-1.5 text-xs text-brand dark:bg-brand-soft-dark dark:text-brand-light", step.label),
     );
     const detail = createEl("span", "", step.detail);
     if (step.source_url) {
-      const link = createEl("a", "ml-1 text-xs text-brand underline", "來源");
+      const link = createEl("a", "ml-1 text-xs text-brand underline dark:text-brand-light", "來源");
       link.href = step.source_url;
       link.target = "_blank";
       detail.append(" ", link);
@@ -1145,18 +1145,18 @@ function renderResult(result: CalcResult): void {
   card.appendChild(stepsBox);
 
   if (result.warnings.length) {
-    const warnList = createEl("ul", "mt-2 list-disc pl-5 text-xs text-amber-700");
+    const warnList = createEl("ul", "mt-2 list-disc pl-5 text-xs text-amber-700 dark:text-amber-300");
     for (const warning of result.warnings) warnList.appendChild(createEl("li", "", warning));
     card.appendChild(warnList);
   }
   card.appendChild(
-    createEl("div", "mt-3 border-t border-gray-100 pt-2 text-xs text-gray-400", result.disclaimer),
+    createEl("div", "mt-3 border-t border-gray-100 pt-2 text-xs text-gray-400 dark:border-gray-800 dark:text-gray-500", result.disclaimer),
   );
   wrap.appendChild(card);
   wrap.appendChild(
     createEl(
       "div",
-      "text-xs text-gray-400",
+      "text-xs text-gray-400 dark:text-gray-500",
       "想改哪一項？點右側「已收集的資料」旁的「修改」即可重算。",
     ),
   );
@@ -1171,54 +1171,61 @@ function renderResult(result: CalcResult): void {
 function buildLayout(): void {
   const app = document.getElementById("app")!;
   app.innerHTML = `
-  <header class="border-b border-gray-200 bg-white">
-    <div class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+  <header class="border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+    <div class="flex items-center justify-between px-6 py-3">
       <div class="flex items-center gap-3">
         <div class="grid h-11 w-11 place-items-center rounded-xl bg-brand text-lg font-bold text-white">租</div>
         <div>
-          <div class="font-bold text-gray-900">租補查詢助手</div>
-          <div class="text-xs text-gray-500">300 億中央擴大租金補貼・查詢助手</div>
+          <div class="font-bold text-gray-900 dark:text-gray-100">租補查詢助手</div>
+          <div class="text-xs text-gray-500 dark:text-gray-400">300 億中央擴大租金補貼・查詢助手</div>
         </div>
       </div>
-      <span class="rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-700">非官方工具・僅供參考</span>
+      <div class="flex items-center gap-3">
+        <span class="rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">非官方工具・僅供參考</span>
+        <button id="theme-toggle" aria-label="切換深淺色主題"
+          class="relative h-6 w-11 shrink-0 rounded-full bg-gray-300 transition-colors dark:bg-brand">
+          <span id="theme-knob"
+            class="absolute left-0.5 top-0.5 grid h-5 w-5 place-items-center rounded-full bg-white text-[11px] shadow transition-transform dark:translate-x-5">☀️</span>
+        </button>
+      </div>
     </div>
   </header>
 
-  <main class="mx-auto max-w-5xl px-4 py-8">
-    <h1 class="text-center text-3xl font-bold text-gray-900">回答幾個問題，<span class="text-brand">3 分鐘</span>估算你的租金補貼</h1>
-    <p class="mt-2 text-center text-sm text-gray-500">不需要身分證號，不會儲存你的資料。試算結果附完整計算式與官方來源。</p>
+  <main class="w-full px-6 py-8">
+    <h1 class="text-center text-3xl font-bold text-gray-900 dark:text-gray-100">回答幾個問題，<span class="text-brand dark:text-brand-light">3 分鐘</span>估算你的租金補貼</h1>
+    <p class="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">不需要身分證號，不會儲存你的資料。試算結果附完整計算式與官方來源。</p>
 
     <div class="mt-8 grid gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.5fr)_minmax(0,0.85fr)]">
-      <aside class="flex max-h-[560px] flex-col rounded-2xl border border-gray-200 bg-white">
-        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500">來源</div>
+      <aside class="flex max-h-[560px] flex-col rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500 dark:border-gray-800 dark:text-gray-400">來源</div>
         <div id="sources" class="flex-1 space-y-3 overflow-y-auto px-4 py-4"></div>
       </aside>
 
-      <section class="flex flex-col rounded-2xl border border-gray-200 bg-white">
-        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500">對話</div>
+      <section class="flex flex-col rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500 dark:border-gray-800 dark:text-gray-400">對話</div>
         <div id="chat" class="flex h-[400px] flex-col gap-2.5 overflow-y-auto px-4 py-4"></div>
         <div id="quick" class="flex flex-wrap gap-2 px-4"></div>
-        <div class="mt-3 flex items-center gap-2 border-t border-gray-100 px-4 py-3">
+        <div class="mt-3 flex items-center gap-2 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
           <input id="freetext" type="text" placeholder="也可以直接輸入回答…"
-            class="flex-1 rounded-full border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand" />
+            class="flex-1 rounded-full border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500" />
           <button id="send" aria-label="送出"
             class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand text-white transition hover:bg-brand-dark">↑</button>
         </div>
       </section>
 
-      <aside class="rounded-2xl border border-gray-200 bg-white p-4">
+      <aside class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
         <div class="mb-1 flex items-center justify-between">
-          <span class="text-sm font-medium text-gray-700">已收集的資料</span>
-          <span id="count" class="text-sm text-gray-400">0 / 0 項</span>
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">已收集的資料</span>
+          <span id="count" class="text-sm text-gray-400 dark:text-gray-500">0 / 0 項</span>
         </div>
         <div id="panel"></div>
-        <div class="mt-3 text-xs text-gray-400">🔒 全程不會要求身分證號或銀行帳戶資料</div>
+        <div class="mt-3 text-xs text-gray-400 dark:text-gray-500">🔒 全程不會要求身分證號或銀行帳戶資料</div>
       </aside>
     </div>
 
-    <footer class="mt-8 space-y-1 text-center text-xs text-gray-400">
+    <footer class="mt-8 space-y-1 text-center text-xs text-gray-400 dark:text-gray-500">
       <p>資料依據：三百億元中央擴大租金補貼作業規定（規則版本 <span id="ver">—</span>）。金額為估算，正式以各直轄市、縣（市）政府逐項核定結果為準。</p>
-      <p class="text-amber-600">⚠️ 防詐提醒：政府不會要求你操作 ATM、點擊簡訊連結或提供銀行密碼領補助。</p>
+      <p class="text-amber-600 dark:text-amber-400">⚠️ 防詐提醒：政府不會要求你操作 ATM、點擊簡訊連結或提供銀行密碼領補助。</p>
     </footer>
   </main>`;
   elChat = document.getElementById("chat") as HTMLDivElement;
@@ -1234,6 +1241,19 @@ function buildLayout(): void {
   elFreeText.onkeydown = (event) => {
     if (event.key === "Enter") onFreeTextSubmit();
   };
+
+  // 主題 switch：切換 html.dark 並記憶（index.html 於首繪前套用）
+  const themeToggle = document.getElementById("theme-toggle") as HTMLButtonElement;
+  const themeKnob = document.getElementById("theme-knob") as HTMLSpanElement;
+  const syncThemeKnob = () => {
+    themeKnob.textContent = document.documentElement.classList.contains("dark") ? "🌙" : "☀️";
+  };
+  themeToggle.onclick = () => {
+    const dark = document.documentElement.classList.toggle("dark");
+    localStorage.setItem("theme", dark ? "dark" : "light");
+    syncThemeKnob();
+  };
+  syncThemeKnob();
 }
 
 // ---------- 錯誤處理（避免白畫面）----------

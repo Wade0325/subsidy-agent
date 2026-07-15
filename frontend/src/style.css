@@ -1,9 +1,15 @@
 @import "tailwindcss";
 
+/* 深色模式改用 class 策略（html.dark），由右上角 switch 切換並記憶 */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-brand: #2f6b4f;
   --color-brand-dark: #245740;
   --color-brand-soft: #e8f0eb;
+  /* 深色模式用：氣泡底與亮綠文字（brand 綠在深底上對比不足） */
+  --color-brand-soft-dark: #1e3329;
+  --color-brand-light: #85c3a3;
 }
 
 html {
@@ -14,6 +20,12 @@ html {
 body {
   background: #f7f8f7;
   color: #1f2937;
+  transition: background-color 0.2s ease;
+}
+
+.dark body {
+  background: #0f1613;
+  color: #e5e7eb;
 }
 
 /* 對話氣泡淡入 */
@@ -67,6 +79,11 @@ body {
   border-radius: 0.75rem;
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
   padding: 0.75rem;
+}
+.dark .citation-popup {
+  background: #1c2622;
+  border-color: #374151;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
 }
 .citation-popup.hidden {
   display: none;
