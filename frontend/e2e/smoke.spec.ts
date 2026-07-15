@@ -64,10 +64,14 @@ test("問答回覆有引用標記、左欄顯示來源原文、滑過標記彈�
   await expect(chip).toBeVisible();
   // 左欄「來源」顯示法規原文
   await expect(page.locator("#sources")).toContainText("二個月");
-  // 滑過標記 → 彈窗預覽
+  // 關鍵字定位：原文中與提問共同的關鍵字有螢光標記
+  await expect(page.locator("#sources mark").first()).toBeVisible();
+  await expect(page.locator("#sources mark").first()).toContainText(/押金|個月/);
+  // 滑過標記 → 彈窗預覽（同樣有關鍵字標記）
   await chip.hover();
   await expect(page.locator(".citation-popup")).toBeVisible();
   await expect(page.locator(".citation-popup")).toContainText("押金");
+  await expect(page.locator(".citation-popup mark").first()).toBeVisible();
 });
 
 test("走完整份問卷並得到精算結果（臺北單身青年→3,600 元）", async ({ page }) => {
@@ -111,6 +115,33 @@ test("已收集資料可個別「修改」並重算", async ({ page }) => {
   await ageRow.getByRole("button", { name: "修改" }).click();
   await fillNumber(page, "45");
   await expect(page.locator("#chat")).toContainText("約 5,000 元");
+});
+
+test("一句話帶多個資訊時自動填入對應欄位，不重問（bug 回歸）", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await clickPill(page, "臺北市"); // 進到「年齡」題
+  // 年齡題輸入一句話：含年齡（28歲）與婚姻（單身）→ 兩欄都要自動填入
+  await page.locator("#freetext").fill("台北市 男性單身 28歲");
+  await page.locator("#send").click();
+  await expect(page.locator("#chat")).toContainText("已記下");
+  await expect(page.locator("#panel")).toContainText("28 歲");
+  await expect(page.locator("#panel")).toContainText("未婚");
+  // 不重問年齡/婚姻，直接跳到下一個未回答的題目（未成年子女）
+  await expect(page.locator("#chat")).toContainText("未成年子女");
+  expect(errors).toEqual([]);
+});
+
+test("開場一句話帶縣市+年齡+婚姻，全部自動填入", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator("#freetext").fill("我在台北市租屋，28歲單身");
+  await page.locator("#send").click();
+  await expect(page.locator("#panel")).toContainText("臺北市");
+  await expect(page.locator("#panel")).toContainText("28 歲");
+  await expect(page.locator("#panel")).toContainText("未婚");
+  await expect(page.locator("#chat")).toContainText("未成年子女");
+  expect(errors).toEqual([]);
 });
 
 test("後端未連線時顯示明確提示，而非白畫面", async ({ page }) => {

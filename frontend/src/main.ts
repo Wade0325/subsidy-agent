@@ -522,9 +522,228 @@ function tryCommitAnswer(question: Question, raw: string): boolean {
   return true;
 }
 
+// ---------- 自由輸入的欄位擷取 ----------
+// 使用者常一句話帶多個資訊（如「台北市 單身 28歲」）。逐欄位掃描句中可
+// 確定的答案並自動填入，避免當成插話送 RAG 後又重問一次。只填「尚未回答」
+// 且「句意明確」的欄位；模稜兩可（如僅說「已婚」分不出是否新婚）就留給問卷。
+interface Extracted {
+  id: string;
+  label: string;
+  summary: string;
+  apply: () => void;
+}
+
+function markAnswered(id: string, display: string): void {
+  displayValues[id] = display;
+  answeredIds.add(id);
+}
+
+function extractFromFreeText(raw: string): Extracted[] {
+  const text = normalizeCountyText(raw);
+  const out: Extracted[] = [];
+  const pending = (id: string) => !answeredIds.has(id);
+
+  // 縣市：全名優先；退而求其次比對去掉「縣/市」的簡稱，但有歧義（新竹、嘉義）就不填
+  let county = form.county as string | undefined;
+  if (pending("county") && meta) {
+    let hits = meta.counties.filter((c) => text.includes(c));
+    if (!hits.length) {
+      hits = meta.counties.filter((c) => text.includes(c.slice(0, c.length - 1)));
+    }
+    if (hits.length === 1) {
+      const hit = hits[0];
+      county = hit;
+      out.push({
+        id: "county", label: "租屋縣市", summary: hit,
+        apply: () => { resetDistrict(); form.county = hit; markAnswered("county", hit); },
+      });
+    }
+  }
+  // 行政區：需縣市已知（原本已填或本句剛擷取到）
+  if (meta && county && (pending("district") || out.some((e) => e.id === "county"))) {
+    const district = (meta.district_counties[county] ?? []).find((d) => text.includes(d));
+    if (district) {
+      out.push({
+        id: "district", label: "行政區", summary: district,
+        apply: () => { form.district = district; markAnswered("district", district); },
+      });
+    }
+  }
+  // 年齡
+  if (pending("age")) {
+    const m = text.match(/(\d{1,2})\s*歲/);
+    if (m) {
+      const age = Number(m[1]);
+      out.push({
+        id: "age", label: "年齡", summary: `${age} 歲`,
+        apply: () => { form.age = age; markAnswered("age", `${age} 歲`); },
+      });
+    }
+  }
+  // 婚姻：只填無歧義的「未婚/單身」；「已婚/新婚」需再分登記時點，留給問卷
+  if (pending("marital") && /未婚|單身/.test(text) && !/已婚|新婚/.test(text)) {
+    out.push({
+      id: "marital", label: "婚姻狀態", summary: "未婚",
+      apply: () => { form.married = false; form.newlywed = false; form.marriage_after_115 = false; markAnswered("marital", "未婚"); },
+    });
+  }
+  // 未成年子女數
+  if (pending("num_children")) {
+    const none = /(?:沒有|無)\s*(?:未成年)?(?:子女|小孩|孩子|兒女)/.test(text);
+    const m = text.match(/(\d+)\s*(?:個|名|位)\s*(?:未成年)?(?:子女|小孩|孩子|兒女)/);
+    const n = none ? 0 : m ? Number(m[1]) : null;
+    if (n !== null) {
+      out.push({
+        id: "num_children", label: "未成年子女", summary: `${n} 名`,
+        apply: () => { form.num_children = n; markAnswered("num_children", `${n} 名`); },
+      });
+    }
+  }
+  // 經濟弱勢：中低收要先於低收比對（子字串）
+  if (pending("disadvantage")) {
+    if (/(?:不是|非|沒有|無)中?低收/.test(text)) {
+      out.push({
+        id: "disadvantage", label: "經濟弱勢身分", summary: "無",
+        apply: () => { form.disadvantage = "none"; markAnswered("disadvantage", "無"); },
+      });
+    } else if (/中低收入?戶?/.test(text)) {
+      out.push({
+        id: "disadvantage", label: "經濟弱勢身分", summary: "中低收入戶",
+        apply: () => { form.disadvantage = "mid_low_income"; markAnswered("disadvantage", "中低收入戶"); },
+      });
+    } else if (/低收入?戶?/.test(text)) {
+      out.push({
+        id: "disadvantage", label: "經濟弱勢身分", summary: "低收入戶",
+        apply: () => { form.disadvantage = "low_income"; markAnswered("disadvantage", "低收入戶"); },
+      });
+    }
+  }
+  // 社會弱勢
+  if (pending("social_disadvantage") && /身心障礙|身障|原住民|特殊境遇/.test(text)) {
+    out.push({
+      id: "social_disadvantage", label: "社會弱勢", summary: "是",
+      apply: () => { form.social_disadvantage = true; markAnswered("social_disadvantage", "是"); },
+    });
+  }
+  // 家庭人數（需有「全家/家庭…X人」語境，避免誤抓其他數字）
+  if (pending("household_size")) {
+    const m = text.match(/(?:全家|家庭|一家|家裡)\s*(?:共|有)?\s*(\d+)\s*[人口]/);
+    if (m) {
+      const n = Number(m[1]);
+      out.push({
+        id: "household_size", label: "家庭人數", summary: `${n} 人`,
+        apply: () => { form.household_size = n; markAnswered("household_size", `${n} 人`); },
+      });
+    }
+  }
+  // 家庭月所得（需有「收入/所得/薪」字眼，避免把租金等數字當所得）
+  if (pending("monthly_income_total")) {
+    const m = text.match(/(?:月收入|月所得|月薪|收入|所得|薪水|薪資)\s*(?:約|大約|大概)?\s*([\d,]+(?:\.\d+)?)\s*(萬)?/);
+    if (m) {
+      let value = Number(m[1].replace(/,/g, ""));
+      if (m[2]) value *= 10000;
+      if (value > 0) {
+        out.push({
+          id: "monthly_income_total", label: "家庭月所得", summary: `${value.toLocaleString()} 元`,
+          apply: () => { form.monthly_income_total = value; markAnswered("monthly_income_total", `${value.toLocaleString()} 元`); },
+        });
+      }
+    }
+  }
+  // 自有住宅
+  if (pending("owns_home")) {
+    if (/(?:名下|家人|家庭成員)?\s*(?:沒有|無)\s*(?:自有)?(?:住宅|房產|房子|自宅|不動產)/.test(text)) {
+      out.push({
+        id: "owns_home", label: "自有住宅", summary: "沒有",
+        apply: () => { form.owns_home = false; markAnswered("owns_home", "沒有"); },
+      });
+    } else if (/名下有(?:房|住宅|自宅)|有自有住宅/.test(text)) {
+      out.push({
+        id: "owns_home", label: "自有住宅", summary: "有",
+        apply: () => { form.owns_home = true; markAnswered("owns_home", "有"); },
+      });
+    }
+  }
+  // 房屋合法性（僅明確提到頂加/違建時填「非合法」）
+  if (pending("housing_legal") && /頂樓加蓋|頂加|違建/.test(text)) {
+    out.push({
+      id: "housing_legal", label: "房屋合法性", summary: "非合法/不確定",
+      apply: () => { form.housing_legal = false; markAnswered("housing_legal", "非合法/不確定"); },
+    });
+  }
+  return out;
+}
+
+// 句中是否帶著想問的問題（自動填入後仍需回答）
+function looksLikeQuestion(text: string): boolean {
+  return /[?？]/.test(text) || /嗎|如何|怎麼|什麼|哪些|多少/.test(text);
+}
+
 // ---------- 引用來源（NotebookLM 風格：句尾標記 + 懸停彈窗 + 左欄原文）----------
 let popupEl: HTMLDivElement | null = null;
 let hidePopupTimer: number | undefined;
+let lastChatQuery = ""; // 產生本批引用的提問，用於在原文中定位關鍵字
+
+// 螢光標記樣式（來源卡片與彈窗共用）
+const HIGHLIGHT_CLASS = "rounded-sm bg-amber-200 px-0.5 text-gray-900";
+
+// 純虛詞/問句詞不值得標記
+const STOP_TOKENS = new Set(["可以", "最多", "多少", "什麼", "怎麼", "如何", "請問", "是否", "有沒有", "需要", "應該", "還是"]);
+const STOP_CHARS = "的是在有了嗎呢我你他她它們與及或都很也就還這那哪些個為嘛啊喔欸要會、，。？！?!,.　 ";
+
+function isStopKeyword(s: string): boolean {
+  return STOP_TOKENS.has(s) || [...s].every((ch) => STOP_CHARS.includes(ch));
+}
+
+// 找出「提問與該段原文共有」的關鍵字：對提問每個位置貪婪延伸出現在原文中的
+// 最長子字串（≥2 字），過濾純虛詞後由長到短排序（比對時長詞優先）。
+function extractKeywords(query: string, text: string): string[] {
+  const found = new Set<string>();
+  let i = 0;
+  while (i < query.length) {
+    let len = 0;
+    while (i + len < query.length && text.includes(query.slice(i, i + len + 1))) len++;
+    if (len >= 2) {
+      const keyword = query.slice(i, i + len);
+      if (!isStopKeyword(keyword)) found.add(keyword);
+      i += len;
+    } else {
+      i++;
+    }
+  }
+  return [...found].sort((a, b) => b.length - a.length);
+}
+
+// 原文轉為含 <mark> 螢光標記的節點
+function renderHighlighted(text: string, keywords: string[]): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  if (!keywords.length) {
+    frag.append(text);
+    return frag;
+  }
+  let i = 0;
+  let plainStart = 0;
+  while (i < text.length) {
+    const keyword = keywords.find((k) => text.startsWith(k, i));
+    if (keyword) {
+      if (i > plainStart) frag.append(text.slice(plainStart, i));
+      frag.append(createEl("mark", HIGHLIGHT_CLASS, keyword));
+      i += keyword.length;
+      plainStart = i;
+    } else {
+      i++;
+    }
+  }
+  if (plainStart < text.length) frag.append(text.slice(plainStart));
+  return frag;
+}
+
+// 把可捲動的原文容器捲到第一個關鍵字那一行（置中）；容器需為 relative 定位
+function scrollToFirstMark(container: HTMLElement): void {
+  const mark = container.querySelector("mark");
+  if (!mark) return;
+  container.scrollTop = Math.max(0, (mark as HTMLElement).offsetTop - container.clientHeight / 2);
+}
 
 function renderSourcesEmpty(): void {
   elSources.replaceChildren(
@@ -543,9 +762,13 @@ function renderSourcesPanel(citations: Citation[]): void {
     );
     head.appendChild(createEl("span", "text-sm font-medium text-gray-800", `${c.law_name} ${c.ref}`));
     card.appendChild(head);
-    card.appendChild(
-      createEl("div", "max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600", c.text),
+    // relative：讓 mark.offsetTop 以此容器為基準，才能捲到關鍵字那一行
+    const body = createEl(
+      "div",
+      "relative max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600",
     );
+    body.appendChild(renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text)));
+    card.appendChild(body);
     const foot = createEl("div", "mt-1.5 flex items-center justify-between");
     foot.appendChild(createEl("span", "text-[11px] text-gray-400", c.revised));
     const link = createEl("a", "text-xs text-brand underline", "官方來源");
@@ -554,6 +777,7 @@ function renderSourcesPanel(citations: Citation[]): void {
     foot.appendChild(link);
     card.appendChild(foot);
     elSources.appendChild(card);
+    scrollToFirstMark(body); // 需已掛進 DOM 才有版面資訊
   }
 }
 
@@ -572,10 +796,13 @@ function showCitationPopup(anchor: HTMLElement, c: Citation): void {
   const popup = getPopup();
   popup.replaceChildren();
   popup.appendChild(createEl("div", "mb-1 text-sm font-medium text-gray-800", `${c.law_name} ${c.ref}`));
-  const preview = c.text.length > 400 ? c.text.slice(0, 400) + "…" : c.text;
-  popup.appendChild(
-    createEl("div", "max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600", preview),
+  // 完整原文＋關鍵字螢光（截斷會把關鍵段落切掉；容器可捲動所以長度不是問題）
+  const body = createEl(
+    "div",
+    "relative max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600",
   );
+  body.appendChild(renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text)));
+  popup.appendChild(body);
   const link = createEl("a", "mt-2 inline-block text-xs text-brand underline", "查看官方來源");
   link.href = c.url;
   link.target = "_blank";
@@ -587,6 +814,7 @@ function showCitationPopup(anchor: HTMLElement, c: Citation): void {
   const maxLeft = window.scrollX + document.documentElement.clientWidth - width - 12;
   popup.style.left = `${Math.max(12, Math.min(rect.left + window.scrollX, maxLeft))}px`;
   popup.style.top = `${rect.bottom + window.scrollY + 6}px`;
+  scrollToFirstMark(body); // 顯示定位後才有版面資訊
 }
 
 function scheduleHidePopup(): void {
@@ -611,25 +839,42 @@ function createCitationChip(c: Citation): HTMLElement {
   return chip;
 }
 
-// AI 回覆：句尾接可懸停預覽的引用標記
+// AI 回覆：LLM 行文中的 [n]／【n】標記轉為行內引用 chip；
+// 無標記（模板 fallback）則維持舊行為，把全部 chip 接在句尾。
 function appendBotAnswer(answer: string, citations: Citation[]): void {
   const bubble = createEl(
     "div",
-    "bubble max-w-[90%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800",
+    "bubble max-w-[90%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800 whitespace-pre-wrap",
   );
-  bubble.append(document.createTextNode(answer));
-  for (const c of citations) {
-    bubble.append(document.createTextNode(" "), createCitationChip(c));
+  const byN = new Map(citations.map((c) => [c.n, c]));
+  let inlined = false;
+  // split 捕獲組：偶數索引為一般文字、奇數索引為引用編號
+  const parts = answer.split(/[\[【]\s*(?:來源\s*)?(\d{1,2})\s*[\]】]/g);
+  for (let i = 0; i < parts.length; i++) {
+    if (i % 2 === 0) {
+      if (parts[i]) bubble.append(document.createTextNode(parts[i]));
+    } else {
+      const c = byN.get(Number(parts[i]));
+      if (c) {
+        bubble.append(createCitationChip(c));
+        inlined = true;
+      } else {
+        bubble.append(document.createTextNode(`[${parts[i]}]`)); // 未知編號原樣呈現
+      }
+    }
+  }
+  if (!inlined) {
+    for (const c of citations) {
+      bubble.append(document.createTextNode(" "), createCitationChip(c));
+    }
   }
   elChat.appendChild(bubble);
   scrollChat();
 }
 
-// 插話：先回答使用者的自由提問，再自動回到原本的題目。
-async function handleInterruption(text: string): Promise<void> {
-  appendUserBubble(text);
-  elFreeText.value = "";
-  logFlow("插話（自由提問）", text);
+// 呼叫 RAG 問答並渲染回覆（不含使用者泡泡與回題邏輯）
+async function answerQuestionInline(text: string): Promise<void> {
+  lastChatQuery = text; // 供引用原文做關鍵字定位
   const thinking = appendBotBubble("（讓我想想…）");
   try {
     const reply = await apiPostChat(text);
@@ -640,16 +885,47 @@ async function handleInterruption(text: string): Promise<void> {
     thinking.remove();
     appendBotBubble("問答服務暫時無法連線，請稍後再試。");
   }
+}
+
+// 插話：先回答使用者的自由提問，再自動回到原本的題目。
+async function handleInterruption(text: string): Promise<void> {
+  appendUserBubble(text);
+  elFreeText.value = "";
+  logFlow("插話（自由提問）", text);
+  await answerQuestionInline(text);
   const question = currentQuestion();
   if (question) presentQuestion(question, true);
+}
+
+// 句中含可辨識的答案：自動填入後前進；若同時帶問題就先回答再前進。
+async function handleExtractedAnswers(raw: string, extracted: Extracted[]): Promise<void> {
+  elFreeText.value = "";
+  appendUserBubble(raw);
+  for (const e of extracted) e.apply();
+  logFlow("自動填入", extracted.map((e) => `${e.id}=${e.summary}`).join(", "));
+  appendBotBubble(`已記下：${extracted.map((e) => `${e.label} ${e.summary}`).join("、")}。`);
+  renderPanel();
+  if (looksLikeQuestion(raw)) await answerQuestionInline(raw);
+  proceed();
 }
 
 function onFreeTextSubmit(): void {
   const raw = elFreeText.value.trim();
   if (!raw) return;
   const question = currentQuestion();
-  // 先試著當作「目前題目的答案」；不是答案就當作插話對話。
+  const extracted = extractFromFreeText(raw);
+  // 一句話帶多個資訊 → 整批自動填入（避免目前題目的部分比對吃掉整句）；
+  // 單一資訊 → 先試「目前題目的答案」精準比對，再退回單欄位自動填入；
+  // 都不是 → 當作插話提問。
+  if (extracted.length >= 2) {
+    void handleExtractedAnswers(raw, extracted);
+    return;
+  }
   if (question && tryCommitAnswer(question, raw)) return;
+  if (extracted.length) {
+    void handleExtractedAnswers(raw, extracted);
+    return;
+  }
   void handleInterruption(raw);
 }
 
