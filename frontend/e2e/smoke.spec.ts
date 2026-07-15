@@ -145,6 +145,30 @@ test("開場一句話帶縣市+年齡+婚姻，全部自動填入", async ({ pag
   expect(errors).toEqual([]);
 });
 
+test("未填項目可用「新增」彈窗直接補資料，不打斷問卷", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  // 首題（縣市）詢問中；直接在右欄對「年齡」按新增（數字題彈窗）
+  const ageRow = page.locator("#panel > div", { hasText: "年齡" });
+  await ageRow.getByRole("button", { name: "新增" }).click();
+  await expect(page.locator("#field-modal")).toBeVisible();
+  await page.locator("#field-modal input").fill("28");
+  await page.locator("#field-modal").getByRole("button", { name: "確定" }).click();
+  await expect(page.locator("#field-modal")).toHaveCount(0); // 彈窗關閉
+  await expect(page.locator("#panel")).toContainText("28 歲");
+  // 已填列變成「修改」
+  await expect(ageRow.getByRole("button", { name: "修改" })).toBeVisible();
+  // 選項題彈窗：經濟弱勢身分 → 點「中低收入戶」
+  const disRow = page.locator("#panel > div", { hasText: "經濟弱勢身分" });
+  await disRow.getByRole("button", { name: "新增" }).click();
+  await page.locator("#field-modal").getByRole("button", { name: "中低收入戶" }).click();
+  await expect(page.locator("#panel")).toContainText("中低收入戶");
+  // 問卷未被打斷：仍停在縣市題，回答後應跳過已填的年齡直接問婚姻
+  await clickPill(page, "臺北市");
+  await expect(page.locator("#chat")).toContainText("婚姻狀態");
+  expect(errors).toEqual([]);
+});
+
 test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });

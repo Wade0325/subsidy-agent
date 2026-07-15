@@ -275,6 +275,10 @@ function renderPanel(): void {
       const editButton = createEl("button", "text-xs text-brand hover:underline", "修改");
       editButton.onclick = () => editField(question.id);
       right.appendChild(editButton);
+    } else {
+      const addButton = createEl("button", "text-xs text-brand hover:underline", "新增");
+      addButton.onclick = () => openFieldModal(question);
+      right.appendChild(addButton);
     }
     row.appendChild(right);
     elPanel.appendChild(row);
@@ -392,6 +396,121 @@ function editField(questionId: string): void {
   questionIndex = index;
   logFlow(`修改 ${questionId}`);
   askNextQuestion();
+}
+
+// ---------- 「新增」彈窗：未填項目由右欄直接補資料，不打斷問卷 ----------
+let fieldModalEl: HTMLDivElement | null = null;
+
+function closeFieldModal(): void {
+  fieldModalEl?.remove();
+  fieldModalEl = null;
+}
+
+function openFieldModal(question: Question): void {
+  closeFieldModal();
+  const overlay = createEl("div", "fixed inset-0 z-50 grid place-items-center bg-black/40 p-4");
+  overlay.id = "field-modal";
+  overlay.onclick = (event) => {
+    if (event.target === overlay) closeFieldModal();
+  };
+  const box = createEl("div", "w-full max-w-md rounded-2xl bg-white p-5 shadow-xl");
+  box.appendChild(createEl("div", "mb-1 text-sm text-gray-500", `新增「${question.panelLabel}」`));
+  box.appendChild(createEl("div", "mb-4 font-medium text-gray-900", question.prompt));
+
+  // 套用答案後：只有「新增的正是目前詢問中的題目」才推進問卷，其餘不打斷。
+  // display 省略時於 apply 後取面板顯示值（數字題的 panelValue 需先套用才有效）。
+  const save = (apply: () => void, display?: string) => {
+    const wasCurrent = currentQuestion()?.id === question.id;
+    apply();
+    const shown = display ?? displayValues[question.id] ?? "";
+    closeFieldModal();
+    logFlow(`面板新增 ${question.id} = ${shown}`);
+    if (wasCurrent) {
+      appendBotBubble(`已從右側面板新增：${question.panelLabel} ${shown}。`);
+      proceed();
+    } else {
+      renderPanel();
+    }
+  };
+
+  const body = createEl("div", "flex flex-wrap items-center gap-2");
+  if (question.kind === "choice") {
+    for (const choice of question.choices!) {
+      body.appendChild(
+        createPill(choice.label, () =>
+          save(() => {
+            Object.assign(form, choice.set);
+            markAnswered(question.id, choice.display);
+          }, choice.display),
+        ),
+      );
+    }
+  } else if (question.kind === "county" || question.kind === "district") {
+    const options =
+      question.kind === "county"
+        ? meta!.counties
+        : (meta!.district_counties[form.county as string] ?? []);
+    const select = createEl(
+      "select",
+      "w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-700",
+    );
+    const placeholder = createEl("option", "", question.kind === "county" ? "請選擇縣市…" : "請選擇行政區…");
+    placeholder.value = "";
+    select.appendChild(placeholder);
+    for (const name of options) {
+      const option = createEl("option", "", name);
+      option.value = name;
+      select.appendChild(option);
+    }
+    select.onchange = () => {
+      const value = select.value;
+      if (!value) return;
+      save(() => {
+        if (question.kind === "county") resetDistrict();
+        (form as Record<string, unknown>)[question.id] = value;
+        markAnswered(question.id, value);
+      }, value);
+    };
+    body.appendChild(select);
+  } else {
+    const input = createEl("input", "flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand");
+    input.type = "text";
+    input.placeholder = question.placeholder ?? "請輸入數字";
+    const hint = createEl("div", "hidden w-full text-xs text-red-600", "請輸入有效的數字");
+    const submit = () => {
+      const value = parseNumber(input.value.trim());
+      if (value === null) {
+        hint.classList.remove("hidden");
+        return;
+      }
+      save(() => {
+        question.applyNumber!(value);
+        markAnswered(question.id, question.panelValue!());
+      });
+    };
+    input.onkeydown = (event) => {
+      if (event.key === "Enter") submit();
+    };
+    const confirmButton = createEl(
+      "button",
+      "rounded-full bg-brand px-5 py-2 text-sm text-white transition hover:bg-brand-dark",
+      "確定",
+    );
+    confirmButton.onclick = submit;
+    body.append(input, confirmButton, hint);
+    window.setTimeout(() => input.focus(), 0);
+  }
+  box.appendChild(body);
+
+  const foot = createEl("div", "mt-4 text-right");
+  const cancelButton = createEl("button", "text-sm text-gray-400 hover:text-gray-600", "取消");
+  cancelButton.onclick = closeFieldModal;
+  foot.appendChild(cancelButton);
+  box.appendChild(foot);
+
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  fieldModalEl = overlay;
 }
 
 // ---------- 選項元件（顯示於輸入框上方）----------
