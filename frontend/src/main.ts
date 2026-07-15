@@ -839,9 +839,10 @@ function createCitationChip(c: Citation): HTMLElement {
   return chip;
 }
 
-// AI 回覆：LLM 行文中的 [n]／【n】標記轉為行內引用 chip；
-// 無標記（模板 fallback）則維持舊行為，把全部 chip 接在句尾。
-function appendBotAnswer(answer: string, citations: Citation[]): void {
+// AI 回覆：LLM 行文中的 [n]／【n】標記轉為行內引用 chip。
+// 無標記時：模板回覆（chipFallback=true）把全部 chip 接在句尾；
+// LLM 生成的婉拒／查無依據回覆（chipFallback=false）不掛不相干的 chip。
+function appendBotAnswer(answer: string, citations: Citation[], chipFallback = true): void {
   const bubble = createEl(
     "div",
     "bubble max-w-[90%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800 whitespace-pre-wrap",
@@ -863,7 +864,7 @@ function appendBotAnswer(answer: string, citations: Citation[]): void {
       }
     }
   }
-  if (!inlined) {
+  if (!inlined && chipFallback) {
     for (const c of citations) {
       bubble.append(document.createTextNode(" "), createCitationChip(c));
     }
@@ -881,7 +882,7 @@ async function answerQuestionInline(text: string): Promise<void> {
   let answer = "";
   let streamBubble: HTMLDivElement | null = null;
   try {
-    await apiPostChatStream(text, {
+    const { generated } = await apiPostChatStream(text, {
       onCitations: (received) => {
         citations = received;
         if (citations.length) renderSourcesPanel(citations);
@@ -899,7 +900,8 @@ async function answerQuestionInline(text: string): Promise<void> {
     });
     if (streamBubble) (streamBubble as HTMLDivElement).remove();
     else thinking.remove();
-    appendBotAnswer(answer || "問答服務暫時無法連線，請稍後再試。", citations);
+    // LLM 生成卻沒寫 [n] 引用（婉拒/查無依據）→ 不在句尾硬掛 chip
+    appendBotAnswer(answer || "問答服務暫時無法連線，請稍後再試。", citations, !generated);
   } catch {
     thinking.remove();
     if (streamBubble) (streamBubble as HTMLDivElement).remove();

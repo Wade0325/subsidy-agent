@@ -132,11 +132,12 @@ export function apiPostEstimate(payload: EstimatePayload): Promise<CalcResult> {
   return apiPost<CalcResult>("/api/estimate", payload);
 }
 
-// 串流問答：邊收邊回呼；resolve 表示 done（連線正常結束）
+// 串流問答：邊收邊回呼；resolve 回傳 done 事件的 generated（是否為 LLM 生成，
+// false = 罐頭/模板訊息）
 export async function apiPostChatStream(
   message: string,
   handlers: ChatStreamHandlers,
-): Promise<void> {
+): Promise<{ generated: boolean }> {
   const path = "/api/chat";
   const started = performance.now();
   logRequest("POST", path, { message });
@@ -151,6 +152,7 @@ export async function apiPostChatStream(
     const decoder = new TextDecoder();
     let buffer = "";
     let deltaCount = 0;
+    let generated = false;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -163,17 +165,21 @@ export async function apiPostChatStream(
         const event = JSON.parse(line) as
           | { type: "citations"; citations: Citation[] }
           | { type: "delta"; text: string }
-          | { type: "done" };
+          | { type: "done"; generated?: boolean };
         if (event.type === "citations") handlers.onCitations(event.citations);
         else if (event.type === "delta") {
           deltaCount++;
           handlers.onDelta(event.text);
+        } else if (event.type === "done") {
+          generated = event.generated ?? false;
         }
       }
     }
     logResponse("POST", path, response.status, performance.now() - started, {
       streamed_deltas: deltaCount,
+      generated,
     });
+    return { generated };
   } catch (error) {
     logError("POST", path, error);
     throw error;

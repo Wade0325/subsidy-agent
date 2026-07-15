@@ -49,3 +49,30 @@ def test_ranked_by_descending_score():
     hits = retrieve("租賃契約 修繕", n=5)
     scores = [h.score for h in hits]
     assert scores == sorted(scores, reverse=True)
+
+
+def test_低於相關性門檻一律過濾(monkeypatch):
+    """離題問題防護：重排分數全低於門檻時回空，不硬湊 top-n。"""
+
+    class GarbageReranker:
+        name = "stub-garbage"
+
+        def rerank(self, query, docs):
+            return [1.7e-05] * len(docs)  # 真模型對無關文本的典型分數
+
+    monkeypatch.setattr("app.chat.retrieve.get_reranker", lambda: GarbageReranker())
+    assert retrieve("python跟java的差異?") == []
+
+
+def test_門檻可由環境變數調整(monkeypatch):
+    class FixedReranker:
+        name = "stub-fixed"
+
+        def rerank(self, query, docs):
+            return [0.5] * len(docs)
+
+    monkeypatch.setattr("app.chat.retrieve.get_reranker", lambda: FixedReranker())
+    monkeypatch.setenv("RENT_RERANK_MIN_SCORE", "0.9")
+    assert retrieve("押金上限") == []  # 門檻拉高到 0.9 → 0.5 全被濾掉
+    monkeypatch.setenv("RENT_RERANK_MIN_SCORE", "0.1")
+    assert retrieve("押金上限")  # 門檻降回 → 有結果

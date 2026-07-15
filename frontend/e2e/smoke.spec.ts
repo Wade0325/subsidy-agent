@@ -145,6 +145,19 @@ test("開場一句話帶縣市+年齡+婚姻，全部自動填入", async ({ pag
   expect(errors).toEqual([]);
 });
 
+test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await clickPill(page, "臺北市");
+  await page.locator("#freetext").fill("python跟java的差異?");
+  await page.locator("#send").click();
+  // 相關性門檻過濾 → 婉拒訊息，且不得出現任何引用 chip
+  await expect(page.locator("#chat")).toContainText(/租屋無關|換個問題|租補/);
+  await expect(page.locator("#chat")).toContainText("回到剛才的試算"); // 回題
+  await expect(page.locator("#chat .citation-chip")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("後端未連線時顯示明確提示，而非白畫面", async ({ page }) => {
   await page.route("**/api/meta", (route) => route.abort());
   await page.goto("/", { waitUntil: "domcontentloaded" });

@@ -123,7 +123,8 @@ def _ndjson(obj: dict) -> str:
 @app.post("/api/chat")
 def api_chat(payload: ChatIn) -> StreamingResponse:
     """NDJSON 串流：
-    {"type":"citations","citations":[...]} → {"type":"delta","text":"…"}×N → {"type":"done"}
+    {"type":"citations","citations":[...]} → {"type":"delta","text":"…"}×N
+    → {"type":"done","generated":bool}（generated=LLM 生成；false=罐頭/模板訊息）
     阻擋／無命中／未設 LLM 時，同協定以單一 delta 送完整訊息。
     """
     message = sanitize_input(payload.message)
@@ -134,14 +135,14 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
             logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
             yield _ndjson({"type": "citations", "citations": []})
             yield _ndjson({"type": "delta", "text": "我只能協助租金補貼與租屋相關的查詢喔，換個租補問題再問我吧。"})
-            yield _ndjson({"type": "done"})
+            yield _ndjson({"type": "done", "generated": False})
             return
         logger.info("問答檢索：%s", message)
         hits = retrieve(message)
-        if not hits:
+        if not hits:  # 含相關性門檻未過（離題問題）
             yield _ndjson({"type": "citations", "citations": []})
-            yield _ndjson({"type": "delta", "text": "目前查無相關法規片段，建議換個說法，或洽各直轄市、縣（市）政府。"})
-            yield _ndjson({"type": "done"})
+            yield _ndjson({"type": "delta", "text": "這個問題可能與租金補貼／租屋無關，或目前查無相關法規依據。我主要協助租補與租屋相關的查詢，換個問題再問我吧。"})
+            yield _ndjson({"type": "done", "generated": False})
             return
         citations = [
             Citation(
@@ -161,7 +162,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
         stream = stream_answer(message, [h.chunk for h in hits])
         if stream is None:  # 未設 LLM：退回模板
             yield _ndjson({"type": "delta", "text": template})
-            yield _ndjson({"type": "done"})
+            yield _ndjson({"type": "done", "generated": False})
             return
         emitted = False
         try:
@@ -172,7 +173,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
             logger.warning("LLM 串流生成失敗：%s", exc)
             if not emitted:
                 yield _ndjson({"type": "delta", "text": template})
-        yield _ndjson({"type": "done"})
+        yield _ndjson({"type": "done", "generated": emitted})
 
     return StreamingResponse(event_stream(), media_type="application/x-ndjson")
 
