@@ -8,7 +8,7 @@ from app.chat.rerank import get_reranker
 from app.chat.store import COLLECTION, get_client, search
 
 
-def retrieve(query: str, k: int = 20, n: int = 5) -> list[RetrievedChunk]:
+def retrieve(query: str, k: int = 12, n: int = 5) -> list[RetrievedChunk]:
     client = get_client()
     if not client.collection_exists(COLLECTION):
         return []  # 尚未建庫（請先執行 python -m ingest.build_index）
