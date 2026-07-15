@@ -10,8 +10,10 @@ crawl_policy:
   law.moj.gov.tw:
     robots: "Disallow: /"
     crawlable: false
-    alternative: 官方「公開資料下載」批次 XML/JSON
-    license: 全國法規資料庫公開資料申請及使用規範（非專屬、免費；智財權屬法務部）
+    # 合規替代：全國法規資料庫「中文法規_法律資料檔」開放資料（免帳號、免費、可商用）
+    alternative: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CF"  # FalV.zip（全部法律 XML），見 data.gov.tw/dataset/18289
+    license: 政府資料開放授權條款－第1版（非專屬、免費、可商用、需註明出處）
+    note: 民法（B0000001）已改由此開放資料取得，見下方 laws 清單
 
 # --- 300 億專案文件（精算金額之權威來源）---
 program_docs:
@@ -81,6 +83,12 @@ laws:
     file: laws/B0000001_民法_債編租賃_421-463.txt
     authority: 法務部
     moj_pcode: B0000001
-    via: headless_download    # law.moj robots 禁爬 → 經授權以無頭瀏覽器取單一公開法律文件
+    via: open_data    # 改用官方開放資料，不再走 robots 禁爬的 LawAll 頁面
+    source_dataset: 全國法規資料庫「中文法規_法律資料檔」（data.gov.tw/dataset/18289）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CF"  # FalV.zip → FalV.xml，取 pcode=B0000001
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國110年01月20日   # XML 最新異動日期 20210120
+    fetched: 2026-07-15
     status: current
     role: 押租金、修繕義務、轉租、租賃物返還等補充語料
+    note: 前版經無頭瀏覽器取得且第463-1條混入下一節「借貸」文字，已改開放資料版並修正
