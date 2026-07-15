@@ -14,12 +14,20 @@ from __future__ import annotations
 import logging
 import time
 
+import json as _json
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+
+from app.envfile import load_env
+
+load_env()  # 先於其他模組讀環境變數前載入 backend/.env
 
 from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
+from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
 from app.chat.retrieve import retrieve
 from app.schemas.calc_io import CalcInput, CalcResult
@@ -108,42 +116,65 @@ class Citation(BaseModel):
     text: str
 
 
-class ChatOut(BaseModel):
-    answer: str
-    citations: list[Citation] = []
+def _ndjson(obj: dict) -> str:
+    return _json.dumps(obj, ensure_ascii=False) + "\n"
 
 
-@app.post("/api/chat", response_model=ChatOut)
-def api_chat(payload: ChatIn) -> ChatOut:
+@app.post("/api/chat")
+def api_chat(payload: ChatIn) -> StreamingResponse:
+    """NDJSON 串流：
+    {"type":"citations","citations":[...]} → {"type":"delta","text":"…"}×N → {"type":"done"}
+    阻擋／無命中／未設 LLM 時，同協定以單一 delta 送完整訊息。
+    """
     message = sanitize_input(payload.message)
-    screen = screen_input(message)
-    if screen.blocked:
-        logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
-        return ChatOut(
-            answer="我只能協助租金補貼與租屋相關的查詢喔，換個租補問題再問我吧。",
-            citations=[],
-        )
-    logger.info("問答檢索：%s", message)
-    hits = retrieve(message)
-    if not hits:
-        return ChatOut(
-            answer="目前查無相關法規片段，建議換個說法，或洽各直轄市、縣（市）政府。",
-            citations=[],
-        )
-    citations = [
-        Citation(
-            n=i + 1,
-            law_name=h.chunk.law_name,
-            ref=h.chunk.ref,
-            url=h.chunk.source_url,
-            revised=h.chunk.revised,
-            text=h.chunk.text,
-        )
-        for i, h in enumerate(hits)
-    ]
-    answer = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
-    logger.info("檢索命中 %d 條", len(citations))
-    return ChatOut(answer=answer, citations=citations)
+
+    def event_stream():
+        screen = screen_input(message)
+        if screen.blocked:
+            logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
+            yield _ndjson({"type": "citations", "citations": []})
+            yield _ndjson({"type": "delta", "text": "我只能協助租金補貼與租屋相關的查詢喔，換個租補問題再問我吧。"})
+            yield _ndjson({"type": "done"})
+            return
+        logger.info("問答檢索：%s", message)
+        hits = retrieve(message)
+        if not hits:
+            yield _ndjson({"type": "citations", "citations": []})
+            yield _ndjson({"type": "delta", "text": "目前查無相關法規片段，建議換個說法，或洽各直轄市、縣（市）政府。"})
+            yield _ndjson({"type": "done"})
+            return
+        citations = [
+            Citation(
+                n=i + 1,
+                law_name=h.chunk.law_name,
+                ref=h.chunk.ref,
+                url=h.chunk.source_url,
+                revised=h.chunk.revised,
+                text=h.chunk.text,
+            )
+            for i, h in enumerate(hits)
+        ]
+        logger.info("檢索命中 %d 條", len(citations))
+        yield _ndjson({"type": "citations", "citations": [c.model_dump() for c in citations]})
+
+        template = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
+        stream = stream_answer(message, [h.chunk for h in hits])
+        if stream is None:  # 未設 LLM：退回模板
+            yield _ndjson({"type": "delta", "text": template})
+            yield _ndjson({"type": "done"})
+            return
+        emitted = False
+        try:
+            for delta in stream:
+                emitted = True
+                yield _ndjson({"type": "delta", "text": delta})
+        except Exception as exc:  # noqa: BLE001 — 生成失敗不讓問答掛掉
+            logger.warning("LLM 串流生成失敗：%s", exc)
+            if not emitted:
+                yield _ndjson({"type": "delta", "text": template})
+        yield _ndjson({"type": "done"})
+
+    return StreamingResponse(event_stream(), media_type="application/x-ndjson")
 
 
 @app.post("/api/estimate", response_model=CalcResult)
