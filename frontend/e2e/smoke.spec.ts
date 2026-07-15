@@ -182,6 +182,21 @@ test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async (
   expect(errors).toEqual([]);
 });
 
+test("問答等待期間鎖定輸入；作答後顯示進度導引", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await clickPill(page, "臺北市");
+  // 中欄進度導引：進度條前進＋剩餘題數文字
+  await expect(page.locator("#qprogress-text")).toContainText("還差");
+  const width = await page.locator("#qprogress").evaluate((el) => (el as HTMLElement).style.width);
+  expect(width).not.toBe("0%");
+  // 問答串流期間輸入應鎖定，結束後解鎖
+  await page.locator("#freetext").fill("python跟java的差異?");
+  await page.locator("#send").click();
+  await expect(page.locator("#freetext")).toBeDisabled();
+  await expect(page.locator("#chat")).toContainText("回到剛才的試算");
+  await expect(page.locator("#freetext")).toBeEnabled();
+});
+
 test("右上角主題 switch 可切換深色並記憶", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });
   const html = page.locator("html");

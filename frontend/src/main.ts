@@ -191,9 +191,22 @@ const PANEL_QUESTIONS = QUESTIONS.filter((q) => q.panelLabel);
 let elChat: HTMLDivElement;
 let elQuick: HTMLDivElement;
 let elFreeText: HTMLInputElement;
+let elSend: HTMLButtonElement;
 let elPanel: HTMLDivElement;
 let elCount: HTMLSpanElement;
 let elSources: HTMLDivElement;
+let elQProgress: HTMLDivElement;
+
+// 問答串流進行中：鎖輸入避免重複送出，結束後解鎖並還焦點
+let chatBusy = false;
+
+function setChatBusy(busy: boolean): void {
+  chatBusy = busy;
+  elFreeText.disabled = busy;
+  elSend.disabled = busy;
+  elSend.classList.toggle("opacity-50", busy);
+  if (!busy) elFreeText.focus();
+}
 
 function createEl<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -209,7 +222,7 @@ function createEl<K extends keyof HTMLElementTagNameMap>(
 function createPill(label: string, onClick: () => void): HTMLButtonElement {
   const button = createEl(
     "button",
-    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 transition hover:border-brand hover:text-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-brand-light dark:hover:text-brand-light",
+    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 transition hover:border-brand hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-brand-light dark:hover:text-brand-light dark:focus-visible:outline-brand-light",
     label,
   );
   button.onclick = onClick;
@@ -229,6 +242,16 @@ function appendBotBubble(text: string): HTMLDivElement {
   elChat.appendChild(bubble);
   scrollChat();
   return bubble;
+}
+
+// 等待回覆的狀態氣泡：可更新文字（如「查找法規中」→「整理回答中」）＋ 跳動點
+function appendThinkingBubble(label: string): { bubble: HTMLDivElement; setLabel: (t: string) => void } {
+  const bubble = appendBotBubble("");
+  const text = createEl("span", "", label);
+  const dots = createEl("span", "thinking-dots ml-0.5", "");
+  for (let i = 0; i < 3; i++) dots.appendChild(createEl("span", "", "·"));
+  bubble.append(text, dots);
+  return { bubble, setLabel: (t: string) => (text.textContent = t) };
 }
 
 function appendUserBubble(text: string): void {
@@ -284,6 +307,18 @@ function renderPanel(): void {
     elPanel.appendChild(row);
   }
   elCount.textContent = `${filledCount} / ${visibleQuestions.length} 項`;
+  // 中欄進度導引：細進度條＋剩餘題數
+  const percent = visibleQuestions.length ? Math.round((filledCount / visibleQuestions.length) * 100) : 0;
+  elQProgress.style.width = `${percent}%`;
+  const progressText = document.getElementById("qprogress-text");
+  if (progressText) {
+    progressText.textContent =
+      filledCount === 0
+        ? ""
+        : filledCount >= visibleQuestions.length
+          ? "資料齊全，為你估算"
+          : `還差 ${visibleQuestions.length - filledCount} 題完成試算`;
+  }
 }
 
 // ---------- 流程 ----------
@@ -402,8 +437,10 @@ function editField(questionId: string): void {
 let fieldModalEl: HTMLDivElement | null = null;
 
 function closeFieldModal(): void {
-  fieldModalEl?.remove();
+  if (!fieldModalEl) return;
+  fieldModalEl.remove();
   fieldModalEl = null;
+  elFreeText.focus(); // 關閉後把焦點還給輸入框，鍵盤流程不中斷
 }
 
 function openFieldModal(question: Question): void {
@@ -489,7 +526,8 @@ function openFieldModal(question: Question): void {
       });
     };
     input.onkeydown = (event) => {
-      if (event.key === "Enter") submit();
+      // isComposing：注音/拼音選字的 Enter 不可誤送出
+      if (event.key === "Enter" && !event.isComposing) submit();
     };
     const confirmButton = createEl(
       "button",
@@ -996,7 +1034,8 @@ function appendBotAnswer(answer: string, citations: Citation[], chipFallback = t
 // 串流：來源先到先渲染左欄；文字逐段追加；結束後整段重渲染成含 [n] 引用 chip 的版本。
 async function answerQuestionInline(text: string): Promise<void> {
   lastChatQuery = text; // 供引用原文做關鍵字定位
-  const thinking = appendBotBubble("（讓我想想…）");
+  setChatBusy(true); // 串流期間鎖輸入，避免重複送出
+  const thinking = appendThinkingBubble("查找相關法規中");
   let citations: Citation[] = [];
   let answer = "";
   let streamBubble: HTMLDivElement | null = null;
@@ -1004,12 +1043,16 @@ async function answerQuestionInline(text: string): Promise<void> {
     const { generated } = await apiPostChatStream(text, {
       onCitations: (received) => {
         citations = received;
-        if (citations.length) renderSourcesPanel(citations);
+        if (citations.length) {
+          renderSourcesPanel(citations);
+          // 導引：來源已出現在左欄，讓使用者知道進度
+          thinking.setLabel(`找到 ${citations.length} 條相關依據，整理回答中`);
+        }
       },
       onDelta: (delta) => {
         answer += delta;
         if (!streamBubble) {
-          thinking.remove();
+          thinking.bubble.remove();
           streamBubble = appendBotBubble("");
           streamBubble.classList.add("whitespace-pre-wrap");
         }
@@ -1018,13 +1061,15 @@ async function answerQuestionInline(text: string): Promise<void> {
       },
     });
     if (streamBubble) (streamBubble as HTMLDivElement).remove();
-    else thinking.remove();
+    else thinking.bubble.remove();
     // LLM 生成卻沒寫 [n] 引用（婉拒/查無依據）→ 不在句尾硬掛 chip
     appendBotAnswer(answer || "問答服務暫時無法連線，請稍後再試。", citations, !generated);
   } catch {
-    thinking.remove();
+    thinking.bubble.remove();
     if (streamBubble) (streamBubble as HTMLDivElement).remove();
     appendBotBubble("問答服務暫時無法連線，請稍後再試。");
+  } finally {
+    setChatBusy(false);
   }
 }
 
@@ -1051,6 +1096,7 @@ async function handleExtractedAnswers(raw: string, extracted: Extracted[]): Prom
 }
 
 function onFreeTextSubmit(): void {
+  if (chatBusy) return; // 回覆進行中不受理新輸入
   const raw = elFreeText.value.trim();
   if (!raw) return;
   const question = currentQuestion();
@@ -1202,7 +1248,13 @@ function buildLayout(): void {
       </aside>
 
       <section class="flex flex-col rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-        <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-500 dark:border-gray-800 dark:text-gray-400">對話</div>
+        <div class="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
+          <span class="text-sm font-medium text-gray-500 dark:text-gray-400">對話</span>
+          <span id="qprogress-text" class="text-xs text-gray-400 dark:text-gray-500"></span>
+        </div>
+        <div class="h-0.5 w-full bg-gray-100 dark:bg-gray-800" role="progressbar" aria-label="問卷進度">
+          <div id="qprogress" class="h-full w-0 bg-brand transition-all duration-500 dark:bg-brand-light"></div>
+        </div>
         <div id="chat" class="flex h-[400px] flex-col gap-2.5 overflow-y-auto px-4 py-4"></div>
         <div id="quick" class="flex flex-wrap gap-2 px-4"></div>
         <div class="mt-3 flex items-center gap-2 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
@@ -1234,12 +1286,14 @@ function buildLayout(): void {
   elPanel = document.getElementById("panel") as HTMLDivElement;
   elCount = document.getElementById("count") as HTMLSpanElement;
   elSources = document.getElementById("sources") as HTMLDivElement;
+  elQProgress = document.getElementById("qprogress") as HTMLDivElement;
   renderSourcesEmpty();
 
-  const sendButton = document.getElementById("send") as HTMLButtonElement;
-  sendButton.onclick = onFreeTextSubmit;
+  elSend = document.getElementById("send") as HTMLButtonElement;
+  elSend.onclick = onFreeTextSubmit;
   elFreeText.onkeydown = (event) => {
-    if (event.key === "Enter") onFreeTextSubmit();
+    // isComposing：注音/拼音選字的 Enter 不可誤送出
+    if (event.key === "Enter" && !event.isComposing) onFreeTextSubmit();
   };
 
   // 主題 switch：切換 html.dark 並記憶（index.html 於首繪前套用）
