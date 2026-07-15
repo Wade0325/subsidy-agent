@@ -11,9 +11,11 @@ from collections import Counter
 from app.chat.embed import get_embedder
 from app.chat.parse import build_chunks
 from app.chat.store import build_collection, get_client
+from app.envfile import load_env
 
 
 def main() -> None:
+    load_env()  # 讀 backend/.env（RENT_EMBED_URL 等）
     chunks = build_chunks()
     print(f"切出 {len(chunks)} 個 chunk")
     for name, count in Counter(c.law_name for c in chunks).items():

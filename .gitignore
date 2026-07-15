@@ -12,6 +12,10 @@ dist/
 # Qdrant 本地向量庫（建庫產物，可重建）
 qdrant_data/
 
+# 環境變數（含 API 金鑰，絕不入版控；範本見 backend/.env.example）
+.env
+backend/.env
+
 # Claude Code 本機個人設定
 .claude/settings.local.json
 
