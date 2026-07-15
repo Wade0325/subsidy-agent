@@ -46,7 +46,8 @@ test("中途可隨時插話問問題，回答後自動回到原題目並繼續",
   // 不回答年齡，改插話問一個問題
   await page.locator("#freetext").fill("押金最多可以收幾個月？");
   await page.locator("#send").click();
-  await expect(page.locator("#chat")).toContainText("法規"); // RAG 檢索回傳法規依據
+  // RAG 回覆一定帶引用 chip（LLM 生成的措辭會變，不能斷言特定字樣）
+  await expect(page.locator("#chat .citation-chip").first()).toBeVisible();
   await expect(page.locator("#chat")).toContainText("回到剛才的試算"); // 自動回題
   // 回到年齡題後可正常繼續作答
   await fillNumber(page, "30");

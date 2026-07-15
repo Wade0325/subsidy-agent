@@ -38,9 +38,10 @@ export interface Citation {
   text: string;
 }
 
-export interface ChatReply {
-  answer: string;
-  citations: Citation[];
+// /api/chat 為 NDJSON 串流：citations → delta×N → done
+export interface ChatStreamHandlers {
+  onCitations: (citations: Citation[]) => void;
+  onDelta: (text: string) => void;
 }
 
 // 送往 /api/estimate 的酬載（snake_case，對齊後端 CalcInput）
@@ -131,6 +132,50 @@ export function apiPostEstimate(payload: EstimatePayload): Promise<CalcResult> {
   return apiPost<CalcResult>("/api/estimate", payload);
 }
 
-export function apiPostChat(message: string): Promise<ChatReply> {
-  return apiPost<ChatReply>("/api/chat", { message });
+// 串流問答：邊收邊回呼；resolve 表示 done（連線正常結束）
+export async function apiPostChatStream(
+  message: string,
+  handlers: ChatStreamHandlers,
+): Promise<void> {
+  const path = "/api/chat";
+  const started = performance.now();
+  logRequest("POST", path, { message });
+  try {
+    const response = await fetch(API_BASE + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    });
+    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let deltaCount = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline: number;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        if (!line) continue;
+        const event = JSON.parse(line) as
+          | { type: "citations"; citations: Citation[] }
+          | { type: "delta"; text: string }
+          | { type: "done" };
+        if (event.type === "citations") handlers.onCitations(event.citations);
+        else if (event.type === "delta") {
+          deltaCount++;
+          handlers.onDelta(event.text);
+        }
+      }
+    }
+    logResponse("POST", path, response.status, performance.now() - started, {
+      streamed_deltas: deltaCount,
+    });
+  } catch (error) {
+    logError("POST", path, error);
+    throw error;
+  }
 }

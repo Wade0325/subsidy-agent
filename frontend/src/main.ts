@@ -1,7 +1,7 @@
 import "./style.css";
 import {
   apiGetMeta,
-  apiPostChat,
+  apiPostChatStream,
   apiPostEstimate,
   type CalcResult,
   type Citation,
@@ -872,17 +872,37 @@ function appendBotAnswer(answer: string, citations: Citation[]): void {
   scrollChat();
 }
 
-// 呼叫 RAG 問答並渲染回覆（不含使用者泡泡與回題邏輯）
+// 呼叫 RAG 問答並渲染回覆（不含使用者泡泡與回題邏輯）。
+// 串流：來源先到先渲染左欄；文字逐段追加；結束後整段重渲染成含 [n] 引用 chip 的版本。
 async function answerQuestionInline(text: string): Promise<void> {
   lastChatQuery = text; // 供引用原文做關鍵字定位
   const thinking = appendBotBubble("（讓我想想…）");
+  let citations: Citation[] = [];
+  let answer = "";
+  let streamBubble: HTMLDivElement | null = null;
   try {
-    const reply = await apiPostChat(text);
-    thinking.remove();
-    appendBotAnswer(reply.answer, reply.citations);
-    if (reply.citations.length) renderSourcesPanel(reply.citations);
+    await apiPostChatStream(text, {
+      onCitations: (received) => {
+        citations = received;
+        if (citations.length) renderSourcesPanel(citations);
+      },
+      onDelta: (delta) => {
+        answer += delta;
+        if (!streamBubble) {
+          thinking.remove();
+          streamBubble = appendBotBubble("");
+          streamBubble.classList.add("whitespace-pre-wrap");
+        }
+        streamBubble.textContent = answer;
+        scrollChat();
+      },
+    });
+    if (streamBubble) (streamBubble as HTMLDivElement).remove();
+    else thinking.remove();
+    appendBotAnswer(answer || "問答服務暫時無法連線，請稍後再試。", citations);
   } catch {
     thinking.remove();
+    if (streamBubble) (streamBubble as HTMLDivElement).remove();
     appendBotBubble("問答服務暫時無法連線，請稍後再試。");
   }
 }
