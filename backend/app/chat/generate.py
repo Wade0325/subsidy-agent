@@ -110,6 +110,40 @@ def stream_answer(question: str, chunks: list[Chunk]) -> Iterator[str] | None:
     return generator.generate_stream(question, chunks)
 
 
+def chat_completion(
+    messages: list[dict[str, str]],
+    model: str | None = None,
+    temperature: float = 0.0,
+    timeout: int = 30,
+) -> str | None:
+    """單次非串流呼叫（供理解 pass 等輕量任務）；未設 key 或失敗回 None。"""
+    generator = get_generator()
+    if generator is None:
+        return None
+    body = json.dumps(
+        {
+            "model": model or generator.model,
+            "messages": messages,
+            "temperature": temperature,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        generator.base_url + "/chat/completions",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {generator.api_key}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            data = json.load(resp)
+        return data["choices"][0]["message"]["content"].strip()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("chat_completion 失敗：%s", exc)
+        return None
+
+
 def generate_answer(question: str, chunks: list[Chunk]) -> str | None:
     """產生白話回答；未設定或呼叫失敗回 None（呼叫端負責 fallback，不讓問答整個掛掉）。"""
     generator = get_generator()

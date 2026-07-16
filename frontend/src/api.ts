@@ -38,10 +38,16 @@ export interface Citation {
   text: string;
 }
 
-// /api/chat 為 NDJSON 串流：citations → delta×N → done
+// /api/chat 為 NDJSON 串流：understanding?（理解 pass）→ citations → delta×N → done
+export interface ChatUnderstanding {
+  intent: "statement" | "question" | "mixed" | "offtopic";
+  fills: Record<string, unknown>;
+}
+
 export interface ChatStreamHandlers {
   onCitations: (citations: Citation[]) => void;
   onDelta: (text: string) => void;
+  onUnderstanding?: (understanding: ChatUnderstanding) => void;
 }
 
 // 送往 /api/estimate 的酬載（snake_case，對齊後端 CalcInput）
@@ -163,10 +169,13 @@ export async function apiPostChatStream(
         buffer = buffer.slice(newline + 1);
         if (!line) continue;
         const event = JSON.parse(line) as
+          | ({ type: "understanding" } & ChatUnderstanding)
           | { type: "citations"; citations: Citation[] }
           | { type: "delta"; text: string }
           | { type: "done"; generated?: boolean };
-        if (event.type === "citations") handlers.onCitations(event.citations);
+        if (event.type === "understanding") {
+          handlers.onUnderstanding?.({ intent: event.intent, fills: event.fills ?? {} });
+        } else if (event.type === "citations") handlers.onCitations(event.citations);
         else if (event.type === "delta") {
           deltaCount++;
           handlers.onDelta(event.text);

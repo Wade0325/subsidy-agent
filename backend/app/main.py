@@ -29,7 +29,8 @@ from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
 from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
-from app.chat.retrieve import retrieve
+from app.chat.retrieve import retrieve_multi
+from app.chat.understand import understand
 from app.schemas.calc_io import CalcInput, CalcResult
 
 logging.basicConfig(
@@ -123,9 +124,10 @@ def _ndjson(obj: dict) -> str:
 @app.post("/api/chat")
 def api_chat(payload: ChatIn) -> StreamingResponse:
     """NDJSON 串流：
-    {"type":"citations","citations":[...]} → {"type":"delta","text":"…"}×N
+    {"type":"understanding","intent":…,"fills":{…}}（理解 pass 有結果時先送）
+    → {"type":"citations","citations":[...]} → {"type":"delta","text":"…"}×N
     → {"type":"done","generated":bool}（generated=LLM 生成；false=罐頭/模板訊息）
-    阻擋／無命中／未設 LLM 時，同協定以單一 delta 送完整訊息。
+    離題／純自述在理解後即短路，不做檢索；理解 pass 失敗則退回單一查詢流程。
     """
     message = sanitize_input(payload.message)
 
@@ -137,8 +139,22 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
             yield _ndjson({"type": "delta", "text": "我只能協助租金補貼與租屋相關的查詢喔，換個租補問題再問我吧。"})
             yield _ndjson({"type": "done", "generated": False})
             return
-        logger.info("問答檢索：%s", message)
-        hits = retrieve(message)
+        # 前置理解：意圖/欄位擷取/檢索需求/查詢改寫（失敗回 None → 原流程）
+        und = understand(message)
+        if und is not None:
+            yield _ndjson({"type": "understanding", "intent": und.intent, "fills": und.fills})
+            if und.intent == "offtopic":
+                yield _ndjson({"type": "citations", "citations": []})
+                yield _ndjson({"type": "delta", "text": "我只能協助租金補貼與租屋相關的查詢喔，換個租補問題再問我吧。"})
+                yield _ndjson({"type": "done", "generated": False})
+                return
+            if not und.need_retrieval:
+                # 純自述：欄位已隨 understanding 事件送出，由前端顯示「已記下」
+                yield _ndjson({"type": "done", "generated": False})
+                return
+        queries = und.queries if (und and und.queries) else [message]
+        logger.info("問答檢索：%s（查詢 %s）", message, queries)
+        hits = retrieve_multi(queries, rerank_query=message)
         if not hits:  # 含相關性門檻未過（離題問題）
             yield _ndjson({"type": "citations", "citations": []})
             yield _ndjson({"type": "delta", "text": "這個問題可能與租金補貼／租屋無關，或目前查無相關法規依據。我主要協助租補與租屋相關的查詢，換個問題再問我吧。"})

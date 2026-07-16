@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from app.chat.embed import get_embedder
-from app.chat.models import RetrievedChunk
+from app.chat.models import Chunk, RetrievedChunk
 from app.chat.rerank import get_reranker
 from app.chat.store import COLLECTION, get_client, search
 
@@ -15,15 +15,29 @@ DEFAULT_MIN_SCORE = 0.02
 
 
 def retrieve(query: str, k: int = 12, n: int = 5) -> list[RetrievedChunk]:
+    return retrieve_multi([query], rerank_query=query, k=k, n=n)
+
+
+def retrieve_multi(
+    queries: list[str], rerank_query: str | None = None, k: int = 12, n: int = 5
+) -> list[RetrievedChunk]:
+    """多查詢檢索（理解 pass 的改寫查詢）：各查詢取 top-k 候選做聯集，
+    再對「原始問題」重排一次並套相關性門檻。"""
+    cleaned = [q for q in dict.fromkeys(q.strip() for q in queries) if q][:3]
+    if not cleaned:
+        return []
     client = get_client()
     if not client.collection_exists(COLLECTION):
         return []  # 尚未建庫（請先執行 python -m ingest.build_index）
-    query_vec = get_embedder().embed([query])[0]
-    hits = search(client, query_vec, k)
-    if not hits:
+    vectors = get_embedder().embed(cleaned)
+    candidates: dict[str, Chunk] = {}
+    for vector in vectors:
+        for chunk, _ in search(client, vector, k):
+            candidates.setdefault(chunk.id, chunk)
+    if not candidates:
         return []
-    chunks = [chunk for chunk, _ in hits]
-    scores = get_reranker().rerank(query, [chunk.text for chunk in chunks])
+    chunks = list(candidates.values())
+    scores = get_reranker().rerank(rerank_query or cleaned[0], [c.text for c in chunks])
     min_score = float(os.environ.get("RENT_RERANK_MIN_SCORE", str(DEFAULT_MIN_SCORE)))
     ranked = sorted(zip(chunks, scores), key=lambda pair: pair[1], reverse=True)
     return [

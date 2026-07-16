@@ -182,6 +182,22 @@ test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async (
   expect(errors).toEqual([]);
 });
 
+test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上）", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  // 問「有65歲以上的租金補貼嗎?」：65歲是問題主題，不是使用者年齡
+  await page.locator("#freetext").fill("有65歲以上的租金補貼嗎?");
+  await page.locator("#send").click();
+  // 不得出現「已記下」，右欄年齡維持未填
+  await expect(page.locator("#chat")).not.toContainText("已記下");
+  await expect(page.locator("#panel")).not.toContainText("65 歲");
+  // 仍應正常回答問題並回到問卷
+  await expect(page.locator("#chat")).toContainText("回到剛才的試算");
+  const ageRow = page.locator("#panel > div", { hasText: "年齡" });
+  await expect(ageRow).toContainText("尚未提供");
+  expect(errors).toEqual([]);
+});
+
 test("問答等待期間鎖定輸入；作答後顯示進度導引", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });
   await clickPill(page, "臺北市");

@@ -697,6 +697,9 @@ function markAnswered(id: string, display: string): void {
 
 function extractFromFreeText(raw: string): Extracted[] {
   const text = normalizeCountyText(raw);
+  // 問句且無第一人稱 → 是在「詢問制度」（如「有65歲以上的租金補貼嗎?」），
+  // 句中的數字/身分是問題的主題而非使用者自述，一律不收割。
+  if (looksLikeQuestion(text) && !/我|本人/.test(text)) return [];
   const out: Extracted[] = [];
   const pending = (id: string) => !answeredIds.has(id);
 
@@ -726,15 +729,21 @@ function extractFromFreeText(raw: string): Extracted[] {
       });
     }
   }
-  // 年齡
+  // 年齡（排除範圍/條件語境：「65歲以上」「年滿20歲」是制度描述，非本人年齡）
   if (pending("age")) {
     const m = text.match(/(\d{1,2})\s*歲/);
     if (m) {
-      const age = Number(m[1]);
-      out.push({
-        id: "age", label: "年齡", summary: `${age} 歲`,
-        apply: () => { form.age = age; markAnswered("age", `${age} 歲`); },
-      });
+      const idx = m.index!;
+      const after = text.slice(idx + m[0].length);
+      const before = text.slice(Math.max(0, idx - 2), idx);
+      const isRange = /^[以之]?[上下內]/.test(after) || /年?滿$|未滿$/.test(before);
+      if (!isRange) {
+        const age = Number(m[1]);
+        out.push({
+          id: "age", label: "年齡", summary: `${age} 歲`,
+          apply: () => { form.age = age; markAnswered("age", `${age} 歲`); },
+        });
+      }
     }
   }
   // 婚姻：只填無歧義的「未婚/單身」；「已婚/新婚」需再分登記時點，留給問卷
@@ -1049,17 +1058,134 @@ function appendBotAnswer(answer: string, citations: Citation[], chipFallback = t
   scrollChat();
 }
 
+// 套用理解 pass 回傳的欄位（LLM 輸出不受信任：逐欄驗證型別/範圍，僅填未回答者）
+function applyLlmFills(fills: Record<string, unknown>): string[] {
+  const applied: string[] = [];
+  const pending = (id: string) => !answeredIds.has(id);
+  if (typeof fills.county === "string" && pending("county") && meta) {
+    const county = resolveCounty(fills.county);
+    if (county) {
+      resetDistrict();
+      form.county = county;
+      markAnswered("county", county);
+      applied.push(`租屋縣市 ${county}`);
+    }
+  }
+  if (typeof fills.district === "string" && form.county && pending("district") && meta) {
+    const district = resolveDistrict(fills.district);
+    if (district) {
+      form.district = district;
+      markAnswered("district", district);
+      applied.push(`行政區 ${district}`);
+    }
+  }
+  if (typeof fills.age === "number" && Number.isInteger(fills.age) && fills.age > 0 && fills.age < 120 && pending("age")) {
+    form.age = fills.age;
+    markAnswered("age", `${fills.age} 歲`);
+    applied.push(`年齡 ${fills.age} 歲`);
+  }
+  // married=true 還需分新婚/登記時點（影響加碼），留給問卷精準詢問
+  if (fills.married === false && pending("marital")) {
+    form.married = false;
+    form.newlywed = false;
+    form.marriage_after_115 = false;
+    markAnswered("marital", "未婚");
+    applied.push("婚姻狀態 未婚");
+  }
+  if (typeof fills.num_children === "number" && Number.isInteger(fills.num_children) && fills.num_children >= 0 && fills.num_children <= 20 && pending("num_children")) {
+    form.num_children = fills.num_children;
+    markAnswered("num_children", `${fills.num_children} 名`);
+    applied.push(`未成年子女 ${fills.num_children} 名`);
+  }
+  if ((fills.disadvantage === "none" || fills.disadvantage === "mid_low_income" || fills.disadvantage === "low_income") && pending("disadvantage")) {
+    form.disadvantage = fills.disadvantage;
+    const label = fills.disadvantage === "none" ? "無" : fills.disadvantage === "mid_low_income" ? "中低收入戶" : "低收入戶";
+    markAnswered("disadvantage", label);
+    applied.push(`經濟弱勢身分 ${label}`);
+  }
+  if (typeof fills.social_disadvantage === "boolean" && pending("social_disadvantage")) {
+    form.social_disadvantage = fills.social_disadvantage;
+    const label = fills.social_disadvantage ? "是" : "否";
+    markAnswered("social_disadvantage", label);
+    applied.push(`社會弱勢 ${label}`);
+  }
+  if (typeof fills.household_size === "number" && Number.isInteger(fills.household_size) && fills.household_size >= 1 && fills.household_size <= 30 && pending("household_size")) {
+    form.household_size = fills.household_size;
+    markAnswered("household_size", `${fills.household_size} 人`);
+    applied.push(`家庭人數 ${fills.household_size} 人`);
+  }
+  if (typeof fills.monthly_income_total === "number" && Number.isInteger(fills.monthly_income_total) && fills.monthly_income_total >= 0 && pending("monthly_income_total")) {
+    form.monthly_income_total = fills.monthly_income_total;
+    const label = `${fills.monthly_income_total.toLocaleString()} 元`;
+    markAnswered("monthly_income_total", label);
+    applied.push(`家庭月所得 ${label}`);
+  }
+  if (typeof fills.owns_home === "boolean" && pending("owns_home")) {
+    form.owns_home = fills.owns_home;
+    const label = fills.owns_home ? "有" : "沒有";
+    markAnswered("owns_home", label);
+    applied.push(`自有住宅 ${label}`);
+  }
+  if (typeof fills.housing_legal === "boolean" && pending("housing_legal")) {
+    form.housing_legal = fills.housing_legal;
+    const label = fills.housing_legal ? "合法" : "非合法/不確定";
+    markAnswered("housing_legal", label);
+    applied.push(`房屋合法性 ${label}`);
+  }
+  return applied;
+}
+
+// 回到問卷：跳到第一個未回答的可見題（插話/自動填入後皆用此路徑）；
+// 全數完成且尚未出結果 → 直接送出試算。
+function resumeQuestionnaire(): void {
+  for (let i = 0; i < QUESTIONS.length; i++) {
+    const question = QUESTIONS[i];
+    if (question.when && !question.when()) continue;
+    if (!answeredIds.has(question.id)) {
+      questionIndex = i;
+      presentQuestion(question, true);
+      return;
+    }
+  }
+  questionIndex = QUESTIONS.length;
+  if (!lastResultEl) void submitEstimate();
+}
+
 // 呼叫 RAG 問答並渲染回覆（不含使用者泡泡與回題邏輯）。
 // 串流：來源先到先渲染左欄；文字逐段追加；結束後整段重渲染成含 [n] 引用 chip 的版本。
 async function answerQuestionInline(text: string): Promise<void> {
   lastChatQuery = text; // 供引用原文做關鍵字定位
   setChatBusy(true); // 串流期間鎖輸入，避免重複送出
-  const thinking = appendThinkingBubble("查找相關法規中");
+  const thinking = appendThinkingBubble("思考中");
   let citations: Citation[] = [];
   let answer = "";
+  let appliedFills: string[] = [];
+  let gotUnderstanding = false;
   let streamBubble: HTMLDivElement | null = null;
+
+  const applyLocalFallbackFills = () => {
+    // 理解 pass 未啟用/失敗時的備援：本地 regex 擷取
+    const extracted = extractFromFreeText(text);
+    if (!extracted.length) return;
+    for (const e of extracted) e.apply();
+    appliedFills = extracted.map((e) => `${e.label} ${e.summary}`);
+    appendBotBubble(`已記下：${appliedFills.join("、")}。`);
+    renderPanel();
+  };
+
   try {
     const { generated } = await apiPostChatStream(text, {
+      onUnderstanding: (understanding) => {
+        gotUnderstanding = true;
+        appliedFills = applyLlmFills(understanding.fills);
+        if (appliedFills.length) {
+          appendBotBubble(`已記下：${appliedFills.join("、")}。`);
+          renderPanel();
+          elChat.appendChild(thinking.bubble); // 讓等待動畫保持在最下方
+        }
+        thinking.setLabel("查找相關法規中");
+        scrollChat();
+      },
       onCitations: (received) => {
         citations = received;
         if (citations.length) {
@@ -1081,37 +1207,36 @@ async function answerQuestionInline(text: string): Promise<void> {
     });
     if (streamBubble) (streamBubble as HTMLDivElement).remove();
     else thinking.bubble.remove();
-    // LLM 生成卻沒寫 [n] 引用（婉拒/查無依據）→ 不在句尾硬掛 chip
-    appendBotAnswer(answer || "問答服務暫時無法連線，請稍後再試。", citations, !generated);
+    if (!gotUnderstanding && !appliedFills.length) applyLocalFallbackFills();
+    if (answer) {
+      // LLM 生成卻沒寫 [n] 引用（婉拒/查無依據）→ 不在句尾硬掛 chip
+      appendBotAnswer(answer, citations, !generated);
+    } else if (!appliedFills.length) {
+      // 沒有回答也沒有可記錄的資料
+      appendBotBubble(
+        gotUnderstanding
+          ? "這則訊息我看過了，沒有需要記錄的資料。想試算請繼續回答問題，也可以直接問我租補法規。"
+          : "問答服務暫時無法連線，請稍後再試。",
+      );
+    }
   } catch {
     thinking.bubble.remove();
     if (streamBubble) (streamBubble as HTMLDivElement).remove();
+    applyLocalFallbackFills(); // 連線失敗也不丟失可擷取的自述資料
     appendBotBubble("問答服務暫時無法連線，請稍後再試。");
   } finally {
     setChatBusy(false);
   }
 }
 
-// 插話：先回答使用者的自由提問，再自動回到原本的題目。
+// 插話/自由輸入：交給後端理解 pass（意圖分類、欄位擷取、必要時檢索生成），
+// 完成後回到第一個未回答的題目。
 async function handleInterruption(text: string): Promise<void> {
   appendUserBubble(text);
   elFreeText.value = "";
-  logFlow("插話（自由提問）", text);
+  logFlow("自由輸入（交由理解 pass）", text);
   await answerQuestionInline(text);
-  const question = currentQuestion();
-  if (question) presentQuestion(question, true);
-}
-
-// 句中含可辨識的答案：自動填入後前進；若同時帶問題就先回答再前進。
-async function handleExtractedAnswers(raw: string, extracted: Extracted[]): Promise<void> {
-  elFreeText.value = "";
-  appendUserBubble(raw);
-  for (const e of extracted) e.apply();
-  logFlow("自動填入", extracted.map((e) => `${e.id}=${e.summary}`).join(", "));
-  appendBotBubble(`已記下：${extracted.map((e) => `${e.label} ${e.summary}`).join("、")}。`);
-  renderPanel();
-  if (looksLikeQuestion(raw)) await answerQuestionInline(raw);
-  proceed();
+  resumeQuestionnaire();
 }
 
 function onFreeTextSubmit(): void {
@@ -1119,19 +1244,10 @@ function onFreeTextSubmit(): void {
   const raw = elFreeText.value.trim();
   if (!raw) return;
   const question = currentQuestion();
-  const extracted = extractFromFreeText(raw);
-  // 一句話帶多個資訊 → 整批自動填入（避免目前題目的部分比對吃掉整句）；
-  // 單一資訊 → 先試「目前題目的答案」精準比對，再退回單欄位自動填入；
-  // 都不是 → 當作插話提問。
-  if (extracted.length >= 2) {
-    void handleExtractedAnswers(raw, extracted);
-    return;
-  }
-  if (question && tryCommitAnswer(question, raw)) return;
-  if (extracted.length) {
-    void handleExtractedAnswers(raw, extracted);
-    return;
-  }
+  // 短輸入（直接作答如「台北」「28」「未婚」）走本地精準比對，即時免 LLM；
+  // 長句交給理解 pass——避免部分比對把「我在台北市租屋，28歲單身」整句吃掉只填縣市。
+  const terse = raw.replace(/\s/g, "").length <= 8;
+  if (question && terse && tryCommitAnswer(question, raw)) return;
   void handleInterruption(raw);
 }
 
