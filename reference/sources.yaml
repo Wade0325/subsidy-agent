@@ -23,6 +23,13 @@ program_docs:
     revised: 民國115年01月09日
     status: current
     authoritative: true
+  - name: 作業規定附表一/四/五 RAG 語料轉錄（所得基準/金額分級/加碼倍數）
+    file: laws/GL001395_作業規定附表_115.txt
+    url: https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW
+    version: 民國115年01月09日
+    status: current
+    authoritative: true
+    note: 自附表 PDF 逐字轉錄修正後版本；補齊語料缺口（弱勢加碼/級距先前不在語料，導致問答錯誤）
   - name: 作業規定附表一~五（所得門檻/租金上限/弱勢/金額/加碼）
     file: 作業規定附表_115.pdf
     url: https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW

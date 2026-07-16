@@ -15,6 +15,12 @@ GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
 CORPUS: list[tuple[str, str, str, str, str]] = [
     ("laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.html",
      "三百億元中央擴大租金補貼專案計畫作業規定", GLRS + "GL001395", "民國115年01月09日", "current"),
+    # 附表一/四/五（所得基準、金額分級、加碼倍數）——精算與問答的權威數字來源；
+    # 缺了它，「弱勢加碼」「各縣市補多少」這類問題會因語料不含答案而答錯
+    ("laws/GL001395_作業規定附表_115.txt",
+     "三百億元中央擴大租金補貼專案計畫作業規定",
+     "https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW",
+     "民國115年01月09日", "current"),
     ("laws/GL000315_住宅法.html", "住宅法", GLRS + "GL000315", "民國115年03月04日", "current"),
     ("laws/GL000438_住宅法施行細則.html", "住宅法施行細則", GLRS + "GL000438", "民國113年12月12日", "current"),
     ("laws/GL001049_租賃住宅市場發展及管理條例.html",
@@ -32,6 +38,7 @@ CORPUS: list[tuple[str, str, str, str, str]] = [
 
 ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")
 POINT = re.compile(r"^[一二三四五六七八九十百]{1,4}、")
+TABLE = re.compile(r"^附表[一二三四五]")
 
 
 def clean_html(raw: str) -> str:
@@ -85,8 +92,28 @@ def _split_by_window(text: str, size: int = 400) -> list[tuple[str, str]]:
     return [(f"片段{i + 1}", c) for i, c in enumerate(chunks) if len(c) >= 10]
 
 
+def _split_by_table(text: str) -> list[tuple[str, str]]:
+    """附表檔案：以「附表X」起始行分段，ref 取「附表X」。標題前的檔頭略過。"""
+    lines = text.split("\n")
+    idxs = [i for i, ln in enumerate(lines) if TABLE.match(ln)]
+    if len(idxs) < 2:
+        return []
+    chunks: list[tuple[str, str]] = []
+    for j, i in enumerate(idxs):
+        end = idxs[j + 1] if j + 1 < len(idxs) else len(lines)
+        body = "\n".join(lines[i:end]).strip()
+        if len(body) >= 6:
+            chunks.append((lines[i][:3], body))
+    return chunks
+
+
 def split_chunks(text: str) -> list[tuple[str, str]]:
-    return _split_by_article(text) or _split_by_point(text) or _split_by_window(text)
+    return (
+        _split_by_article(text)
+        or _split_by_point(text)
+        or _split_by_table(text)
+        or _split_by_window(text)
+    )
 
 
 def build_chunks() -> list[Chunk]:

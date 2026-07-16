@@ -76,3 +76,15 @@ def test_門檻可由環境變數調整(monkeypatch):
     assert retrieve("押金上限") == []  # 門檻拉高到 0.9 → 0.5 全被濾掉
     monkeypatch.setenv("RENT_RERANK_MIN_SCORE", "0.1")
     assert retrieve("押金上限")  # 門檻降回 → 有結果
+
+
+def test_附表語料涵蓋加碼與級距_bug回歸_65歲弱勢加碼答不出():
+    """附表一/四/五 必須在語料中，否則「弱勢加碼多少」「各縣市補多少」類問題
+    會因語料不含答案而由 LLM 拼湊出錯誤回答。"""
+    chunks = build_chunks()
+    tables = {c.ref: c.text for c in chunks if c.ref.startswith("附表")}
+    assert set(tables) >= {"附表一", "附表四", "附表五"}
+    assert "社會弱勢：一點二倍" in tables["附表五"]
+    assert "擇高補貼" in tables["附表五"]
+    assert "未具有經濟或社會弱勢身分者" in tables["附表四"]  # 第三級條件
+    assert "八千元" in tables["附表四"]  # 臺北市第一級
