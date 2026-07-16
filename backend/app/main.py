@@ -27,6 +27,9 @@ load_env()  # 先於其他模組讀環境變數前載入 backend/.env
 
 from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
+import os
+
+from app.chat.fullcontext import cited_chunks, stream_fullcontext
 from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
 from app.chat.retrieve import retrieve_multi
@@ -152,6 +155,37 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
                 # 純自述：欄位已隨 understanding 事件送出，由前端顯示「已記下」
                 yield _ndjson({"type": "done", "generated": False})
                 return
+        # 全語料直塞模式（RENT_CHAT_MODE=fullcontext）：不檢索，LLM 直接讀全文作答，
+        # 生成後解析 [n] 引用回傳對應 chunk 維持溯源；失敗（未起字前）退回 RAG。
+        if os.environ.get("RENT_CHAT_MODE", "rag") == "fullcontext":
+            stream = stream_fullcontext(message)
+            if stream is not None:
+                parts: list[str] = []
+                try:
+                    for delta in stream:
+                        parts.append(delta)
+                        yield _ndjson({"type": "delta", "text": delta})
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("全語料生成失敗：%s", exc)
+                if parts:
+                    answer_text = "".join(parts)
+                    cited = [
+                        Citation(
+                            n=n,
+                            law_name=c.law_name,
+                            ref=c.ref,
+                            url=c.source_url,
+                            revised=c.revised,
+                            text=c.text,
+                        )
+                        for n, c in cited_chunks(answer_text)
+                    ]
+                    logger.info("全語料模式：引用 %d 條", len(cited))
+                    yield _ndjson({"type": "citations", "citations": [c.model_dump() for c in cited]})
+                    yield _ndjson({"type": "done", "generated": True})
+                    return
+                # 一個字都沒吐出來 → 繼續走下方 RAG 流程
+
         queries = und.queries if (und and und.queries) else [message]
         logger.info("問答檢索：%s（查詢 %s）", message, queries)
         hits = retrieve_multi(queries, rerank_query=message)

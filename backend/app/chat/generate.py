@@ -66,9 +66,30 @@ class OpenAICompatGenerator:
         return data["choices"][0]["message"]["content"].strip()
 
     def generate_stream(self, question: str, chunks: list[Chunk]) -> Iterator[str]:
-        """SSE 串流：逐段 yield 生成文字（data: {...} 行，[DONE] 結束）。"""
-        req = self._request(question, chunks, stream=True)
-        resp = urllib.request.urlopen(req, timeout=60)  # noqa: S310
+        contexts = [f"{c.law_name} {c.ref}（{c.revised}）\n{c.text}" for c in chunks]
+        return self.stream_messages(build_generation_messages(question, contexts))
+
+    def stream_messages(self, messages: list[dict[str, str]], timeout: int = 120) -> Iterator[str]:
+        """SSE 串流任意 messages：逐段 yield 生成文字（data: {...} 行，[DONE] 結束）。
+        尾段 usage 會記錄 cached_tokens（百煉隱式 context cache 命中數）。"""
+        body = json.dumps(
+            {
+                "model": self.model,
+                "messages": messages,
+                "temperature": 0.2,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            self.base_url + "/chat/completions",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+        )
+        resp = urllib.request.urlopen(req, timeout=timeout)  # noqa: S310
         try:
             for raw in resp:
                 line = raw.decode("utf-8", errors="ignore").strip()
@@ -77,7 +98,16 @@ class OpenAICompatGenerator:
                 data = line[len("data:"):].strip()
                 if data == "[DONE]":
                     break
-                choices = json.loads(data).get("choices") or []
+                obj = json.loads(data)
+                usage = obj.get("usage")
+                if usage:
+                    details = usage.get("prompt_tokens_details") or {}
+                    logger.info(
+                        "LLM 串流 usage：in=%s out=%s cached=%s",
+                        usage.get("prompt_tokens"), usage.get("completion_tokens"),
+                        details.get("cached_tokens", 0),
+                    )
+                choices = obj.get("choices") or []
                 if not choices:
                     continue  # usage 統計等尾段
                 delta = choices[0].get("delta", {}).get("content")

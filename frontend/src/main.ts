@@ -1034,8 +1034,8 @@ function appendBotAnswer(answer: string, citations: Citation[], chipFallback = t
   );
   const byN = new Map(citations.map((c) => [c.n, c]));
   let inlined = false;
-  // split 捕獲組：偶數索引為一般文字、奇數索引為引用編號
-  const parts = answer.split(/[\[【]\s*(?:來源\s*)?(\d{1,2})\s*[\]】]/g);
+  // split 捕獲組：偶數索引為一般文字、奇數索引為引用編號（全語料模式編號可達三位數）
+  const parts = answer.split(/[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g);
   for (let i = 0; i < parts.length; i++) {
     if (i % 2 === 0) {
       if (parts[i]) bubble.append(document.createTextNode(parts[i]));
@@ -1151,6 +1151,28 @@ function resumeQuestionnaire(): void {
   if (!lastResultEl) void submitEstimate();
 }
 
+// 依「答案中首次出現順序」把引用重編號為 1..k（全語料模式的來源編號可達三位數，
+// 重編後 chip 與左欄一致且乾淨）；answer 中的 [原編號] 同步改寫。
+function renumberCitations(
+  answerText: string,
+  citations: Citation[],
+): { answer: string; citations: Citation[] } {
+  const marker = /[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g;
+  const order: number[] = [];
+  for (const m of answerText.matchAll(marker)) {
+    const n = Number(m[1]);
+    if (citations.some((c) => c.n === n) && !order.includes(n)) order.push(n);
+  }
+  if (!order.length) return { answer: answerText, citations };
+  const map = new Map(order.map((n, i) => [n, i + 1]));
+  const newAnswer = answerText.replace(marker, (original, d) => {
+    const renumbered = map.get(Number(d));
+    return renumbered ? `[${renumbered}]` : original;
+  });
+  const newCitations = order.map((n, i) => ({ ...citations.find((c) => c.n === n)!, n: i + 1 }));
+  return { answer: newAnswer, citations: newCitations };
+}
+
 // 呼叫 RAG 問答並渲染回覆（不含使用者泡泡與回題邏輯）。
 // 串流：來源先到先渲染左欄；文字逐段追加；結束後整段重渲染成含 [n] 引用 chip 的版本。
 async function answerQuestionInline(text: string): Promise<void> {
@@ -1209,8 +1231,30 @@ async function answerQuestionInline(text: string): Promise<void> {
     else thinking.bubble.remove();
     if (!gotUnderstanding && !appliedFills.length) applyLocalFallbackFills();
     if (answer) {
+      // 依首次出現順序重編號（全語料模式的 [412] → [1]；RAG 模式編號不變或補齊空號）
+      let finalAnswer = answer;
+      let finalCitations = citations;
+      if (generated) {
+        ({ answer: finalAnswer, citations: finalCitations } = renumberCitations(answer, citations));
+      }
       // LLM 生成卻沒寫 [n] 引用（婉拒/查無依據）→ 不在句尾硬掛 chip
-      appendBotAnswer(answer, citations, !generated);
+      appendBotAnswer(finalAnswer, finalCitations, !generated);
+      // 來源收斂：檢索/引用到的只是候選，左欄最終只留答案實際用到的來源。
+      // 判斷順序：[n] 標記 → 文字列出的法規名稱（如「參考來源：《住宅法》…」）
+      // → 兩者皆無（純婉拒）才恢復空狀態，不擺無關法條充數。
+      if (generated && finalCitations.length) {
+        const citedNs = new Set(
+          [...finalAnswer.matchAll(/[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g)].map((m) => Number(m[1])),
+        );
+        let used = finalCitations.filter((c) => citedNs.has(c.n));
+        if (!used.length) {
+          used = finalCitations.filter((c) => finalAnswer.includes(c.law_name));
+        }
+        if (used.length) renderSourcesPanel(used);
+        else renderSourcesEmpty();
+      } else if (generated) {
+        renderSourcesEmpty(); // 生成但零引用：左欄不殘留上一題的來源
+      }
     } else if (!appliedFills.length) {
       // 沒有回答也沒有可記錄的資料
       appendBotBubble(
