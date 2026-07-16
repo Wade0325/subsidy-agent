@@ -844,9 +844,22 @@ let lastChatQuery = ""; // 產生本批引用的提問，用於在原文中定�
 // 螢光標記樣式（來源卡片與彈窗共用）
 const HIGHLIGHT_CLASS = "rounded-sm bg-amber-200 px-0.5 text-gray-900 dark:bg-amber-400/30 dark:text-amber-100";
 
-// 純虛詞/問句詞不值得標記
-const STOP_TOKENS = new Set(["可以", "最多", "多少", "什麼", "怎麼", "如何", "請問", "是否", "有沒有", "需要", "應該", "還是"]);
+// 純虛詞/問句詞/方位功能詞不值得標記
+const STOP_TOKENS = new Set([
+  "可以", "最多", "多少", "什麼", "怎麼", "如何", "請問", "是否", "有沒有", "需要", "應該", "還是",
+  "以上", "以下", "以內", "未滿", "超過", "規定", "其中", "之一", "依據", "相關", "其他", "如下", "以及", "例如",
+]);
 const STOP_CHARS = "的是在有了嗎呢我你他她它們與及或都很也就還這那哪些個為嘛啊喔欸要會、，。？！?!,.　 ";
+
+function countOccurrences(text: string, keyword: string): number {
+  let count = 0;
+  let i = 0;
+  while ((i = text.indexOf(keyword, i)) >= 0) {
+    count++;
+    i += keyword.length;
+  }
+  return count;
+}
 
 function isStopKeyword(s: string): boolean {
   return STOP_TOKENS.has(s) || [...s].every((ch) => STOP_CHARS.includes(ch));
@@ -854,6 +867,8 @@ function isStopKeyword(s: string): boolean {
 
 // 找出「提問與該段原文共有」的關鍵字：對提問每個位置貪婪延伸出現在原文中的
 // 最長子字串（≥2 字），過濾純虛詞後由長到短排序（比對時長詞優先）。
+// 頻率上限：在該段出現 >3 次的關鍵字是該段「主題詞」（如租補語料裡的
+// 「租金補貼」），整片標黃反而失去定位意義，不標；全被濾掉時保留最長者。
 function extractKeywords(query: string, text: string): string[] {
   const found = new Set<string>();
   let i = 0;
@@ -868,7 +883,9 @@ function extractKeywords(query: string, text: string): string[] {
       i++;
     }
   }
-  return [...found].sort((a, b) => b.length - a.length);
+  const all = [...found].sort((a, b) => b.length - a.length);
+  const informative = all.filter((k) => countOccurrences(text, k) <= 3);
+  return informative.length ? informative : all.slice(0, 1);
 }
 
 // 原文轉為含 <mark> 螢光標記的節點
@@ -895,11 +912,13 @@ function renderHighlighted(text: string, keywords: string[]): DocumentFragment {
   return frag;
 }
 
-// 把可捲動的原文容器捲到第一個關鍵字那一行（置中）；容器需為 relative 定位
+// 捲到「最長（最具體）關鍵字」的第一次出現處（置中）；容器需為 relative 定位
 function scrollToFirstMark(container: HTMLElement): void {
-  const mark = container.querySelector("mark");
-  if (!mark) return;
-  container.scrollTop = Math.max(0, (mark as HTMLElement).offsetTop - container.clientHeight / 2);
+  const marks = [...container.querySelectorAll("mark")] as HTMLElement[];
+  if (!marks.length) return;
+  const maxLen = Math.max(...marks.map((m) => m.textContent?.length ?? 0));
+  const target = marks.find((m) => (m.textContent?.length ?? 0) === maxLen)!;
+  container.scrollTop = Math.max(0, target.offsetTop - container.clientHeight / 2);
 }
 
 function renderSourcesEmpty(): void {
