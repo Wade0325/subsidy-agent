@@ -6,6 +6,8 @@
   https://dashscope-intl.aliyuncs.com/compatible-mode/v1
   （中國站帳號改 https://dashscope.aliyuncs.com/compatible-mode/v1）
 - RENT_LLM_MODEL：模型 id，預設 qwen3.7-plus
+- RENT_LLM_ENABLE_THINKING：設 1 開啟深度思考（qwen3.7-plus 官方預設開啟，
+  但思考內容不會串流給使用者、只拖慢首字 30 秒以上，故本專案預設關閉）
 """
 
 from __future__ import annotations
@@ -26,6 +28,10 @@ DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
 DEFAULT_MODEL = "qwen3.7-plus"
 
 
+def _thinking_enabled() -> bool:
+    return os.environ.get("RENT_LLM_ENABLE_THINKING", "0") == "1"
+
+
 class OpenAICompatGenerator:
     """呼叫 OpenAI 相容 /chat/completions 產生附引用的白話回答。"""
 
@@ -40,6 +46,7 @@ class OpenAICompatGenerator:
             "model": self.model,
             "messages": build_generation_messages(question, contexts),
             "temperature": 0.2,  # 法規問答求穩定，不求發散
+            "enable_thinking": _thinking_enabled(),
         }
         if stream:
             payload["stream"] = True
@@ -79,6 +86,7 @@ class OpenAICompatGenerator:
                 "temperature": 0.2,
                 "stream": True,
                 "stream_options": {"include_usage": True},
+                "enable_thinking": _thinking_enabled(),
             }
         ).encode("utf-8")
         req = urllib.request.Request(
@@ -155,6 +163,7 @@ def chat_completion(
             "model": model or generator.model,
             "messages": messages,
             "temperature": temperature,
+            "enable_thinking": _thinking_enabled(),
         }
     ).encode("utf-8")
     req = urllib.request.Request(
