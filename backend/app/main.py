@@ -25,6 +25,7 @@ from app.envfile import load_env
 
 load_env()  # 先於其他模組讀環境變數前載入 backend/.env
 
+from app.calc.cite import build_estimate_citations
 from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
 import os
@@ -286,11 +287,13 @@ def api_estimate(payload: CalcInput) -> CalcResult:
         payload.housing_legal,
     )
     result = estimate(payload, latest_ruleset())
+    result.citations = build_estimate_citations(payload, result)
     logger.info(
-        "試算結果：符合=%s、級距=%s、金額=%s、不符原因=%s",
+        "試算結果：符合=%s、級距=%s、金額=%s、引用=%d、不符原因=%s",
         result.eligible,
         result.level,
         result.estimated_amount,
+        len(result.citations),
         result.ineligible_reasons or "無",
     )
     return result

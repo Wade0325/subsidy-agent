@@ -18,6 +18,9 @@ export interface CalcResult {
   level: number | null;
   estimated_amount: number | null;
   steps: CalcStep[];
+  // 依輸入個人化的法規引用（年齡定義、所得基準該縣市列、分級與加碼列等），
+  // 與問答模式同構，直接餵左欄來源面板
+  citations: Citation[];
   sources: string[];
   disclaimer: string;
   rule_version: string;

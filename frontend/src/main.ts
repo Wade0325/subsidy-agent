@@ -326,6 +326,24 @@ function renderPanel(): void {
     row.appendChild(right);
     elPanel.appendChild(row);
   }
+  // 重新試算：資料齊全才可按，按下即在聊天室送出最新結果
+  const complete = visibleQuestions.length > 0 && filledCount >= visibleQuestions.length;
+  const rerunRow = createEl("div", "pt-3");
+  const rerunButton = createEl(
+    "button",
+    "w-full rounded-xl bg-brand py-2 text-sm font-medium text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400 dark:disabled:bg-gray-800 dark:disabled:text-gray-600",
+    "重新試算",
+  );
+  rerunButton.id = "rerun";
+  rerunButton.disabled = !complete;
+  if (!complete) rerunButton.title = "回答完所有題目後即可重新試算";
+  rerunButton.onclick = () => {
+    if (!complete) return;
+    logFlow("面板重新試算");
+    void submitEstimate();
+  };
+  rerunRow.appendChild(rerunButton);
+  elPanel.appendChild(rerunRow);
   elCount.textContent = `${filledCount} / ${visibleQuestions.length} 項`;
   // 中欄進度導引：細進度條＋剩餘題數
   const percent = visibleQuestions.length ? Math.round((filledCount / visibleQuestions.length) * 100) : 0;
@@ -1492,6 +1510,25 @@ function renderResult(result: CalcResult): void {
     for (const warning of result.warnings) warnList.appendChild(createEl("li", "", warning));
     card.appendChild(warnList);
   }
+  // 試算完成 → 導向官方線上申請（302 專案由國土署 has.nlma.gov.tw 受理）
+  const applyBox = createEl("div", "mt-3 flex flex-wrap items-center gap-2");
+  const applyLink = createEl(
+    "a",
+    result.eligible
+      ? "rounded-full bg-brand px-5 py-2 text-sm font-medium text-white transition hover:bg-brand-dark"
+      : "text-xs text-brand underline dark:text-brand-light",
+    result.eligible ? "前往官方網站線上申請" : "到官方網站確認申請資格",
+  );
+  applyLink.href = "https://has.nlma.gov.tw/house300e/";
+  applyLink.target = "_blank";
+  applyLink.rel = "noopener";
+  applyBox.appendChild(applyLink);
+  if (result.eligible) {
+    applyBox.appendChild(
+      createEl("span", "text-xs text-gray-400 dark:text-gray-500", "受理期間與應備文件依官方公告為準"),
+    );
+  }
+  card.appendChild(applyBox);
   card.appendChild(
     createEl("div", "mt-3 border-t border-gray-100 pt-2 text-xs text-gray-400 dark:border-gray-800 dark:text-gray-500", result.disclaimer),
   );
@@ -1506,6 +1543,10 @@ function renderResult(result: CalcResult): void {
   elChat.appendChild(wrap);
   lastResultEl = wrap;
   scrollChat();
+
+  // 左欄來源面板：顯示這次判定實際引用的法規原文（年齡定義、該縣市所得列、
+  // 分級與加碼列），支撐句由後端逐字挑選、整句標亮
+  if (result.citations?.length) renderSourcesPanel(result.citations);
 
   elQuick.replaceChildren(createPill("全部重新試算", () => location.reload()));
 }

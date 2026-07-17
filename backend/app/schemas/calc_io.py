@@ -77,6 +77,18 @@ class CalcStep(BaseModel):
     source_url: str | None = None
 
 
+class EstimateCitation(BaseModel):
+    """試算結果的個人化法規引用：依使用者輸入選出的原文段落與逐字支撐句。"""
+
+    n: int
+    law_name: str
+    ref: str
+    url: str
+    revised: str
+    text: str
+    quote: str | None = Field(None, description="原文中逐字存在的支撐句，前端整句標亮")
+
+
 class CalcResult(BaseModel):
     eligible: bool
     ineligible_reasons: list[str] = Field(default_factory=list)
@@ -91,6 +103,10 @@ class CalcResult(BaseModel):
     )
 
     steps: list[CalcStep] = Field(default_factory=list)
+    citations: list[EstimateCitation] = Field(
+        default_factory=list,
+        description="依輸入個人化的法規引用（左欄來源面板用），由 API 層組裝",
+    )
     rule_version: str
     sources: list[str] = Field(default_factory=list)
     disclaimer: str = (
