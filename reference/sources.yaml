@@ -99,4 +99,15 @@ laws:
     status: current
     role: 押租金、修繕義務、轉租、租賃物返還等補充語料
     note: 前版經無頭瀏覽器取得且第463-1條混入下一節「借貸」文字，已改開放資料版並修正
-
+  - name: 特殊境遇家庭扶助條例
+    file: laws/D0050075_特殊境遇家庭扶助條例.txt
+    authority: 衛生福利部
+    moj_pcode: D0050075
+    via: open_data    # 同民法，走開放資料（law.moj.gov.tw robots 全站禁爬）
+    source_dataset: 全國法規資料庫「中文法規_法律資料檔」（data.gov.tw/dataset/18289）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CF"  # FalV.zip → FalV.xml，取 pcode=D0050075
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國110年01月20日   # XML 最新異動日期 20210120
+    fetched: 2026-07-17
+    status: current
+    role: 名詞定義來源：住宅法第4條社會弱勢列舉「特殊境遇家庭」但未定義，認定標準在本條例第4條

@@ -34,6 +34,11 @@ CORPUS: list[tuple[str, str, str, str, str]] = [
     # 舊制一般住宅補貼，與現行租金補貼語意高度相近，留在語料只會干擾模型
     ("laws/B0000001_民法_債編租賃_421-463.txt",
      "民法（債編·租賃）", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=B0000001", "現行", "current"),
+    # 社會弱勢身分的名詞定義來源：住宅法第4條列舉「特殊境遇家庭」等身分但未定義，
+    # 認定標準在此條例第4條；缺了它，「怎樣算特殊境遇家庭」只能答查無相關規定
+    ("laws/D0050075_特殊境遇家庭扶助條例.txt",
+     "特殊境遇家庭扶助條例", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0050075",
+     "民國110年01月20日", "current"),
 ]
 
 ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")
