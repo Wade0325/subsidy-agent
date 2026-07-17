@@ -29,7 +29,7 @@ test("首頁正常渲染、開場為主題選單、輸入框一開始就在、�
   await page.goto("/", { waitUntil: "networkidle" });
   await expect(page.locator("header")).toContainText("補貼查詢助手");
   // 開場列出補助項目選單，而非直接問縣市
-  await expect(page.locator("#chat")).toContainText("請選擇你想查詢的補助項目");
+  await expect(page.locator("#chat")).toContainText("請選擇你想了解的補助項目");
   await expect(page.locator("#chat")).not.toContainText("你在哪個縣市租屋");
   for (const topic of ["300億租金補貼", "長照十年計畫3.0", "職涯補助"]) {
     await expect(page.locator("#quick").getByRole("button", { name: topic, exact: true })).toBeVisible();
@@ -66,14 +66,46 @@ test("長照3.0 為純問答主題：提問得到帶官方引用的回答，不�
   expect(errors).toEqual([]);
 });
 
-test("可用常駐輸入框直接打字作答（免點選項）", async ({ page }) => {
+test("問卷中可切換主題再切回：進度保留、從中斷題續問", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await chooseTopic(page);
-  // 直接打字回答縣市
+  await clickPill(page, "臺北市"); // 進到「年齡」題
+  // 每題選項列尾端有常駐切換鈕
+  await clickPill(page, "⇄ 切換主題");
+  await expect(page.locator("#chat")).toContainText("你的租補試算進度會保留");
+  await clickPill(page, "長照十年計畫3.0");
+  await expect(page.locator("#chat")).toContainText("直接輸入");
+  // 右欄出現進度保留提示條與回程按鈕；已填的縣市還在
+  await expect(page.locator("#panel")).toContainText("租補試算進度已保留");
+  await expect(page.locator("#panel")).toContainText("臺北市");
+  // 在長照模式打數字不可被當成問卷作答（年齡欄仍空）
+  await expect(page.locator("#resume-rent")).toBeVisible();
+  // 一鍵回到租補問卷：從中斷的年齡題續問，資料不重問
+  await page.locator("#resume-rent").click();
+  await expect(page.locator("#chat")).toContainText("回到剛才的試算");
+  await expect(page.locator("#chat")).toContainText("你今年幾歲");
+  await fillNumber(page, "30");
+  await expect(page.locator("#panel")).toContainText("30 歲");
+  expect(errors).toEqual([]);
+});
+
+test("回覆系統提問直接填入，不需確認（打字作答）", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
+  // 縣市題打「台北」→ 直接填入並前進下一題，不出現確認
   await page.locator("#freetext").fill("台北");
   await page.locator("#send").click();
   await expect(page.locator("#panel")).toContainText("臺北市");
+  await expect(page.locator("#chat")).not.toContainText("作為已了解資訊嗎");
+  await expect(page.locator("#chat")).toContainText("你今年幾歲");
+  // 數字題打「0」也直接記錄（未成年子女）
+  await fillNumber(page, "30");
+  await clickPill(page, "未婚 / 單身");
+  await fillNumber(page, "0");
+  await expect(page.locator("#panel")).toContainText("0 名");
+  await expect(page.locator("#chat")).not.toContainText("作為已了解資訊嗎");
   expect(errors).toEqual([]);
 });
 
@@ -221,15 +253,17 @@ test("已收集資料可個別「修改」並重算", async ({ page }) => {
   await expect(page.locator("#chat")).toContainText("約 5,000 元");
 });
 
-test("一句話帶多個資訊時自動填入對應欄位，不重問（bug 回歸）", async ({ page }) => {
+test("一句話帶多個資訊：列出清單一次確認，填入後不重問（bug 回歸）", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await chooseTopic(page);
   await clickPill(page, "臺北市"); // 進到「年齡」題
-  // 年齡題輸入一句話：含年齡（28歲）與婚姻（單身）→ 兩欄都要自動填入
+  // 年齡題輸入一句話：含年齡（28歲）與婚姻（單身）→ 列清單一次確認
   await page.locator("#freetext").fill("台北市 男性單身 28歲");
   await page.locator("#send").click();
-  await expect(page.locator("#chat")).toContainText("已記下");
+  await expect(page.locator("#chat")).toContainText("作為已了解資訊嗎");
+  await expect(page.locator("#chat")).toContainText("28 歲");
+  await clickPill(page, "是");
   await expect(page.locator("#panel")).toContainText("28 歲");
   await expect(page.locator("#panel")).toContainText("未婚");
   // 不重問年齡/婚姻，直接跳到下一個未回答的題目（未成年子女）
@@ -237,11 +271,14 @@ test("一句話帶多個資訊時自動填入對應欄位，不重問（bug 回�
   expect(errors).toEqual([]);
 });
 
-test("開場（選單階段）一句話帶縣市+年齡+婚姻：自動填入後回到選單，選題後不重問", async ({ page }) => {
+test("開場（選單階段）一句話帶縣市+年齡+婚姻：確認後填入、回到選單，選題後不重問", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await page.locator("#freetext").fill("我在台北市租屋，28歲單身");
   await page.locator("#send").click();
+  // 先確認再填入
+  await expect(page.locator("#chat")).toContainText("作為已了解資訊嗎");
+  await clickPill(page, "是");
   await expect(page.locator("#panel")).toContainText("臺北市");
   await expect(page.locator("#panel")).toContainText("28 歲");
   await expect(page.locator("#panel")).toContainText("未婚");
@@ -287,6 +324,8 @@ test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async (
   await page.locator("#send").click();
   // 相關性門檻過濾 → 婉拒訊息，且不得出現任何引用 chip
   await expect(page.locator("#chat")).toContainText(/租屋無關|換個問題|租補/);
+  // 婉拒轉化：附上主題切換提示（死路變岔路）
+  await expect(page.locator("#chat")).toContainText("⇄ 切換主題");
   await expect(page.locator("#chat")).toContainText("回到剛才的試算"); // 回題
   await expect(page.locator("#chat .citation-chip")).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -299,8 +338,8 @@ test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上�
   // 問「有65歲以上的租金補貼嗎?」：65歲是問題主題，不是使用者年齡
   await page.locator("#freetext").fill("有65歲以上的租金補貼嗎?");
   await page.locator("#send").click();
-  // 不得出現「已記下」，右欄年齡維持未填
-  await expect(page.locator("#chat")).not.toContainText("已記下");
+  // 不得出現填入確認，右欄年齡維持未填
+  await expect(page.locator("#chat")).not.toContainText("作為已了解資訊嗎");
   await expect(page.locator("#panel")).not.toContainText("65 歲");
   // 仍應正常回答問題並回到問卷
   await expect(page.locator("#chat")).toContainText("回到剛才的試算");
@@ -323,6 +362,28 @@ test("問答等待期間鎖定輸入；作答後顯示進度導引", async ({ pa
   await expect(page.locator("#freetext")).toBeDisabled();
   await expect(page.locator("#chat")).toContainText("回到剛才的試算");
   await expect(page.locator("#freetext")).toBeEnabled();
+});
+
+test("輸入列可切換 LLM 思考模式並記憶；問答請求帶上設定", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  const toggle = page.locator("#thinking-toggle");
+  await expect(toggle).toContainText("思考：關"); // 預設關
+  await toggle.click();
+  await expect(toggle).toContainText("思考：開");
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(toggle).toContainText("思考：開"); // localStorage 記憶
+  // 問答請求酬載帶 thinking=true
+  const [request] = await Promise.all([
+    page.waitForRequest("**/api/chat"),
+    (async () => {
+      await clickPill(page, "長照十年計畫3.0");
+      await page.locator("#freetext").fill("長照3.0是什麼？");
+      await page.locator("#send").click();
+    })(),
+  ]);
+  expect(request.postDataJSON()).toMatchObject({ thinking: true, topic: "ltc" });
+  await toggle.click();
+  await expect(toggle).toContainText("思考：關");
 });
 
 test("右上角主題 switch 可切換深色並記憶", async ({ page }) => {
