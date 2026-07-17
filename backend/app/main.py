@@ -121,6 +121,7 @@ def meta():
 class ChatIn(BaseModel):
     message: str
     topic: Literal["rent", "ltc"] = "rent"  # 主題語料分包：決定 fullcontext 用哪包語料
+    thinking: bool | None = None  # LLM 思考模式（前端切換）；None 用 RENT_LLM_ENABLE_THINKING 預設
 
 
 class Citation(BaseModel):
@@ -171,7 +172,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
         # 全語料直塞模式（RENT_CHAT_MODE=fullcontext）：不檢索，LLM 直接讀全文作答，
         # 生成後解析 [n] 引用回傳對應 chunk 維持溯源；失敗（未起字前）退回 RAG。
         if os.environ.get("RENT_CHAT_MODE", "rag") == "fullcontext":
-            stream = stream_fullcontext(message, payload.topic)
+            stream = stream_fullcontext(message, payload.topic, payload.thinking)
             if stream is not None:
                 # 答案照常串流；===依據=== 之後是模型抄錄的支撐句區塊，
                 # 只供定位原文，不外顯。留 len(QUOTE_DELIM)-1 字尾緩衝，

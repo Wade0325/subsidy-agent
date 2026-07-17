@@ -76,9 +76,15 @@ class OpenAICompatGenerator:
         contexts = [f"{c.law_name} {c.ref}（{c.revised}）\n{c.text}" for c in chunks]
         return self.stream_messages(build_generation_messages(question, contexts))
 
-    def stream_messages(self, messages: list[dict[str, str]], timeout: int = 120) -> Iterator[str]:
+    def stream_messages(
+        self,
+        messages: list[dict[str, str]],
+        timeout: int = 120,
+        thinking: bool | None = None,
+    ) -> Iterator[str]:
         """SSE 串流任意 messages：逐段 yield 生成文字（data: {...} 行，[DONE] 結束）。
-        尾段 usage 會記錄 cached_tokens（百煉隱式 context cache 命中數）。"""
+        尾段 usage 會記錄 cached_tokens（百煉隱式 context cache 命中數）。
+        thinking：每次請求覆蓋思考模式；None 時用環境變數預設。"""
         body = json.dumps(
             {
                 "model": self.model,
@@ -86,7 +92,7 @@ class OpenAICompatGenerator:
                 "temperature": 0.2,
                 "stream": True,
                 "stream_options": {"include_usage": True},
-                "enable_thinking": _thinking_enabled(),
+                "enable_thinking": _thinking_enabled() if thinking is None else thinking,
             }
         ).encode("utf-8")
         req = urllib.request.Request(

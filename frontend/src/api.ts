@@ -151,16 +151,18 @@ export function apiPostEstimate(payload: EstimatePayload): Promise<CalcResult> {
 // false = 罐頭/模板訊息）
 export async function apiPostChatStream(
   message: string,
+  topic: "rent" | "ltc",
+  thinking: boolean,
   handlers: ChatStreamHandlers,
 ): Promise<{ generated: boolean }> {
   const path = "/api/chat";
   const started = performance.now();
-  logRequest("POST", path, { message });
+  logRequest("POST", path, { message, topic, thinking });
   try {
     const response = await fetch(API_BASE + path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, topic, thinking }),
     });
     if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
     const reader = response.body.getReader();

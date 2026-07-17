@@ -131,8 +131,11 @@ def corpus_chunks(topic: str = DEFAULT_TOPIC) -> tuple[Chunk, ...]:
     return _corpus(topic)[0]
 
 
-def stream_fullcontext(question: str, topic: str = DEFAULT_TOPIC) -> Iterator[str] | None:
-    """主題語料生成串流；未設 API key 回 None（呼叫端退回 RAG）。"""
+def stream_fullcontext(
+    question: str, topic: str = DEFAULT_TOPIC, thinking: bool | None = None
+) -> Iterator[str] | None:
+    """主題語料生成串流；未設 API key 回 None（呼叫端退回 RAG）。
+    thinking：由前端切換的思考模式；None 用環境變數預設。"""
     generator = get_generator()
     if generator is None:
         return None
@@ -148,7 +151,7 @@ def stream_fullcontext(question: str, topic: str = DEFAULT_TOPIC) -> Iterator[st
             ),
         },
     ]
-    return generator.stream_messages(messages)
+    return generator.stream_messages(messages, thinking=thinking)
 
 
 _MARKER = re.compile(r"[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]")

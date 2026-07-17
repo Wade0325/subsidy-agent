@@ -291,6 +291,29 @@ function appendUserBubble(text: string): void {
 function renderPanel(): void {
   elPanel.replaceChildren();
   const visibleQuestions = PANEL_QUESTIONS.filter((q) => !q.when || q.when());
+  // 切到其他主題時：進度保留提示＋一鍵回到租補問卷
+  if (qaMode && topicChosen) {
+    const kept = visibleQuestions.filter((q) => displayValues[q.id] !== undefined).length;
+    const bar = createEl(
+      "div",
+      "mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+    );
+    bar.appendChild(createEl("span", "", `租補試算進度已保留（${kept} / ${visibleQuestions.length} 題）`));
+    const backButton = createEl(
+      "button",
+      "shrink-0 rounded-full bg-brand px-3 py-1 text-xs text-white transition hover:bg-brand-dark",
+      "回到租補試算",
+    );
+    backButton.id = "resume-rent";
+    backButton.onclick = () => {
+      qaMode = false;
+      chatTopic = "rent";
+      appendUserBubble("回到租補試算");
+      resumeQuestionnaire();
+    };
+    bar.appendChild(backButton);
+    elPanel.appendChild(bar);
+  }
   let filledCount = 0;
   for (const question of visibleQuestions) {
     const isFilled = displayValues[question.id] !== undefined;
@@ -391,7 +414,8 @@ function incomeChoices(): Choice[] | null {
 
 // ---------- 流程 ----------
 function currentQuestion(): Question | null {
-  if (!topicChosen) return null; // 主題選單階段沒有進行中的題目（打字走理解 pass）
+  // 選單階段或切到純問答主題時沒有進行中的題目（打字走理解 pass，不誤觸問卷作答）
+  if (!topicChosen || qaMode) return null;
   let index = questionIndex;
   while (index < QUESTIONS.length) {
     const question = QUESTIONS[index];
@@ -406,7 +430,7 @@ function currentQuestion(): Question | null {
 }
 
 function currentQuestionId(): string | null {
-  if (!topicChosen) return null;
+  if (!topicChosen || qaMode) return null;
   const question = QUESTIONS[questionIndex];
   if (!question) return null;
   if (question.when && !question.when()) return null;
@@ -444,6 +468,7 @@ function renderQuickControls(question: Question): void {
       }
     }
   }
+  elQuick.appendChild(createTopicSwitchPill()); // 常駐切換入口：問卷中隨時可跳其他主題
 }
 
 // resume=true 用於插話後回到原題目
@@ -469,33 +494,51 @@ function askNextQuestion(): void {
 // ---------- 主題選單：先選補助項目，再進入該主題的問卷 ----------
 // 目前僅 300 億租金補貼可用；其餘為預告項目（陸續開放）
 // mode：questionnaire=進入試算問卷；qa=純法規問答（語料已備、試算待開發）；soon=開發中
-const TOPICS: { label: string; mode: "questionnaire" | "qa" | "soon" }[] = [
-  { label: "300億租金補貼", mode: "questionnaire" },
-  { label: "長照十年計畫3.0", mode: "qa" },
+// corpusTopic：後端語料分包代號（決定問答用哪包語料與 cache 前綴）
+const TOPICS: { label: string; mode: "questionnaire" | "qa" | "soon"; corpusTopic?: "rent" | "ltc" }[] = [
+  { label: "300億租金補貼", mode: "questionnaire", corpusTopic: "rent" },
+  { label: "長照十年計畫3.0", mode: "qa", corpusTopic: "ltc" },
   { label: "職涯補助", mode: "soon" }
 ];
 
 let topicChosen = false;
 let qaMode = false; // 長照等純問答主題：不進問卷，插話回覆後只重掛選項
+// 問答用的語料主題（後端按主題分包、各自獨立 context cache）；
+// 選單階段與租補問卷都用 rent，選了長照3.0 才切 ltc
+let chatTopic: "rent" | "ltc" = "rent";
+// LLM 思考模式：開＝回答前先深入推理（更準但較慢、耗更多 tokens）；記憶於 localStorage
+let thinkingMode = localStorage.getItem("thinking") === "1";
 
 function renderTopicPills(): void {
   elQuick.replaceChildren();
   for (const topic of TOPICS) {
+    // 問卷已開始時，回租補的選項標示「繼續試算」，強調進度還在
+    const label =
+      topic.mode === "questionnaire" && topicChosen ? `${topic.label}（繼續試算）` : topic.label;
     elQuick.appendChild(
-      createPill(topic.label, () => {
-        appendUserBubble(topic.label);
+      createPill(label, () => {
+        appendUserBubble(label);
         logFlow(`選擇主題 ${topic.label}`);
         if (topic.mode === "questionnaire") {
+          const returning = topicChosen && qaMode;
           topicChosen = true;
           qaMode = false;
-          proceed(); // 跳到第一個未回答的題目（選單階段打字自動填過的欄位不重問）
+          chatTopic = topic.corpusTopic ?? "rent";
+          if (returning) {
+            resumeQuestionnaire(); // 從中斷處續問（「回到剛才的試算，…」）
+          } else {
+            proceed(); // 跳到第一個未回答的題目（選單階段打字自動填過的欄位不重問）
+          }
         } else if (topic.mode === "qa") {
           qaMode = true;
+          chatTopic = topic.corpusTopic ?? "rent";
           appendBotBubble(
             `好的！你可以直接輸入「${topic.label}」的問題，我會依官方核定本與法規回答並附原文引用。` +
-              "例如：「長照3.0 什麼時候開始實施？」「長照3.0 有哪八大策略？」。試算功能開發中。",
+              "例如：「長照3.0 什麼時候開始實施？」「長照3.0 有哪八大策略？」。試算功能開發中。" +
+              (topicChosen ? "你的租補試算進度已保留，右欄可隨時回去繼續。" : ""),
           );
           renderTopicPills();
+          renderPanel(); // 右欄顯示「進度已保留」提示條
         } else {
           appendBotBubble(
             `「${topic.label}」功能開發中，敬請期待！目前可先查詢「300億租金補貼」。`,
@@ -510,39 +553,58 @@ function renderTopicPills(): void {
 function presentTopicMenu(resume = false): void {
   const bubble = appendBotBubble(
     (resume ? "回到剛才的選單，" : "") +
-      "請選擇你想查詢的補助項目：\n" +
+      "請選擇你想了解的補助項目：\n" +
       TOPICS.map((t, i) => `${i + 1}. ${t.label}`).join("\n"),
   );
   bubble.classList.add("whitespace-pre-line");
   renderTopicPills();
 }
 
+// 問卷/問答進行中的切換入口：先確認、再切換（進度一律保留）
+function presentTopicSwitchMenu(): void {
+  appendBotBubble(
+    topicChosen ? "要切換到哪個主題？你的租補試算進度會保留。" : "要切換到哪個主題？",
+  );
+  renderTopicPills();
+}
+
+// 低調樣式的常駐切換鈕（虛線框），掛在每題選項列與結果畫面的尾端
+function createTopicSwitchPill(): HTMLButtonElement {
+  const button = createEl(
+    "button",
+    "rounded-full border border-dashed border-gray-300 px-4 py-2 text-sm text-gray-400 transition hover:border-brand hover:text-brand dark:border-gray-600 dark:text-gray-500 dark:hover:border-brand-light dark:hover:text-brand-light",
+    "⇄ 切換主題",
+  );
+  button.onclick = () => presentTopicSwitchMenu();
+  return button;
+}
+
 // ---------- 提交答案 ----------
-function commitChoice(question: Question, choice: Choice): void {
+function commitChoice(question: Question, choice: Choice, echo = true): void {
   Object.assign(form, choice.set);
   if (question.panelLabel) displayValues[question.id] = choice.display;
   answeredIds.add(question.id);
   logFlow(`回答 ${question.id} =`, choice.set);
-  appendUserBubble(choice.label);
+  if (echo) appendUserBubble(choice.label);
   proceed();
 }
 
-function commitSelection(questionId: string, value: string): void {
+function commitSelection(questionId: string, value: string, echo = true): void {
   (form as Record<string, unknown>)[questionId] = value;
   displayValues[questionId] = value;
   answeredIds.add(questionId);
   if (questionId === "county") resetDistrict();
   logFlow(`回答 ${questionId} = ${value}`);
-  appendUserBubble(value);
+  if (echo) appendUserBubble(value);
   proceed();
 }
 
-function commitNumber(question: Question, value: number): void {
+function commitNumber(question: Question, value: number, echo = true): void {
   question.applyNumber!(value);
   displayValues[question.id] = question.panelValue!();
   answeredIds.add(question.id);
   logFlow(`回答 ${question.id} = ${value}`);
-  appendUserBubble(String(value));
+  if (echo) appendUserBubble(String(value));
   proceed();
 }
 
@@ -558,6 +620,12 @@ function editField(questionId: string): void {
   if (lastResultEl) {
     lastResultEl.remove();
     lastResultEl = null;
+  }
+  // 在其他主題（qaMode）按「修改」＝想回租補問卷改資料：先切回，避免
+  // currentQuestion 因 qaMode 回 null 而誤觸 submitEstimate
+  if (qaMode) {
+    qaMode = false;
+    chatTopic = "rent";
   }
   questionIndex = index;
   logFlow(`修改 ${questionId}`);
@@ -1609,7 +1677,7 @@ function renderResult(result: CalcResult): void {
   // 分級與加碼列），支撐句由後端逐字挑選、整句標亮
   if (result.citations?.length) renderSourcesPanel(result.citations);
 
-  elQuick.replaceChildren(createPill("全部重新試算", () => location.reload()));
+  elQuick.replaceChildren(createPill("全部重新試算", () => location.reload()), createTopicSwitchPill());
 }
 
 // ---------- 版面 ----------
@@ -1657,6 +1725,8 @@ function buildLayout(): void {
         <div id="chat" class="flex h-[400px] flex-col gap-2.5 overflow-y-auto px-4 py-4"></div>
         <div id="quick" class="flex flex-wrap gap-2 px-4"></div>
         <div class="mt-3 flex items-center gap-2 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
+          <button id="thinking-toggle" aria-label="切換 LLM 思考模式" title="開啟後回答前先深入思考：更準確但較慢"
+            class="h-10 shrink-0 rounded-full border px-3 text-xs transition"></button>
           <input id="freetext" type="text" placeholder="也可以直接輸入回答…"
             class="flex-1 rounded-full border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500" />
           <button id="send" aria-label="送出"
@@ -1707,6 +1777,22 @@ function buildLayout(): void {
     syncThemeKnob();
   };
   syncThemeKnob();
+
+  // LLM 思考模式切換（記憶於 localStorage；影響之後的問答請求）
+  const thinkingToggle = document.getElementById("thinking-toggle") as HTMLButtonElement;
+  const syncThinkingToggle = () => {
+    thinkingToggle.textContent = thinkingMode ? "💭 思考：開" : "💭 思考：關";
+    thinkingToggle.className = thinkingMode
+      ? "h-10 shrink-0 rounded-full border border-brand bg-brand-soft px-3 text-xs text-brand transition dark:border-brand-light dark:bg-brand-soft-dark dark:text-brand-light"
+      : "h-10 shrink-0 rounded-full border border-gray-300 px-3 text-xs text-gray-400 transition hover:border-gray-400 hover:text-gray-600 dark:border-gray-600 dark:text-gray-500 dark:hover:text-gray-300";
+  };
+  thinkingToggle.onclick = () => {
+    thinkingMode = !thinkingMode;
+    localStorage.setItem("thinking", thinkingMode ? "1" : "0");
+    logFlow(`思考模式 ${thinkingMode ? "開" : "關"}`);
+    syncThinkingToggle();
+  };
+  syncThinkingToggle();
 }
 
 // ---------- 錯誤處理（避免白畫面）----------
