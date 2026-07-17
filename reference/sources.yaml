@@ -111,3 +111,34 @@ laws:
     fetched: 2026-07-17
     status: current
     role: 名詞定義來源：住宅法第4條社會弱勢列舉「特殊境遇家庭」但未定義，認定標準在本條例第4條
+
+# --- 長照十年計畫 3.0 主題 ---
+  - name: 長照十年計畫3.0 政策總覽
+    file: laws/MOHW_長照十年計畫3.0_政策總覽.txt
+    authority: 衛生福利部長期照顧司
+    source_url: "https://1966.gov.tw/LTC/cp-6572-85008-207.html"
+    revised: 民國115年03月09日更新
+    fetched: 2026-07-17
+    status: current
+    role: 長照3.0 主題總覽（實施時間、願景、八大面向摘要）
+  - name: 長期照顧十年計畫3.0（115~124年）核定本【節選】
+    file: laws/MOHW_長照十年計畫3.0_核定本節選.txt
+    authority: 衛生福利部（行政院 114-12-31 院臺衛字第1145026398號函核定）
+    download_url: "https://www.mohw.gov.tw/dl-98526-31ea7422-1b07-414b-a2a4-51e38c070ee4.html"
+    revised: 民國114年12月31日核定
+    fetched: 2026-07-17
+    status: current
+    note: 全文 182 頁／14 萬字，僅節選「第三章計畫目標＋第四章執行策略及方法」（民眾問答最需要）；統計推估、失智/原民/身障專章與經費章節未納入，避免撐爆 fullcontext 上下文
+    role: 長照3.0 權威文件（主要工作項目、八大策略細節）
+  - name: 長期照顧服務法
+    file: laws/L0070040_長期照顧服務法.txt
+    authority: 衛生福利部
+    moj_pcode: L0070040
+    via: open_data    # 同民法，走開放資料（law.moj.gov.tw robots 全站禁爬）
+    source_dataset: 全國法規資料庫「中文法規_法律資料檔」（data.gov.tw/dataset/18289）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CF"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國110年06月09日   # XML 最新異動日期 20210609
+    fetched: 2026-07-17
+    status: current
+    role: 長照服務的法律定義（服務類型、長照需要者、機構與人員規範）

@@ -18,20 +18,58 @@ async function fillNumber(page: Page, value: string) {
   await page.locator("#send").click();
 }
 
-test("首頁正常渲染、輸入框一開始就在、無 JS 錯誤", async ({ page }) => {
+// 開場為主題選單；選「300億租金補貼」後才進入問卷（首題：縣市）
+async function chooseTopic(page: Page) {
+  await clickPill(page, "300億租金補貼");
+  await expect(page.locator("#chat")).toContainText("你在哪個縣市租屋");
+}
+
+test("首頁正常渲染、開場為主題選單、輸入框一開始就在、無 JS 錯誤", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
-  await expect(page.locator("header")).toContainText("租補查詢助手");
-  await expect(page.locator("#chat")).toContainText("你在哪個縣市租屋");
+  await expect(page.locator("header")).toContainText("補貼查詢助手");
+  // 開場列出補助項目選單，而非直接問縣市
+  await expect(page.locator("#chat")).toContainText("請選擇你想查詢的補助項目");
+  await expect(page.locator("#chat")).not.toContainText("你在哪個縣市租屋");
+  for (const topic of ["300億租金補貼", "長照十年計畫3.0", "職涯補助"]) {
+    await expect(page.locator("#quick").getByRole("button", { name: topic, exact: true })).toBeVisible();
+  }
   // 常駐輸入框一開始就存在（不是按了選項才出現）
   await expect(page.locator("#freetext")).toBeVisible();
   await expect(page.locator("#send")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
+test("未開放主題顯示開發中提示並可重新選擇", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await clickPill(page, "職涯補助");
+  await expect(page.locator("#chat")).toContainText("功能開發中");
+  // 選項仍在，可改選 300 億進入問卷
+  await chooseTopic(page);
+  expect(errors).toEqual([]);
+});
+
+test("長照3.0 為純問答主題：提問得到帶官方引用的回答，不進問卷", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await clickPill(page, "長照十年計畫3.0");
+  await expect(page.locator("#chat")).toContainText("直接輸入");
+  await page.locator("#freetext").fill("長照3.0什麼時候開始實施？");
+  await page.locator("#send").click();
+  // 回答帶引用 chip，左欄顯示長照來源原文
+  await expect(page.locator("#chat .citation-chip").first()).toBeVisible();
+  await expect(page.locator("#sources")).toContainText("長照");
+  // 不進租補問卷：不出現縣市題，主題選項重新掛回
+  await expect(page.locator("#chat")).not.toContainText("你在哪個縣市租屋");
+  await expect(page.locator("#quick").getByRole("button", { name: "300億租金補貼", exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("可用常駐輸入框直接打字作答（免點選項）", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   // 直接打字回答縣市
   await page.locator("#freetext").fill("台北");
   await page.locator("#send").click();
@@ -42,6 +80,7 @@ test("可用常駐輸入框直接打字作答（免點選項）", async ({ page 
 test("中途可隨時插話問問題，回答後自動回到原題目並繼續", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   await clickPill(page, "臺北市"); // 進到「年齡」題
   // 不回答年齡，改插話問一個問題
   await page.locator("#freetext").fill("押金最多可以收幾個月？");
@@ -57,6 +96,7 @@ test("中途可隨時插話問問題，回答後自動回到原題目並繼續",
 
 test("問答回覆有引用標記、左欄顯示來源原文、滑過標記彈窗預覽", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   await clickPill(page, "臺北市");
   await page.locator("#freetext").fill("押金最多可以收幾個月？");
   await page.locator("#send").click();
@@ -78,6 +118,7 @@ test("問答回覆有引用標記、左欄顯示來源原文、滑過標記彈�
 test("走完整份問卷並得到精算結果（臺北單身青年→3,600 元）", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
 
   await clickPill(page, "臺北市");
   await fillNumber(page, "30");
@@ -93,11 +134,73 @@ test("走完整份問卷並得到精算結果（臺北單身青年→3,600 元�
 
   await expect(page.locator("#chat")).toContainText("約 3,600 元");
   await expect(page.locator("#chat")).toContainText("單身青年");
+  // 結果卡附官方線上申請連結
+  const applyLink = page.locator("#chat").getByRole("link", { name: "前往官方網站線上申請" });
+  await expect(applyLink).toBeVisible();
+  await expect(applyLink).toHaveAttribute("href", "https://has.nlma.gov.tw/house300e/");
+  // 左欄來源面板顯示個人化引用：單身青年 → 年齡定義句整句標亮、附表五加碼列
+  await expect(page.locator("#sources")).toContainText("未達四十歲");
+  await expect(page.locator("#sources")).toContainText("附表五");
+  await expect(page.locator("#sources mark").first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("右欄「重新試算」：資料齊全前停用，按下在聊天室送出最新結果", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
+  // 資料未齊全：按鈕存在但停用
+  await expect(page.locator("#rerun")).toBeDisabled();
+  await clickPill(page, "臺北市");
+  await fillNumber(page, "30");
+  await clickPill(page, "未婚 / 單身");
+  await fillNumber(page, "0");
+  await clickPill(page, "皆無");
+  await clickPill(page, "否");
+  await fillNumber(page, "1");
+  await fillNumber(page, "30000");
+  await clickPill(page, "沒有");
+  await clickPill(page, "是，合法住宅");
+  await clickPill(page, "沒有");
+  await expect(page.locator("#chat")).toContainText("約 3,600 元");
+  // 修改年齡 45 歲 → 重算為 5,000；再按重新試算，聊天室出現第二張最新結果
+  const ageRow = page.locator("#panel > div", { hasText: "年齡" });
+  await ageRow.getByRole("button", { name: "修改" }).click();
+  await fillNumber(page, "45");
+  await expect(page.locator("#chat")).toContainText("約 5,000 元");
+  await expect(page.locator("#rerun")).toBeEnabled();
+  await page.locator("#rerun").click();
+  await expect(page.locator("#chat").getByText("約 5,000 元")).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test("所得題提供官方式門檻快選（低於門檻→照常算出金額）", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
+  await clickPill(page, "臺北市");
+  await fillNumber(page, "30");
+  await clickPill(page, "未婚 / 單身");
+  await fillNumber(page, "0");
+  await clickPill(page, "皆無");
+  await clickPill(page, "否");
+  await fillNumber(page, "1");
+  // 所得題：題目帶入臺北市單人門檻 61,137，快選「低於」免輸入金額
+  await expect(page.locator("#chat")).toContainText("是否低於 61,137 元");
+  await clickPill(page, "低於 61,137 元");
+  await expect(page.locator("#panel")).toContainText("低於門檻（自評）");
+  await clickPill(page, "沒有");
+  await clickPill(page, "是，合法住宅");
+  await clickPill(page, "沒有");
+  await expect(page.locator("#chat")).toContainText("約 3,600 元");
+  // 計算式顯示自評判定
+  await expect(page.locator("#chat")).toContainText("自評");
   expect(errors).toEqual([]);
 });
 
 test("已收集資料可個別「修改」並重算", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   await clickPill(page, "臺北市");
   await fillNumber(page, "30");
   await clickPill(page, "未婚 / 單身");
@@ -121,6 +224,7 @@ test("已收集資料可個別「修改」並重算", async ({ page }) => {
 test("一句話帶多個資訊時自動填入對應欄位，不重問（bug 回歸）", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   await clickPill(page, "臺北市"); // 進到「年齡」題
   // 年齡題輸入一句話：含年齡（28歲）與婚姻（單身）→ 兩欄都要自動填入
   await page.locator("#freetext").fill("台北市 男性單身 28歲");
@@ -133,7 +237,7 @@ test("一句話帶多個資訊時自動填入對應欄位，不重問（bug 回�
   expect(errors).toEqual([]);
 });
 
-test("開場一句話帶縣市+年齡+婚姻，全部自動填入", async ({ page }) => {
+test("開場（選單階段）一句話帶縣市+年齡+婚姻：自動填入後回到選單，選題後不重問", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await page.locator("#freetext").fill("我在台北市租屋，28歲單身");
@@ -141,6 +245,10 @@ test("開場一句話帶縣市+年齡+婚姻，全部自動填入", async ({ pag
   await expect(page.locator("#panel")).toContainText("臺北市");
   await expect(page.locator("#panel")).toContainText("28 歲");
   await expect(page.locator("#panel")).toContainText("未婚");
+  // 尚未選主題：回到選單而非直接進問卷
+  await expect(page.locator("#chat")).toContainText("回到剛才的選單");
+  // 選 300 億後跳過已填欄位，直接問下一個未回答的題目
+  await clickPill(page, "300億租金補貼");
   await expect(page.locator("#chat")).toContainText("未成年子女");
   expect(errors).toEqual([]);
 });
@@ -148,6 +256,7 @@ test("開場一句話帶縣市+年齡+婚姻，全部自動填入", async ({ pag
 test("未填項目可用「新增」彈窗直接補資料，不打斷問卷", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   // 首題（縣市）詢問中；直接在右欄對「年齡」按新增（數字題彈窗）
   const ageRow = page.locator("#panel > div", { hasText: "年齡" });
   await ageRow.getByRole("button", { name: "新增" }).click();
@@ -172,6 +281,7 @@ test("未填項目可用「新增」彈窗直接補資料，不打斷問卷", as
 test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   await clickPill(page, "臺北市");
   await page.locator("#freetext").fill("python跟java的差異?");
   await page.locator("#send").click();
@@ -185,6 +295,7 @@ test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async (
 test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上）", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   // 問「有65歲以上的租金補貼嗎?」：65歲是問題主題，不是使用者年齡
   await page.locator("#freetext").fill("有65歲以上的租金補貼嗎?");
   await page.locator("#send").click();
@@ -200,6 +311,7 @@ test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上�
 
 test("問答等待期間鎖定輸入；作答後顯示進度導引", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });
+  await chooseTopic(page);
   await clickPill(page, "臺北市");
   // 中欄進度導引：進度條前進＋剩餘題數文字
   await expect(page.locator("#qprogress-text")).toContainText("還差");
@@ -228,7 +340,7 @@ test("右上角主題 switch 可切換深色並記憶", async ({ page }) => {
 test("後端未連線時顯示明確提示，而非白畫面", async ({ page }) => {
   await page.route("**/api/meta", (route) => route.abort());
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.locator("#app")).toContainText("租補查詢助手");
+  await expect(page.locator("#app")).toContainText("補貼查詢助手");
   await expect(page.locator("#chat")).toContainText("無法連線到試算服務");
   await expect(page.locator("#quick")).toContainText("重試連線");
 });

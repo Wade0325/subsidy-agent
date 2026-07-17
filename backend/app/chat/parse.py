@@ -39,6 +39,18 @@ CORPUS: list[tuple[str, str, str, str, str]] = [
     ("laws/D0050075_特殊境遇家庭扶助條例.txt",
      "特殊境遇家庭扶助條例", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0050075",
      "民國110年01月20日", "current"),
+    # ---- 長照十年計畫 3.0 主題 ----
+    ("laws/MOHW_長照十年計畫3.0_政策總覽.txt",
+     "長照十年計畫3.0 政策總覽", "https://1966.gov.tw/LTC/cp-6572-85008-207.html",
+     "民國115年03月09日", "current"),
+    # 核定本 182 頁僅節選「計畫目標＋執行策略」（民眾問答最需要的部分），節選原因見檔頭
+    ("laws/MOHW_長照十年計畫3.0_核定本節選.txt",
+     "長期照顧十年計畫3.0核定本",
+     "https://www.mohw.gov.tw/dl-98526-31ea7422-1b07-414b-a2a4-51e38c070ee4.html",
+     "民國114年12月31日核定", "current"),
+    ("laws/L0070040_長期照顧服務法.txt",
+     "長期照顧服務法", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070040",
+     "民國110年06月09日", "current"),
 ]
 
 ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")

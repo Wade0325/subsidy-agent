@@ -406,6 +406,7 @@ function currentQuestion(): Question | null {
 }
 
 function currentQuestionId(): string | null {
+  if (!topicChosen) return null;
   const question = QUESTIONS[questionIndex];
   if (!question) return null;
   if (question.when && !question.when()) return null;
@@ -463,6 +464,57 @@ function askNextQuestion(): void {
   }
   logFlow(`詢問 ${question.id}`);
   presentQuestion(question);
+}
+
+// ---------- 主題選單：先選補助項目，再進入該主題的問卷 ----------
+// 目前僅 300 億租金補貼可用；其餘為預告項目（陸續開放）
+// mode：questionnaire=進入試算問卷；qa=純法規問答（語料已備、試算待開發）；soon=開發中
+const TOPICS: { label: string; mode: "questionnaire" | "qa" | "soon" }[] = [
+  { label: "300億租金補貼", mode: "questionnaire" },
+  { label: "長照十年計畫3.0", mode: "qa" },
+  { label: "職涯補助", mode: "soon" }
+];
+
+let topicChosen = false;
+let qaMode = false; // 長照等純問答主題：不進問卷，插話回覆後只重掛選項
+
+function renderTopicPills(): void {
+  elQuick.replaceChildren();
+  for (const topic of TOPICS) {
+    elQuick.appendChild(
+      createPill(topic.label, () => {
+        appendUserBubble(topic.label);
+        logFlow(`選擇主題 ${topic.label}`);
+        if (topic.mode === "questionnaire") {
+          topicChosen = true;
+          qaMode = false;
+          proceed(); // 跳到第一個未回答的題目（選單階段打字自動填過的欄位不重問）
+        } else if (topic.mode === "qa") {
+          qaMode = true;
+          appendBotBubble(
+            `好的！你可以直接輸入「${topic.label}」的問題，我會依官方核定本與法規回答並附原文引用。` +
+              "例如：「長照3.0 什麼時候開始實施？」「長照3.0 有哪八大策略？」。試算功能開發中。",
+          );
+          renderTopicPills();
+        } else {
+          appendBotBubble(
+            `「${topic.label}」功能開發中，敬請期待！目前可先查詢「300億租金補貼」。`,
+          );
+          renderTopicPills();
+        }
+      }),
+    );
+  }
+}
+
+function presentTopicMenu(resume = false): void {
+  const bubble = appendBotBubble(
+    (resume ? "回到剛才的選單，" : "") +
+      "請選擇你想查詢的補助項目：\n" +
+      TOPICS.map((t, i) => `${i + 1}. ${t.label}`).join("\n"),
+  );
+  bubble.classList.add("whitespace-pre-line");
+  renderTopicPills();
 }
 
 // ---------- 提交答案 ----------
@@ -1273,6 +1325,15 @@ function applyLlmFills(fills: Record<string, unknown>): string[] {
 // 回到問卷：跳到第一個未回答的可見題（插話/自動填入後皆用此路徑）；
 // 全數完成且尚未出結果 → 直接送出試算。
 function resumeQuestionnaire(): void {
+  if (!topicChosen) {
+    // 純問答主題（如長照3.0）：回覆後只重掛主題選項，不重複選單訊息、不進問卷
+    if (qaMode) {
+      renderTopicPills();
+      return;
+    }
+    presentTopicMenu(true);
+    return;
+  }
   for (let i = 0; i < QUESTIONS.length; i++) {
     const question = QUESTIONS[i];
     if (question.when && !question.when()) continue;
@@ -1679,7 +1740,7 @@ async function boot(): Promise<void> {
   buildLayout();
   logFlow("版面已建立");
   appendBotBubble(
-    "你好！我是租補查詢助手。回答幾個問題，我幫你估算 300 億中央租金補貼能領多少。過程中你也可以隨時打字問我租補問題，我回答完會回到原本的題目。全程不需要身分證號。",
+    "你好！我是補貼查詢助手。你可以問我關於租金補貼/長照十年計畫3.0/職涯補助，我會根據條件幫您查詢您可以申請的補助與福利並且進行試算。",
   );
   try {
     meta = await apiGetMeta();
@@ -1689,7 +1750,7 @@ async function boot(): Promise<void> {
     showBackendDown();
     return;
   }
-  askNextQuestion();
+  presentTopicMenu();
 }
 
 try {

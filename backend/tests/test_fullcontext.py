@@ -19,9 +19,11 @@ def test_語料提示含來源編號與法規名():
     assert "[來源 1]" in system
     assert f"[來源 {len(chunks)}]" in system
     assert "《土地法》" in system and "《住宅法》" in system
-    assert system.startswith("你是台灣「租金補貼」查詢助手")  # 規則在前、語料在後
     # 名詞定義來源：「怎樣算特殊境遇家庭」須能引用其第4條認定標準
     assert "《特殊境遇家庭扶助條例》" in system
+    assert system.startswith("你是台灣「補貼查詢助手」")  # 規則在前、語料在後
+    # 長照 3.0 主題語料已納入
+    assert "《長期照顧十年計畫3.0核定本》" in system and "《長期照顧服務法》" in system
 
 
 def test_語料不含舊制來源():
