@@ -22,6 +22,17 @@ def test_語料提示含來源編號與法規名():
     assert system.startswith("你是台灣「租金補貼」查詢助手")  # 規則在前、語料在後
 
 
+def test_語料不含舊制來源():
+    """舊制《住宅補貼作業規定》已被 300 億專案取代，須排除於語料之外；
+    若未來誤加回（或新增其他非 current 來源），提示須自動帶〔舊制〕降級標記。"""
+    chunks, system = _corpus()
+    assert all(c.status == "current" for c in chunks)
+    assert all(c.law_name != "住宅補貼作業規定" for c in chunks)
+    corpus_part = system.split("\n\n【法規全文】\n", 1)[1]  # 規則區的〔舊制〕約束文字不算
+    assert "〔舊制〕" not in corpus_part
+    assert "三百億元中央擴大租金補貼專案計畫作業規定》為準" in system  # 規則層防線仍在
+
+
 def test_引用解析_順序去重與無效編號():
     total = len(corpus_chunks())
     answer = f"押金上限二個月 [3]【12】，另見 [3] 與 [來源 7]；[0] 與 [{total + 1}] 無效。"

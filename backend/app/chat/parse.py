@@ -30,8 +30,8 @@ CORPUS: list[tuple[str, str, str, str, str]] = [
     ("laws/GL000907_住宅租賃定型化契約應記載及不得記載事項.html",
      "住宅租賃定型化契約應記載及不得記載事項", GLRS + "GL000907", "民國114年04月18日", "current"),
     ("laws/FL003034_土地法.html", "土地法", GLRS + "FL003034", "民國113年08月07日", "current"),
-    ("laws/FL042799_住宅補貼作業規定.html",
-     "住宅補貼作業規定", GLRS + "FL042799", "民國102年10月03日", "current_but_dated"),
+    # 《住宅補貼作業規定》（FL042799，102年）已排除：屬被 300 億專案取代的
+    # 舊制一般住宅補貼，與現行租金補貼語意高度相近，留在語料只會干擾模型
     ("laws/B0000001_民法_債編租賃_421-463.txt",
      "民法（債編·租賃）", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=B0000001", "現行", "current"),
 ]

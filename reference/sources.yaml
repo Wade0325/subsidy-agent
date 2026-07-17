@@ -84,8 +84,8 @@ laws:
     file: laws/FL042799_住宅補貼作業規定.html
     glrs_id: FL042799
     revised: 民國102年10月03日
-    status: current_but_dated
-    note: 該作業規定自 2013 後未再修；偏一般住宅補貼，需與 300 億專案明確區隔，RAG 標註較低優先
+    status: excluded
+    note: 法規仍現行（2013 後未再修）但屬舊制一般住宅補貼，租金補貼業務已由 300 億專案取代；為避免干擾模型，已自語料排除（parse.py／crawl.py），檔案僅留存參考
   - name: 民法（債編·租賃 第 421～463 條）
     file: laws/B0000001_民法_債編租賃_421-463.txt
     authority: 法務部
@@ -99,3 +99,4 @@ laws:
     status: current
     role: 押租金、修繕義務、轉租、租賃物返還等補充語料
     note: 前版經無頭瀏覽器取得且第463-1條混入下一節「借貸」文字，已改開放資料版並修正
+

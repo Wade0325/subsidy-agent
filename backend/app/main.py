@@ -194,7 +194,10 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
                     quotes = parse_quotes(buf[delim_at + len(QUOTE_DELIM):]) if delim_at >= 0 else {}
                     cited = []
                     verified = 0
+                    dated: list[str] = []
                     for n, c in cited_chunks(buf):
+                        if c.status != "current":
+                            dated.append(f"{c.law_name} {c.ref}")
                         quote = locate_quote(c.text, quotes[n]) if n in quotes else None
                         verified += quote is not None
                         cited.append(
@@ -209,6 +212,8 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
                             )
                         )
                     logger.info("全語料模式：引用 %d 條（支撐句驗證通過 %d 條）", len(cited), verified)
+                    if dated:  # 規則要求非明確問舊制不得引用；出現即需關注提示是否失效
+                        logger.warning("全語料模式引用了舊制來源：%s", "、".join(dated))
                     yield _ndjson({"type": "citations", "citations": [c.model_dump() for c in cited]})
                     yield _ndjson({"type": "done", "generated": True})
                     return
