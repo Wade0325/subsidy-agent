@@ -874,22 +874,48 @@ function isStopKeyword(s: string): boolean {
   return STOP_TOKENS.has(s) || [...s].every((ch) => STOP_CHARS.includes(ch));
 }
 
-// 找出「提問與該段原文共有」的關鍵字：對提問每個位置貪婪延伸出現在原文中的
-// 最長子字串（≥2 字），過濾純虛詞後由長到短排序（比對時長詞優先）。
+// 先以停用詞/虛字把提問切成語意片段，關鍵字比對不跨片段。
+// 若直接拿整句比對，句中停用詞的尾字可能與後面的詞黏成跨詞邊界的垃圾
+// 字串（如「可以申請」在原文找不到「可以」時，會滑成匹配「以申請人」
+// 的「以申請」），先切段就從根本上排除這種組合。
+function querySegments(query: string): string[] {
+  let q = query;
+  for (const t of [...STOP_TOKENS].sort((a, b) => b.length - a.length)) {
+    q = q.split(t).join(" ");
+  }
+  const segments: string[] = [];
+  let current = "";
+  for (const ch of q) {
+    if (ch === " " || STOP_CHARS.includes(ch)) {
+      if (current) segments.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current) segments.push(current);
+  return segments;
+}
+
+// 找出「提問與該段原文共有」的關鍵字：對提問每個片段內的每個位置，貪婪
+// 延伸出現在原文中的最長子字串（≥2 字），過濾純虛詞後由長到短排序
+//（比對時長詞優先）。
 // 頻率上限：在該段出現 >3 次的關鍵字是該段「主題詞」（如租補語料裡的
 // 「租金補貼」），整片標黃反而失去定位意義，不標；全被濾掉時保留最長者。
 function extractKeywords(query: string, text: string): string[] {
   const found = new Set<string>();
-  let i = 0;
-  while (i < query.length) {
-    let len = 0;
-    while (i + len < query.length && text.includes(query.slice(i, i + len + 1))) len++;
-    if (len >= 2) {
-      const keyword = query.slice(i, i + len);
-      if (!isStopKeyword(keyword)) found.add(keyword);
-      i += len;
-    } else {
-      i++;
+  for (const segment of querySegments(query)) {
+    let i = 0;
+    while (i < segment.length) {
+      let len = 0;
+      while (i + len < segment.length && text.includes(segment.slice(i, i + len + 1))) len++;
+      if (len >= 2) {
+        const keyword = segment.slice(i, i + len);
+        if (!isStopKeyword(keyword)) found.add(keyword);
+        i += len;
+      } else {
+        i++;
+      }
     }
   }
   const all = [...found].sort((a, b) => b.length - a.length);
