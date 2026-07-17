@@ -11,46 +11,48 @@ from app.chat.models import Chunk
 REFERENCE_DIR = Path(__file__).resolve().parents[3] / "reference"
 GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
 
-# (相對 reference 路徑, 法規名稱, source_url, 修正日期, 狀態)
-CORPUS: list[tuple[str, str, str, str, str]] = [
+# (相對 reference 路徑, 法規名稱, source_url, 修正日期, 狀態, 主題)
+# 主題語料分包：rent＝租金補貼/租屋；ltc＝長照3.0。fullcontext 依主題各自組裝
+# system 前綴（獨立 context cache），避免跨主題干擾並降低單次請求 tokens。
+CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.html",
-     "三百億元中央擴大租金補貼專案計畫作業規定", GLRS + "GL001395", "民國115年01月09日", "current"),
+     "三百億元中央擴大租金補貼專案計畫作業規定", GLRS + "GL001395", "民國115年01月09日", "current", "rent"),
     # 附表一/四/五（所得基準、金額分級、加碼倍數）——精算與問答的權威數字來源；
     # 缺了它，「弱勢加碼」「各縣市補多少」這類問題會因語料不含答案而答錯
     ("laws/GL001395_作業規定附表_115.txt",
      "三百億元中央擴大租金補貼專案計畫作業規定",
      "https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW",
-     "民國115年01月09日", "current"),
-    ("laws/GL000315_住宅法.html", "住宅法", GLRS + "GL000315", "民國115年03月04日", "current"),
-    ("laws/GL000438_住宅法施行細則.html", "住宅法施行細則", GLRS + "GL000438", "民國113年12月12日", "current"),
+     "民國115年01月09日", "current", "rent"),
+    ("laws/GL000315_住宅法.html", "住宅法", GLRS + "GL000315", "民國115年03月04日", "current", "rent"),
+    ("laws/GL000438_住宅法施行細則.html", "住宅法施行細則", GLRS + "GL000438", "民國113年12月12日", "current", "rent"),
     ("laws/GL001049_租賃住宅市場發展及管理條例.html",
-     "租賃住宅市場發展及管理條例", GLRS + "GL001049", "民國112年02月08日", "current"),
+     "租賃住宅市場發展及管理條例", GLRS + "GL001049", "民國112年02月08日", "current", "rent"),
     ("laws/GL001084_租賃住宅市場發展及管理條例施行細則.html",
-     "租賃住宅市場發展及管理條例施行細則", GLRS + "GL001084", "民國113年05月28日", "current"),
+     "租賃住宅市場發展及管理條例施行細則", GLRS + "GL001084", "民國113年05月28日", "current", "rent"),
     ("laws/GL000907_住宅租賃定型化契約應記載及不得記載事項.html",
-     "住宅租賃定型化契約應記載及不得記載事項", GLRS + "GL000907", "民國114年04月18日", "current"),
-    ("laws/FL003034_土地法.html", "土地法", GLRS + "FL003034", "民國113年08月07日", "current"),
+     "住宅租賃定型化契約應記載及不得記載事項", GLRS + "GL000907", "民國114年04月18日", "current", "rent"),
+    ("laws/FL003034_土地法.html", "土地法", GLRS + "FL003034", "民國113年08月07日", "current", "rent"),
     # 《住宅補貼作業規定》（FL042799，102年）已排除：屬被 300 億專案取代的
     # 舊制一般住宅補貼，與現行租金補貼語意高度相近，留在語料只會干擾模型
     ("laws/B0000001_民法_債編租賃_421-463.txt",
-     "民法（債編·租賃）", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=B0000001", "現行", "current"),
+     "民法（債編·租賃）", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=B0000001", "現行", "current", "rent"),
     # 社會弱勢身分的名詞定義來源：住宅法第4條列舉「特殊境遇家庭」等身分但未定義，
     # 認定標準在此條例第4條；缺了它，「怎樣算特殊境遇家庭」只能答查無相關規定
     ("laws/D0050075_特殊境遇家庭扶助條例.txt",
      "特殊境遇家庭扶助條例", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0050075",
-     "民國110年01月20日", "current"),
+     "民國110年01月20日", "current", "rent"),
     # ---- 長照十年計畫 3.0 主題 ----
     ("laws/MOHW_長照十年計畫3.0_政策總覽.txt",
      "長照十年計畫3.0 政策總覽", "https://1966.gov.tw/LTC/cp-6572-85008-207.html",
-     "民國115年03月09日", "current"),
+     "民國115年03月09日", "current", "ltc"),
     # 核定本 182 頁僅節選「計畫目標＋執行策略」（民眾問答最需要的部分），節選原因見檔頭
     ("laws/MOHW_長照十年計畫3.0_核定本節選.txt",
      "長期照顧十年計畫3.0核定本",
      "https://www.mohw.gov.tw/dl-98526-31ea7422-1b07-414b-a2a4-51e38c070ee4.html",
-     "民國114年12月31日核定", "current"),
+     "民國114年12月31日核定", "current", "ltc"),
     ("laws/L0070040_長期照顧服務法.txt",
      "長期照顧服務法", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070040",
-     "民國110年06月09日", "current"),
+     "民國110年06月09日", "current", "ltc"),
 ]
 
 ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")
@@ -133,17 +135,20 @@ def split_chunks(text: str) -> list[tuple[str, str]]:
     )
 
 
-def build_chunks() -> list[Chunk]:
+def build_chunks(topic: str | None = None) -> list[Chunk]:
+    """組裝語料 chunks；topic 指定時只回傳該主題（None＝全部，RAG 索引用）。"""
     chunks: list[Chunk] = []
     cid = 0
-    for rel, name, url, revised, status in CORPUS:
+    for rel, name, url, revised, status, entry_topic in CORPUS:
+        if topic is not None and entry_topic != topic:
+            continue
         path = REFERENCE_DIR / rel
         raw = path.read_text(encoding="utf-8", errors="ignore")
         text = clean_html(raw) if path.suffix == ".html" else raw
         for ref, body in split_chunks(text):
             chunks.append(Chunk(
                 id=str(cid), law_name=name, ref=ref, text=body,
-                source_url=url, revised=revised, status=status,
+                source_url=url, revised=revised, status=status, topic=entry_topic,
             ))
             cid += 1
     return chunks

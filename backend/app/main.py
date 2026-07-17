@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
+from typing import Literal
 
 import json as _json
 
@@ -119,6 +120,7 @@ def meta():
 
 class ChatIn(BaseModel):
     message: str
+    topic: Literal["rent", "ltc"] = "rent"  # 主題語料分包：決定 fullcontext 用哪包語料
 
 
 class Citation(BaseModel):
@@ -150,7 +152,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
         if screen.blocked:
             logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
             yield _ndjson({"type": "citations", "citations": []})
-            yield _ndjson({"type": "delta", "text": "我只能協助租金補貼與租屋相關的查詢喔，換個租補問題再問我吧。"})
+            yield _ndjson({"type": "delta", "text": "我只能協助租金補貼、租屋與長照3.0相關的查詢喔，換個問題再問我吧。"})
             yield _ndjson({"type": "done", "generated": False})
             return
         # 前置理解：意圖/欄位擷取/檢索需求/查詢改寫（失敗回 None → 原流程）
@@ -159,7 +161,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
             yield _ndjson({"type": "understanding", "intent": und.intent, "fills": und.fills})
             if und.intent == "offtopic":
                 yield _ndjson({"type": "citations", "citations": []})
-                yield _ndjson({"type": "delta", "text": "我只能協助租金補貼與租屋相關的查詢喔，換個租補問題再問我吧。"})
+                yield _ndjson({"type": "delta", "text": "我只能協助租金補貼、租屋與長照3.0相關的查詢喔，換個問題再問我吧。"})
                 yield _ndjson({"type": "done", "generated": False})
                 return
             if not und.need_retrieval:
@@ -169,7 +171,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
         # 全語料直塞模式（RENT_CHAT_MODE=fullcontext）：不檢索，LLM 直接讀全文作答，
         # 生成後解析 [n] 引用回傳對應 chunk 維持溯源；失敗（未起字前）退回 RAG。
         if os.environ.get("RENT_CHAT_MODE", "rag") == "fullcontext":
-            stream = stream_fullcontext(message)
+            stream = stream_fullcontext(message, payload.topic)
             if stream is not None:
                 # 答案照常串流；===依據=== 之後是模型抄錄的支撐句區塊，
                 # 只供定位原文，不外顯。留 len(QUOTE_DELIM)-1 字尾緩衝，
@@ -205,7 +207,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
                     cited = []
                     verified = 0
                     dated: list[str] = []
-                    for n, c in cited_chunks(buf):
+                    for n, c in cited_chunks(buf, payload.topic):
                         if c.status != "current":
                             dated.append(f"{c.law_name} {c.ref}")
                         quote = locate_quote(c.text, quotes[n]) if n in quotes else None

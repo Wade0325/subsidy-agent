@@ -19,7 +19,7 @@ _LAW = "三百億元中央擴大租金補貼專案計畫作業規定"
 
 @lru_cache(maxsize=1)
 def _rule_chunks() -> dict[str, Chunk]:
-    return {c.ref: c for c in build_chunks() if c.law_name == _LAW}
+    return {c.ref: c for c in build_chunks("rent") if c.law_name == _LAW}
 
 
 def _line_with(chunk: Chunk, keyword: str) -> str | None:

@@ -13,6 +13,7 @@ class Chunk(BaseModel):
     source_url: str
     revised: str
     status: str
+    topic: str = "rent"  # 主題語料分包：rent（租補/租屋）| ltc（長照3.0）
 
 
 class RetrievedChunk(BaseModel):
