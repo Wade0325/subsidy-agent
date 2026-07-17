@@ -176,3 +176,42 @@ def test_income_relaxed_threshold_for_child_family():
 def test_other_subsidy_is_warning_not_block():
     r = estimate(make_input(other_housing_subsidy=True), RULES)
     assert r.eligible and any("重複" in w for w in r.warnings)
+
+
+# ---------- 所得自評模式（官方試算同款是/否題） ----------
+
+def test_income_self_assessed_below_passes():
+    r = estimate(
+        make_input(monthly_income_total=None, income_below_threshold=True), RULES
+    )
+    assert r.eligible
+    step = next(s for s in r.steps if s.label == "所得門檻檢查")
+    # 臺北市單人：61,137 × 1 人；自評低於門檻
+    assert "自評" in step.detail and "61,137" in step.detail
+
+
+def test_income_self_assessed_over_ineligible():
+    r = estimate(
+        make_input(monthly_income_total=None, income_below_threshold=False), RULES
+    )
+    assert not r.eligible and any("自評" in x for x in r.ineligible_reasons)
+
+
+def test_income_self_assessed_uses_household_and_relaxed_threshold():
+    # 有子女 2 人家庭 → 3.5 倍門檻 71,327 × 2 = 142,654（全家合計）
+    r = estimate(
+        make_input(
+            monthly_income_total=None,
+            income_below_threshold=True,
+            num_children=1,
+            household_size=2,
+        ),
+        RULES,
+    )
+    step = next(s for s in r.steps if s.label == "所得門檻檢查")
+    assert "142,654" in step.detail and "3.5 倍" in step.detail
+
+
+def test_income_missing_both_rejected():
+    with pytest.raises(ValueError):
+        make_input(monthly_income_total=None)

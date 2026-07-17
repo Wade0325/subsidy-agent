@@ -109,28 +109,48 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
 
     # ---- 所得門檻（附表一）----
     hh = inp.effective_household_size()
-    per_capita = inp.monthly_income_total / hh
     use_relaxed = inp.newlywed or inp.num_children > 0
     threshold = (
         county.income_threshold.married_or_child
         if use_relaxed
         else county.income_threshold.normal
     )
-    steps.append(
-        CalcStep(
-            label="所得門檻檢查",
-            detail=(
-                f"家庭每月總所得 {inp.monthly_income_total:,} ÷ {hh} 人 = "
-                f"每人 {per_capita:,.0f} 元；門檻 {threshold:,} 元"
-                f"（{'3.5 倍（婚育放寬）' if use_relaxed else '3.0 倍'}）"
-            ),
-            source_url=county.source_url,
+    relaxed_note = "3.5 倍（婚育放寬）" if use_relaxed else "3.0 倍"
+    if inp.monthly_income_total is not None:
+        per_capita = inp.monthly_income_total / hh
+        steps.append(
+            CalcStep(
+                label="所得門檻檢查",
+                detail=(
+                    f"家庭每月總所得 {inp.monthly_income_total:,} ÷ {hh} 人 = "
+                    f"每人 {per_capita:,.0f} 元；門檻 {threshold:,} 元"
+                    f"（{relaxed_note}）"
+                ),
+                source_url=county.source_url,
+            )
         )
-    )
-    if per_capita >= threshold:
-        result.ineligible_reasons.append(
-            f"家庭每人每月所得 {per_capita:,.0f} 元 已達／超過門檻 {threshold:,} 元"
+        if per_capita >= threshold:
+            result.ineligible_reasons.append(
+                f"家庭每人每月所得 {per_capita:,.0f} 元 已達／超過門檻 {threshold:,} 元"
+            )
+    else:
+        # 官方試算同款自評模式：使用者只回答全家總所得是否低於門檻
+        total_threshold = threshold * hh
+        verdict = "低於" if inp.income_below_threshold else "已達／超過"
+        steps.append(
+            CalcStep(
+                label="所得門檻檢查",
+                detail=(
+                    f"自評：全家每月總所得{verdict}門檻 {total_threshold:,} 元"
+                    f"（每人 {threshold:,} 元 × {hh} 人，{relaxed_note}）"
+                ),
+                source_url=county.source_url,
+            )
         )
+        if not inp.income_below_threshold:
+            result.ineligible_reasons.append(
+                f"自評家庭所得已達／超過門檻（全家每月 {total_threshold:,} 元）"
+            )
 
     # ---- 軟性提醒 ----
     if inp.other_housing_subsidy:

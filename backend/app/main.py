@@ -104,6 +104,15 @@ def meta():
         "rule_version": rules.rule_version,
         "counties": ALL_COUNTIES,
         "district_counties": district_counties,
+        # 各縣市所得門檻（附表一，元/人/月）：前端所得題據此當場算出
+        # 全家門檻，提供官方試算同款「低於/已達」快選
+        "income_thresholds": {
+            name: {
+                "normal": rules.county(name).income_threshold.normal,
+                "married_or_child": rules.county(name).income_threshold.married_or_child,
+            }
+            for name in ALL_COUNTIES
+        },
     }
 
 

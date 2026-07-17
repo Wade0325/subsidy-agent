@@ -46,12 +46,18 @@ interface Question {
   id: string;
   panelLabel?: string;
   prompt: string;
+  // 依已收集答案動態產生題目文字（如所得題帶入該縣市門檻）；無法計算時回退 prompt
+  promptFn?: () => string;
   kind: "county" | "district" | "choice" | "number";
   choices?: Choice[];
   placeholder?: string;
   applyNumber?: (value: number) => void;
   panelValue?: () => string;
   when?: () => boolean;
+}
+
+function promptText(question: Question): string {
+  return question.promptFn?.() ?? question.prompt;
 }
 
 const yesNoChoices = (
@@ -154,10 +160,24 @@ const QUESTIONS: Question[] = [
     id: "monthly_income_total",
     panelLabel: "家庭月所得",
     prompt: "家庭每月總所得大約多少元？（全家合計）",
+    // 官方試算同款：算得出該縣市全家門檻時改問是/否（快選鈕），仍可直接輸入金額
+    promptFn: () => {
+      const total = incomeThresholdTotal();
+      if (total == null) return "家庭每月總所得大約多少元？（全家合計）";
+      return `全家每月總所得是否低於 ${total.toLocaleString()} 元？點下方快選，或直接輸入大約金額。`;
+    },
     kind: "number",
     placeholder: "例如 30000",
-    applyNumber: (value) => (form.monthly_income_total = value),
-    panelValue: () => `${(form.monthly_income_total ?? 0).toLocaleString()} 元`,
+    applyNumber: (value) => {
+      form.monthly_income_total = value;
+      delete form.income_below_threshold; // 精確金額優先，清掉先前的自評
+    },
+    panelValue: () =>
+      form.monthly_income_total != null
+        ? `${form.monthly_income_total.toLocaleString()} 元`
+        : form.income_below_threshold
+          ? "低於門檻（自評）"
+          : "已達門檻（自評）",
   },
   {
     id: "owns_home",
@@ -321,8 +341,39 @@ function renderPanel(): void {
   }
 }
 
+// ---------- 所得門檻快選（官方試算同款是/否題） ----------
+// 全家門檻 = 每人門檻（縣市附表一，婚育適用 3.5 倍那組）× 家庭人數
+function incomeThresholdTotal(): number | null {
+  if (!meta?.income_thresholds || !form.county) return null;
+  const thresholds = meta.income_thresholds[form.county];
+  if (!thresholds) return null;
+  const relaxed = form.newlywed || (form.num_children ?? 0) > 0;
+  const perPerson = relaxed ? thresholds.married_or_child : thresholds.normal;
+  const size = form.household_size ?? 1 + (form.married ? 1 : 0) + (form.num_children ?? 0);
+  return perPerson * size;
+}
+
+function incomeChoices(): Choice[] | null {
+  const total = incomeThresholdTotal();
+  if (total == null) return null;
+  const amount = total.toLocaleString();
+  return [
+    {
+      label: `低於 ${amount} 元`,
+      set: { income_below_threshold: true, monthly_income_total: null },
+      display: "低於門檻（自評）",
+    },
+    {
+      label: `${amount} 元以上`,
+      set: { income_below_threshold: false, monthly_income_total: null },
+      display: "已達門檻（自評）",
+    },
+  ];
+}
+
 // ---------- 流程 ----------
 function currentQuestion(): Question | null {
+  if (!topicChosen) return null; // 主題選單階段沒有進行中的題目（打字走理解 pass）
   let index = questionIndex;
   while (index < QUESTIONS.length) {
     const question = QUESTIONS[index];
@@ -365,12 +416,22 @@ function renderQuickControls(question: Question): void {
   if (question.kind === "choice") renderChoiceButtons(question);
   else if (question.kind === "county") renderCountyPicker();
   else if (question.kind === "district") renderDistrictPicker();
+  else if (question.id === "monthly_income_total") {
+    // 所得題：門檻算得出來就給官方式是/否快選（打字輸入金額照常可用）
+    const choices = incomeChoices();
+    if (choices) {
+      for (const choice of choices) {
+        elQuick.appendChild(createPill(choice.label, () => commitChoice(question, choice)));
+      }
+    }
+  }
 }
 
 // resume=true 用於插話後回到原題目
 function presentQuestion(question: Question, resume = false): void {
   elQuick.replaceChildren();
-  appendBotBubble(resume ? `回到剛才的試算，${question.prompt}` : question.prompt);
+  const prompt = promptText(question);
+  appendBotBubble(resume ? `回到剛才的試算，${prompt}` : prompt);
   configureInputBar(question);
   renderQuickControls(question);
   renderPanel();
@@ -452,7 +513,7 @@ function openFieldModal(question: Question): void {
   };
   const box = createEl("div", "w-full max-w-md rounded-2xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900");
   box.appendChild(createEl("div", "mb-1 text-sm text-gray-500 dark:text-gray-400", `新增「${question.panelLabel}」`));
-  box.appendChild(createEl("div", "mb-4 font-medium text-gray-900 dark:text-gray-100", question.prompt));
+  box.appendChild(createEl("div", "mb-4 font-medium text-gray-900 dark:text-gray-100", promptText(question)));
 
   // 套用答案後：只有「新增的正是目前詢問中的題目」才推進問卷，其餘不打斷。
   // display 省略時於 apply 後取面板顯示值（數字題的 panelValue 需先套用才有效）。
@@ -510,6 +571,19 @@ function openFieldModal(question: Question): void {
     };
     body.appendChild(select);
   } else {
+    if (question.id === "monthly_income_total") {
+      // 官方式是/否快選（門檻算得出來才有）；下方數字輸入照常可用
+      for (const choice of incomeChoices() ?? []) {
+        body.appendChild(
+          createPill(choice.label, () =>
+            save(() => {
+              Object.assign(form, choice.set);
+              markAnswered(question.id, choice.display);
+            }, choice.display),
+          ),
+        );
+      }
+    }
     const input = createEl("input", "flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100");
     input.type = "text";
     input.placeholder = question.placeholder ?? "請輸入數字";
@@ -811,7 +885,7 @@ function extractFromFreeText(raw: string): Extracted[] {
       if (value > 0) {
         out.push({
           id: "monthly_income_total", label: "家庭月所得", summary: `${value.toLocaleString()} 元`,
-          apply: () => { form.monthly_income_total = value; markAnswered("monthly_income_total", `${value.toLocaleString()} 元`); },
+          apply: () => { form.monthly_income_total = value; delete form.income_below_threshold; markAnswered("monthly_income_total", `${value.toLocaleString()} 元`); },
         });
       }
     }
@@ -1158,6 +1232,7 @@ function applyLlmFills(fills: Record<string, unknown>): string[] {
   }
   if (typeof fills.monthly_income_total === "number" && Number.isInteger(fills.monthly_income_total) && fills.monthly_income_total >= 0 && pending("monthly_income_total")) {
     form.monthly_income_total = fills.monthly_income_total;
+    delete form.income_below_threshold;
     const label = `${fills.monthly_income_total.toLocaleString()} 元`;
     markAnswered("monthly_income_total", label);
     applied.push(`家庭月所得 ${label}`);
@@ -1350,7 +1425,8 @@ async function submitEstimate(): Promise<void> {
     num_children: form.num_children ?? 0,
     has_post_115_newborn: form.has_post_115_newborn ?? false,
     owns_home: form.owns_home ?? false,
-    monthly_income_total: form.monthly_income_total!,
+    monthly_income_total: form.monthly_income_total ?? null,
+    income_below_threshold: form.income_below_threshold ?? null,
     household_size: form.household_size ?? null,
     housing_legal: form.housing_legal ?? true,
     other_housing_subsidy: form.other_housing_subsidy ?? false,

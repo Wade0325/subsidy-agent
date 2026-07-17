@@ -27,6 +27,8 @@ export interface Meta {
   rule_version: string;
   counties: string[];
   district_counties: Record<string, string[]>;
+  // 各縣市所得門檻（附表一，元/人/月）：所得題據此當場算出全家門檻供快選
+  income_thresholds: Record<string, { normal: number; married_or_child: number }>;
 }
 
 export interface Citation {
@@ -63,7 +65,9 @@ export interface EstimatePayload {
   num_children: number;
   has_post_115_newborn: boolean;
   owns_home: boolean;
-  monthly_income_total: number;
+  monthly_income_total: number | null;
+  // 官方試算同款自評：全家月所得是否低於門檻；與 monthly_income_total 擇一
+  income_below_threshold?: boolean | null;
   household_size: number | null;
   housing_legal: boolean;
   other_housing_subsidy: boolean;

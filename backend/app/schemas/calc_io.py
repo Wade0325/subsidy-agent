@@ -33,8 +33,13 @@ class CalcInput(BaseModel):
         False, description="是否有 115/1/1（含）後出生之新生兒（決定育兒用高倍數那套）"
     )
     owns_home: bool = Field(..., description="家庭成員是否有自有住宅")
-    monthly_income_total: int = Field(
-        ..., ge=0, description="家庭每月總所得（元）"
+    monthly_income_total: int | None = Field(
+        None, ge=0, description="家庭每月總所得（元）；未提供時須以 income_below_threshold 自評"
+    )
+    income_below_threshold: bool | None = Field(
+        None,
+        description="所得自評（官方試算同款是/否題）：全家每月總所得是否低於門檻；"
+        "提供 monthly_income_total 時免填、以精確金額為準",
     )
     household_size: int | None = Field(
         None, ge=1, description="家庭成員人數；未提供時以 本人+配偶+子女 推估"
@@ -56,6 +61,12 @@ class CalcInput(BaseModel):
         if self.household_size is not None:
             return self.household_size
         return 1 + (1 if self.married else 0) + self.num_children
+
+    @model_validator(mode="after")
+    def _income_provided(self):
+        if self.monthly_income_total is None and self.income_below_threshold is None:
+            raise ValueError("monthly_income_total 與 income_below_threshold 至少須提供一項")
+        return self
 
 
 class CalcStep(BaseModel):
