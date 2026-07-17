@@ -36,6 +36,8 @@ export interface Citation {
   url: string;
   revised: string;
   text: string;
+  // 模型抄錄且經後端逐字驗證的支撐句；null/缺漏時前端退回關鍵字定位
+  quote?: string | null;
 }
 
 // /api/chat 為 NDJSON 串流：understanding?（理解 pass）→ citations → delta×N → done

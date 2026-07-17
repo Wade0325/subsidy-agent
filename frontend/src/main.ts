@@ -947,6 +947,22 @@ function renderHighlighted(text: string, keywords: string[]): DocumentFragment {
   return frag;
 }
 
+// 引用原文的高亮節點：優先用模型抄錄、後端逐字驗證過的支撐句（LongCite
+// 式句級定位），整句標亮；無支撐句或比對不到時退回關鍵字啟發式。
+function renderCitationBody(c: Citation): DocumentFragment {
+  if (c.quote) {
+    const at = c.text.indexOf(c.quote);
+    if (at >= 0) {
+      const frag = document.createDocumentFragment();
+      if (at > 0) frag.append(c.text.slice(0, at));
+      frag.append(createEl("mark", HIGHLIGHT_CLASS, c.quote));
+      frag.append(c.text.slice(at + c.quote.length));
+      return frag;
+    }
+  }
+  return renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text));
+}
+
 // 捲到「最長（最具體）關鍵字」的第一次出現處（置中）；容器需為 relative 定位
 function scrollToFirstMark(container: HTMLElement): void {
   const marks = [...container.querySelectorAll("mark")] as HTMLElement[];
@@ -978,7 +994,7 @@ function renderSourcesPanel(citations: Citation[]): void {
       "div",
       "relative max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300",
     );
-    body.appendChild(renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text)));
+    body.appendChild(renderCitationBody(c));
     card.appendChild(body);
     const foot = createEl("div", "mt-1.5 flex items-center justify-between");
     foot.appendChild(createEl("span", "text-[11px] text-gray-400 dark:text-gray-500", c.revised));
@@ -1012,7 +1028,7 @@ function showCitationPopup(anchor: HTMLElement, c: Citation): void {
     "div",
     "relative max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300",
   );
-  body.appendChild(renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text)));
+  body.appendChild(renderCitationBody(c));
   popup.appendChild(body);
   const link = createEl("a", "mt-2 inline-block text-xs text-brand underline dark:text-brand-light", "查看官方來源");
   link.href = c.url;
