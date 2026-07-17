@@ -29,7 +29,7 @@ from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
 import os
 
-from app.chat.fullcontext import cited_chunks, stream_fullcontext
+from app.chat.fullcontext import QUOTE_DELIM, cited_chunks, locate_quote, parse_quotes, stream_fullcontext
 from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
 from app.chat.retrieve import retrieve_multi
@@ -118,6 +118,7 @@ class Citation(BaseModel):
     url: str
     revised: str
     text: str
+    quote: str | None = None  # 模型抄錄且經逐字驗證的支撐句；None 時前端退回關鍵字定位
 
 
 def _ndjson(obj: dict) -> str:
@@ -160,27 +161,54 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
         if os.environ.get("RENT_CHAT_MODE", "rag") == "fullcontext":
             stream = stream_fullcontext(message)
             if stream is not None:
-                parts: list[str] = []
+                # 答案照常串流；===依據=== 之後是模型抄錄的支撐句區塊，
+                # 只供定位原文，不外顯。留 len(QUOTE_DELIM)-1 字尾緩衝，
+                # 避免分隔標記被拆在兩個 delta 之間而漏出前半截。
+                holdback = len(QUOTE_DELIM) - 1
+                buf = ""
+                sent = 0
+                delim_at = -1
                 try:
                     for delta in stream:
-                        parts.append(delta)
-                        yield _ndjson({"type": "delta", "text": delta})
+                        buf += delta
+                        if delim_at >= 0:
+                            continue  # 已進入依據區塊：只收集不外送
+                        d = buf.find(QUOTE_DELIM)
+                        if d >= 0:
+                            delim_at = d
+                            visible = buf[sent:d].rstrip()
+                            if visible:
+                                yield _ndjson({"type": "delta", "text": visible})
+                            sent = d
+                            continue
+                        safe = len(buf) - holdback
+                        if safe > sent:
+                            yield _ndjson({"type": "delta", "text": buf[sent:safe]})
+                            sent = safe
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("全語料生成失敗：%s", exc)
-                if parts:
-                    answer_text = "".join(parts)
-                    cited = [
-                        Citation(
-                            n=n,
-                            law_name=c.law_name,
-                            ref=c.ref,
-                            url=c.source_url,
-                            revised=c.revised,
-                            text=c.text,
+                if delim_at < 0 and sent < len(buf):  # 模型未輸出依據區塊：補送緩衝尾段
+                    yield _ndjson({"type": "delta", "text": buf[sent:]})
+                    sent = len(buf)
+                if buf:
+                    quotes = parse_quotes(buf[delim_at + len(QUOTE_DELIM):]) if delim_at >= 0 else {}
+                    cited = []
+                    verified = 0
+                    for n, c in cited_chunks(buf):
+                        quote = locate_quote(c.text, quotes[n]) if n in quotes else None
+                        verified += quote is not None
+                        cited.append(
+                            Citation(
+                                n=n,
+                                law_name=c.law_name,
+                                ref=c.ref,
+                                url=c.source_url,
+                                revised=c.revised,
+                                text=c.text,
+                                quote=quote,
+                            )
                         )
-                        for n, c in cited_chunks(answer_text)
-                    ]
-                    logger.info("全語料模式：引用 %d 條", len(cited))
+                    logger.info("全語料模式：引用 %d 條（支撐句驗證通過 %d 條）", len(cited), verified)
                     yield _ndjson({"type": "citations", "citations": [c.model_dump() for c in cited]})
                     yield _ndjson({"type": "done", "generated": True})
                     return
