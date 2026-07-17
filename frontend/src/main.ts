@@ -973,12 +973,12 @@ function isStopKeyword(s: string): boolean {
 function querySegments(query: string): string[] {
   let q = query;
   for (const t of [...STOP_TOKENS].sort((a, b) => b.length - a.length)) {
-    q = q.split(t).join(" ");
+    q = q.split(t).join("\x00");
   }
   const segments: string[] = [];
   let current = "";
   for (const ch of q) {
-    if (ch === " " || STOP_CHARS.includes(ch)) {
+    if (ch === "\x00" || STOP_CHARS.includes(ch)) {
       if (current) segments.push(current);
       current = "";
     } else {
@@ -1066,7 +1066,7 @@ function scrollToFirstMark(container: HTMLElement): void {
 
 function renderSourcesEmpty(): void {
   elSources.replaceChildren(
-    createEl("div", "text-sm text-gray-400 dark:text-gray-500", "問我租補相關問題，這裡會顯示引用的法規原文。"),
+    createEl("div", "text-sm text-gray-400 dark:text-gray-500", "問我補貼相關問題，這裡會顯示引用的法規原文。"),
   );
 }
 
@@ -1394,7 +1394,7 @@ async function answerQuestionInline(text: string): Promise<void> {
       // 沒有回答也沒有可記錄的資料
       appendBotBubble(
         gotUnderstanding
-          ? "這則訊息我看過了，沒有需要記錄的資料。想試算請繼續回答問題，也可以直接問我租補法規。"
+          ? "這則訊息我看過了，沒有需要記錄的資料。想試算請繼續回答問題，也可以直接問我補貼法規。"
           : "問答服務暫時無法連線，請稍後再試。",
       );
     }
@@ -1558,10 +1558,10 @@ function buildLayout(): void {
   <header class="border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
     <div class="flex items-center justify-between px-6 py-3">
       <div class="flex items-center gap-3">
-        <div class="grid h-11 w-11 place-items-center rounded-xl bg-brand text-lg font-bold text-white">租</div>
+        <div class="grid h-11 w-11 place-items-center rounded-xl bg-brand text-lg font-bold text-white">補</div>
         <div>
-          <div class="font-bold text-gray-900 dark:text-gray-100">租補查詢助手</div>
-          <div class="text-xs text-gray-500 dark:text-gray-400">300 億中央擴大租金補貼・查詢助手</div>
+          <div class="font-bold text-gray-900 dark:text-gray-100">補貼查詢助手</div>
+          <div class="text-xs text-gray-500 dark:text-gray-400">補貼查詢助手</div>
         </div>
       </div>
       <div class="flex items-center gap-3">
@@ -1576,8 +1576,8 @@ function buildLayout(): void {
   </header>
 
   <main class="w-full px-6 py-8">
-    <h1 class="text-center text-3xl font-bold text-gray-900 dark:text-gray-100">回答幾個問題，<span class="text-brand dark:text-brand-light">3 分鐘</span>估算你的租金補貼</h1>
-    <p class="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">不需要身分證號，不會儲存你的資料。試算結果附完整計算式與官方來源。</p>
+    <h1 class="text-center text-3xl font-bold text-gray-900 dark:text-gray-100">回答幾個問題，<span class="text-brand dark:text-brand-light">3 分鐘</span>找出你可以申請的補貼</h1>
+    <p class="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">不會儲存你的資料。試算結果附完整計算式與官方來源。</p>
 
     <div class="mt-8 grid gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.5fr)_minmax(0,0.85fr)]">
       <aside class="flex max-h-[560px] flex-col rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
