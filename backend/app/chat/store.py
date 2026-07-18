@@ -10,7 +10,14 @@ import os
 from pathlib import Path
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchValue,
+    PointStruct,
+    VectorParams,
+)
 
 from app.chat.models import Chunk
 
@@ -53,7 +60,13 @@ def build_collection(
 
 
 def search(
-    client: QdrantClient, query_vec: list[float], k: int
+    client: QdrantClient, query_vec: list[float], k: int, topic: str | None = None
 ) -> list[tuple[Chunk, float]]:
-    result = client.query_points(COLLECTION, query=query_vec, limit=k, with_payload=True)
+    """向量檢索 top-k；topic 指定時以 payload 過濾主題語料（rent/ltc/career 分包）。"""
+    query_filter = None
+    if topic is not None:
+        query_filter = Filter(must=[FieldCondition(key="topic", match=MatchValue(value=topic))])
+    result = client.query_points(
+        COLLECTION, query=query_vec, limit=k, with_payload=True, query_filter=query_filter
+    )
     return [(Chunk(**point.payload), point.score) for point in result.points]

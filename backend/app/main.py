@@ -31,6 +31,7 @@ from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
 import os
 
+from app.chat.agentic import agentic_enabled, agentic_retrieve
 from app.chat.fullcontext import QUOTE_DELIM, cited_chunks, locate_quote, parse_quotes, stream_fullcontext
 from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
@@ -233,8 +234,28 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
                 # 一個字都沒吐出來 → 繼續走下方 RAG 流程
 
         queries = und.queries if (und and und.queries) else [message]
-        logger.info("問答檢索：%s（查詢 %s）", message, queries)
-        hits = retrieve_multi(queries, rerank_query=message)
+        logger.info("問答檢索：%s（查詢 %s、主題 %s）", message, queries, payload.topic)
+        try:
+            if agentic_enabled():
+                # Agentic RAG（CRAG 式）：檢索→LLM 評足夠性→缺口導向補檢索
+                hits, rounds = agentic_retrieve(message, queries, topic=payload.topic)
+                logger.info("agentic 檢索共 %d 輪、命中 %d 條", rounds, len(hits))
+            else:
+                hits = retrieve_multi(queries, rerank_query=message, topic=payload.topic)
+        except Exception as exc:  # noqa: BLE001 — 檢索服務故障回覆訊息，不讓串流 500
+            logger.warning("檢索失敗：%s", exc)
+            yield _ndjson({"type": "citations", "citations": []})
+            yield _ndjson({"type": "delta", "text": "檢索服務暫時無法使用，請稍後再試。"})
+            yield _ndjson({"type": "done", "generated": False})
+            return
+        if not hits:
+            # 跨主題救援：使用者常在租補選單/問卷裡問長照（或反之），
+            # 該主題分包零命中時改以全語料重試一次，別讓對的問題死在過濾器上
+            logger.info("主題 %s 零命中，改全語料重試", payload.topic)
+            try:
+                hits = retrieve_multi(queries, rerank_query=message, topic=None)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("跨主題重試失敗：%s", exc)
         if not hits:  # 含相關性門檻未過（離題問題）
             yield _ndjson({"type": "citations", "citations": []})
             yield _ndjson({"type": "delta", "text": "這個問題可能與租金補貼／租屋無關，或目前查無相關法規依據。我主要協助租補與租屋相關的查詢，換個問題再問我吧。"})

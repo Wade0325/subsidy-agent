@@ -82,9 +82,34 @@ def test_附表語料涵蓋加碼與級距_bug回歸_65歲弱勢加碼答不出(
     """附表一/四/五 必須在語料中，否則「弱勢加碼多少」「各縣市補多少」類問題
     會因語料不含答案而由 LLM 拼湊出錯誤回答。"""
     chunks = build_chunks()
-    tables = {c.ref: c.text for c in chunks if c.ref.startswith("附表")}
+    tables = {
+        c.ref: c.text
+        for c in chunks
+        if c.ref.startswith("附表") and c.law_name == "三百億元中央擴大租金補貼專案計畫作業規定"
+    }  # 長照給付辦法也有附表五，須以法規名區分
     assert set(tables) >= {"附表一", "附表四", "附表五"}
     assert "社會弱勢：一點二倍" in tables["附表五"]
     assert "擇高補貼" in tables["附表五"]
     assert "未具有經濟或社會弱勢身分者" in tables["附表四"]  # 第三級條件
     assert "八千元" in tables["附表四"]  # 臺北市第一級
+
+
+def test_主題過濾只回傳該主題語料():
+    ltc_hits = retrieve("長照 3.0 服務 對象", topic="ltc")
+    assert ltc_hits and all(h.chunk.topic == "ltc" for h in ltc_hits)
+    rent_hits = retrieve("押金 上限 個月", topic="rent")
+    assert rent_hits and all(h.chunk.topic == "rent" for h in rent_hits)
+
+
+def test_chunk長度不超過上限():
+    from app.chat.parse import MAX_CHUNK_CHARS
+
+    chunks = build_chunks()
+    oversized = [(c.law_name, c.ref, len(c.text)) for c in chunks if len(c.text) > MAX_CHUNK_CHARS]
+    assert not oversized, f"超長 chunk 會打爆重排服務：{oversized[:5]}"
+
+
+def test_列點清單合併不拆散():
+    # 核定本「八大目標」清單須在同一 chunk（拆成八個迷你塊誰也檢索不全）
+    chunks = build_chunks("ltc")
+    assert any("營造共生社區" in c.text and "發展人力專業" in c.text for c in chunks)

@@ -53,6 +53,17 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/L0070040_長期照顧服務法.txt",
      "長期照顧服務法", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070040",
      "民國110年06月09日", "current", "ltc"),
+    # 具體給付項目與額度（長照四包錢、住宿機構補助）——「有什麼補助」類問題的答案來源；
+    # 缺了它只能答到策略層，講不出金額與服務內容
+    ("laws/MOHW_長照服務項目與給付_1966.txt",
+     "長照服務項目與給付", "https://1966.gov.tw/LTC/np-6450-207.html",
+     "民國115年07月09日更新", "current", "ltc"),
+    # 給付辦法附表：各長照等級額度、各照顧組合單價（含輔具 E 碼租賃/購置金額）、
+    # 部分負擔比率——「電動輪椅補助多少」這類單項金額問題的權威來源
+    ("laws/L0070059_長照給付辦法附表.txt",
+     "長期照顧服務申請及給付辦法附表",
+     "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059",
+     "民國114年06月19日修正", "current", "ltc"),
 ]
 
 ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")
@@ -88,6 +99,9 @@ def _split_by_point(text: str) -> list[tuple[str, str]]:
     if len(idxs) < 5:
         return []
     chunks: list[tuple[str, str]] = []
+    preamble = "\n".join(lines[: idxs[0]]).strip()  # 首個列點前的導語不可丟（如章節目標說明）
+    if len(preamble) >= 6:
+        chunks.append(("前言", preamble))
     for j, i in enumerate(idxs):
         end = idxs[j + 1] if j + 1 < len(idxs) else len(lines)
         body = "\n".join(lines[i:end]).strip()
@@ -122,17 +136,46 @@ def _split_by_table(text: str) -> list[tuple[str, str]]:
         end = idxs[j + 1] if j + 1 < len(idxs) else len(lines)
         body = "\n".join(lines[i:end]).strip()
         if len(body) >= 6:
-            chunks.append((lines[i][:3], body))
+            chunks.append((lines[i].split()[0][:5], body))  # 取完整標題 token：附表四之一≠附表四
     return chunks
 
 
+# 單一 chunk 長度上限：遠端重排/嵌入模型的安全長度（實測 5K 字 chunk 會讓
+# llama.cpp rerank 500）。超過者以滑窗細分為「原ref·n」子塊；全文內容不變
+MAX_CHUNK_CHARS = 1200
+# 迷你塊下限：十幾字的列點碎片（如「一、申請書。」）單獨成塊對檢索是雜訊，
+# 且會把清單拆散（八大策略各自一塊誰也撈不全）；併回前一塊保持清單完整。
+# 「條」ref 不併——法條再短也是獨立引用單位
+MIN_CHUNK_CHARS = 60
+
+
+def _merge_tiny(chunks: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    merged: list[tuple[str, str]] = []
+    for ref, body in chunks:
+        if merged and len(body) < MIN_CHUNK_CHARS and "條" not in ref:
+            prev_ref, prev_body = merged[-1]
+            merged[-1] = (prev_ref, prev_body + "\n" + body)
+        else:
+            merged.append((ref, body))
+    return merged
+
+
 def split_chunks(text: str) -> list[tuple[str, str]]:
-    return (
+    chunks = (
         _split_by_article(text)
+        or _split_by_table(text)  # 附表檔優先於列點：附表內文常帶「一、二、…」規範列點
         or _split_by_point(text)
-        or _split_by_table(text)
         or _split_by_window(text)
     )
+    chunks = _merge_tiny(chunks)
+    capped: list[tuple[str, str]] = []
+    for ref, body in chunks:
+        if len(body) <= MAX_CHUNK_CHARS:
+            capped.append((ref, body))
+        else:
+            for i, (_, sub) in enumerate(_split_by_window(body, size=800)):
+                capped.append((f"{ref}·{i + 1}", sub))
+    return capped
 
 
 def build_chunks(topic: str | None = None) -> list[Chunk]:

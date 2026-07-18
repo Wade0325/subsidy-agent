@@ -14,15 +14,19 @@ from app.chat.store import COLLECTION, get_client, search
 DEFAULT_MIN_SCORE = 0.02
 
 
-def retrieve(query: str, k: int = 12, n: int = 5) -> list[RetrievedChunk]:
-    return retrieve_multi([query], rerank_query=query, k=k, n=n)
+def retrieve(query: str, k: int = 12, n: int = 5, topic: str | None = None) -> list[RetrievedChunk]:
+    return retrieve_multi([query], rerank_query=query, k=k, n=n, topic=topic)
 
 
 def retrieve_multi(
-    queries: list[str], rerank_query: str | None = None, k: int = 12, n: int = 5
+    queries: list[str],
+    rerank_query: str | None = None,
+    k: int = 12,
+    n: int = 5,
+    topic: str | None = None,
 ) -> list[RetrievedChunk]:
     """多查詢檢索（理解 pass 的改寫查詢）：各查詢取 top-k 候選做聯集，
-    再對「原始問題」重排一次並套相關性門檻。"""
+    再對「原始問題」重排一次並套相關性門檻。topic 指定時只檢索該主題分包。"""
     cleaned = [q for q in dict.fromkeys(q.strip() for q in queries) if q][:3]
     if not cleaned:
         return []
@@ -32,7 +36,7 @@ def retrieve_multi(
     vectors = get_embedder().embed(cleaned)
     candidates: dict[str, Chunk] = {}
     for vector in vectors:
-        for chunk, _ in search(client, vector, k):
+        for chunk, _ in search(client, vector, k, topic):
             candidates.setdefault(chunk.id, chunk)
     if not candidates:
         return []

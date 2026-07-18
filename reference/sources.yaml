@@ -142,3 +142,23 @@ laws:
     fetched: 2026-07-17
     status: current
     role: 長照服務的法律定義（服務類型、長照需要者、機構與人員規範）
+  - name: 長照服務項目與給付（1966 專區彙整）
+    file: laws/MOHW_長照服務項目與給付_1966.txt
+    authority: 衛生福利部長期照顧司
+    source_url: "https://1966.gov.tw/LTC/np-6450-207.html"
+    revised: 民國115年07月09日更新（各頁更新日不同，見檔內各節）
+    fetched: 2026-07-17
+    status: current
+    note: 彙整 1966 專區六頁——照顧服務/專業服務(復能給付)/交通接送/輔具與居家無障礙/喘息服務(價格表)/住宿式機構使用者補助(每年最高12萬)；各節附原頁 URL
+    role: 長照3.0 具體福利與補助（四包錢額度與服務內容）
+  - name: 長期照顧服務申請及給付辦法 附表二/四/四之一/五
+    file: laws/L0070059_長照給付辦法附表.txt
+    authority: 衛生福利部
+    moj_pcode: L0070059
+    source_url: "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059"
+    attachments_via: "https://laws.gov.taipei/Law/LawSearch/LawFileList/FL098057"  # law.moj 禁爬，附件經臺北市法規系統官方鏡像取得
+    revised: 民國114年06月19日修正（分階段至115-07-01施行）
+    fetched: 2026-07-17
+    status: current
+    note: 附表二各等級額度、附表四照顧組合單價（BA/CA/DA/E/F/G 碼，含 EC11 電動輪椅租賃 2,500 元/月）、附表四之一智慧科技輔具、附表五部分負擔比率
+    role: 長照單項給付金額的權威來源（「某服務/輔具補助多少」類問題）
