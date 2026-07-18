@@ -147,11 +147,14 @@ export function apiPostEstimate(payload: EstimatePayload): Promise<CalcResult> {
   return apiPost<CalcResult>("/api/estimate", payload);
 }
 
+// 後端語料分包代號的單一型別來源（backend ChatIn.topic 同步維護）
+export type CorpusTopic = "rent" | "ltc" | "career";
+
 // 串流問答：邊收邊回呼；resolve 回傳 done 事件的 generated（是否為 LLM 生成，
 // false = 罐頭/模板訊息）
 export async function apiPostChatStream(
   message: string,
-  topic: "rent" | "ltc" | "career",
+  topic: CorpusTopic,
   thinking: boolean,
   handlers: ChatStreamHandlers,
 ): Promise<{ generated: boolean }> {

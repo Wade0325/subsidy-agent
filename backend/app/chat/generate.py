@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -187,6 +188,14 @@ def chat_completion(
     except Exception as exc:  # noqa: BLE001
         logger.warning("chat_completion 失敗：%s", exc)
         return None
+
+
+def strip_fences(text: str) -> str:
+    """剝除 LLM 回覆外層的 markdown code fence（```json … ```）；無則原樣返回。
+    供所有「LLM 回 JSON」的呼叫點（understand、agentic）共用。"""
+    text = text.strip()
+    m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
+    return m.group(1) if m else text
 
 
 def generate_answer(question: str, chunks: list[Chunk]) -> str | None:

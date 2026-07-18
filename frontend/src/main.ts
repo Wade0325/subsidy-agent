@@ -5,6 +5,7 @@ import {
   apiPostEstimate,
   type CalcResult,
   type Citation,
+  type CorpusTopic,
   type EstimatePayload,
   type Meta,
 } from "./api";
@@ -164,7 +165,7 @@ const QUESTIONS: Question[] = [
     promptFn: () => {
       const total = incomeThresholdTotal();
       if (total == null) return "家庭每月總所得大約多少元？（全家合計）";
-      return `全家每月總所得是否低於 ${total.toLocaleString()} 元？點下方快選，或直接輸入大約金額。`;
+      return `全家每月總所得是否低於 ${total.toLocaleString()} 元？`;
     },
     kind: "number",
     placeholder: "例如 30000",
@@ -249,22 +250,26 @@ function createPill(label: string, onClick: () => void): HTMLButtonElement {
   return button;
 }
 
+let chatScrollPending = false;
+
 function scrollChat(): void {
   // 立即捲一次，下一幀（版面/字型/換行都定案後）再補捲到底——
-  // 單次同步捲動會停在「捲動當下的高度」，之後內容長高就差一小截
+  // 單次同步捲動會停在「捲動當下的高度」，之後內容長高就差一小截。
+  // rAF 以旗標合併：串流中每個 delta 都會呼叫，逐次排 rAF 會造成 layout thrashing
   elChat.scrollTop = elChat.scrollHeight;
+  if (chatScrollPending) return;
+  chatScrollPending = true;
   requestAnimationFrame(() => {
+    chatScrollPending = false;
     elChat.scrollTop = elChat.scrollHeight;
   });
 }
 
 function scrollChatTop(): void {
-  // 進站開場用：蓋過 appendBotBubble 排入的「捲到底」rAF，讓使用者從頂部開始讀
+  // 進站開場用：rAF 同幀 FIFO，晚排程的本回呼必在 scrollChat 的捲底回呼之後執行
   elChat.scrollTop = 0;
   requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      elChat.scrollTop = 0;
-    });
+    elChat.scrollTop = 0;
   });
 }
 
@@ -507,26 +512,45 @@ function askNextQuestion(): void {
 // ---------- 主題選單：先選補助項目，再進入該主題的問卷 ----------
 // mode：questionnaire=進入試算問卷；qa=純法規問答（語料已備、試算待開發）；soon=開發中
 // corpusTopic：後端語料分包代號（決定問答用哪包語料與 cache 前綴）
-// qaHint：qa 主題開場的示例問題文案（各主題不同）
+// qaHint：qa 主題開場的示例問題文案；menuDetail：開場選單中該主題的補充說明
+//（選單標題與編號由本陣列衍生，增減主題只改這裡）
 const TOPICS: {
   label: string;
   mode: "questionnaire" | "qa" | "soon";
-  corpusTopic?: "rent" | "ltc" | "career";
+  corpusTopic?: CorpusTopic;
   qaHint?: string;
+  menuDetail?: string;
 }[] = [
-  { label: "300億租金補貼", mode: "questionnaire", corpusTopic: "rent" },
+  {
+    label: "300億租金補貼",
+    mode: "questionnaire",
+    corpusTopic: "rent",
+    menuDetail: "\n  (部分縣市有額外加碼、符合相關條件也可加碼補貼)"
+  },
   {
     label: "長照十年計畫3.0",
     mode: "qa",
     corpusTopic: "ltc",
-    qaHint: "例如：「長照3.0 什麼時候開始實施？」「長照3.0 有哪八大策略？」。"
+    qaHint: "例如：「長照3.0 什麼時候開始實施？」「長照3.0 有哪八大策略？」。",
+    menuDetail: ` (八大策略)
+  A. 營造共生社區：高齡者運動課程
+  B. 醫療照顧整合：「在宅責任醫師」到宅看診
+  C. 積極長照復能：交通接送服務
+  D. 提升機構量能：住宿式服務使用者補助方案
+  E. 強化家庭支持：居家喘息770元/2小時與其他補助...
+  F. 導入智慧照顧：電動輪椅、爬梯機與照顧床等安全看視五大類智慧輔具補助
+  G. 落實安寧善終：特定對象免費預立醫療照護諮商（ACP）
+  H. 發展人力專業：服務端強化（分級派工、產學合作、引進外國技術人力）`
   },
   {
     label: "職涯補助",
     mode: "qa",
     corpusTopic: "career",
     qaHint:
-      "例如：「產業新尖兵計畫補助多少訓練費？」「失業給付可以領幾個月、每月領多少？」。"
+      "例如：「產業新尖兵計畫補助多少訓練費？」「失業給付可以領幾個月、每月領多少？」。",
+    menuDetail: `
+  A. 產業新尖兵計畫：15-29歲青年職訓，訓練費最高補助10萬、學習獎勵金每月最高8,000元
+  B. 失業給付：非自願離職者按月投保薪資60%發給，最長6個月（45歲以上或身障9個月）`
   }
 ];
 
@@ -534,7 +558,7 @@ let topicChosen = false;
 let qaMode = false; // 長照等純問答主題：不進問卷，插話回覆後只重掛選項
 // 問答用的語料主題（後端按主題分包、各自獨立 context cache）；
 // 選單階段與租補問卷都用 rent，選了長照3.0/職涯補助才切換
-let chatTopic: "rent" | "ltc" | "career" = "rent";
+let chatTopic: CorpusTopic = "rent";
 // LLM 思考模式：開＝回答前先深入推理（更準但較慢、耗更多 tokens）；記憶於 localStorage
 let thinkingMode = localStorage.getItem("thinking") === "1";
 
@@ -580,22 +604,10 @@ function renderTopicPills(): void {
   }
 }
 
-// 開場選單文案（產品指定）：選項按鈕仍由 TOPICS 產生，增減主題時兩處都要改
-const TOPIC_MENU_TEXT = `請選擇你想了解的補助項目：
-1. 300億租金補貼
-  (部分縣市有額外加碼、符合相關條件也可加碼補貼)
-2. 長照十年計畫3.0 (八大策略)
-  A. 營造共生社區：高齡者運動課程
-  B. 醫療照顧整合：「在宅責任醫師」到宅看診
-  C. 積極長照復能：交通接送服務
-  D. 提升機構量能：住宿式服務使用者補助方案
-  E. 強化家庭支持：居家喘息770元/2小時與其他補助...
-  F. 導入智慧照顧：電動輪椅、爬梯機與照顧床等安全看視五大類智慧輔具補助
-  G. 落實安寧善終：特定對象免費預立醫療照護諮商（ACP）
-  H. 發展人力專業：服務端強化（分級派工、產學合作、引進外國技術人力）
-3. 職涯補助
-  A. 產業新尖兵計畫：15-29歲青年職訓，訓練費最高補助10萬、學習獎勵金每月最高8,000元
-  B. 失業給付：非自願離職者按月投保薪資60%發給，最長6個月（45歲以上或身障9個月）`;
+// 開場選單文案：編號與標題自 TOPICS 衍生（單一資料來源），補充說明取各主題 menuDetail
+const TOPIC_MENU_TEXT =
+  "請選擇你想了解的補助項目：\n" +
+  TOPICS.map((t, i) => `${i + 1}. ${t.label}${t.menuDetail ?? ""}`).join("\n");
 
 function presentTopicMenu(): void {
   const bubble = appendBotBubble(TOPIC_MENU_TEXT);
@@ -1259,7 +1271,7 @@ function scrollToFirstMark(container: HTMLElement): void {
 
 function renderSourcesEmpty(): void {
   elSources.replaceChildren(
-    createEl("div", "text-sm text-gray-400 dark:text-gray-500", "問我補貼相關問題，這裡會顯示引用的法規原文。"),
+    createEl("div", "text-sm text-gray-400 dark:text-gray-500", "這裡會顯示引用的法規原文。"),
   );
 }
 
@@ -1548,6 +1560,7 @@ async function answerQuestionInline(
   let answer = "";
   let pendingFills: Extracted[] = [];
   let gotUnderstanding = false;
+  let intentSeen = "";
   let refusal = false;
   let streamBubble: HTMLDivElement | null = null;
 
@@ -1560,6 +1573,7 @@ async function answerQuestionInline(
     const { generated } = await apiPostChatStream(text, chatTopic, thinkingMode, {
       onUnderstanding: (understanding) => {
         gotUnderstanding = true;
+        intentSeen = understanding.intent;
         if (understanding.intent === "offtopic") refusal = true;
         pendingFills = collectLlmFills(understanding.fills); // 待確認，不直接套用
         thinking.setLabel("查找相關法規中");
@@ -1628,6 +1642,10 @@ async function answerQuestionInline(
     appendBotBubble("問答服務暫時無法連線，請稍後再試。");
   } finally {
     setChatBusy(false);
+  }
+  // 零命中罐頭婉拒（如在租補主題問長照且救援仍無果）也附切換提示
+  if (answer && !refusal && citations.length === 0 && (intentSeen === "question" || intentSeen === "mixed")) {
+    refusal = true;
   }
   return { refusal, pendingFills };
 }
@@ -1818,7 +1836,7 @@ function buildLayout(): void {
   </header>
 
   <main class="w-full px-6 py-8">
-    <h1 class="text-center text-3xl font-bold text-gray-900 dark:text-gray-100">回答幾個問題，<span class="text-brand dark:text-brand-light">3 分鐘</span>找出你可以申請的補貼</h1>
+    <h1 class="text-center text-3xl font-bold text-gray-900 dark:text-gray-100">回答幾個問題，<span class="text-brand dark:text-brand-light">3 分鐘</span>幫你找出可以申請的補助</h1>
     <p class="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">不會儲存你的資料。試算結果附完整計算式與官方來源。</p>
 
     <div class="mt-8 grid gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.5fr)_minmax(0,0.85fr)]">
@@ -1853,7 +1871,7 @@ function buildLayout(): void {
           <span id="count" class="text-sm text-gray-400 dark:text-gray-500">0 / 0 項</span>
         </div>
         <div id="panel"></div>
-        <div class="mt-3 text-xs text-gray-400 dark:text-gray-500">🔒 全程不會要求身分證號或銀行帳戶資料</div>
+        <div class="mt-3 text-xs text-gray-400 dark:text-gray-500">🔒 此網站不會儲存個人資料</div>
       </aside>
     </div>
 
@@ -1938,9 +1956,6 @@ window.addEventListener("unhandledrejection", (event) => {
 async function boot(): Promise<void> {
   buildLayout();
   logFlow("版面已建立");
-  appendBotBubble(
-    "你好！我是補貼查詢助手。你可以問我關於租金補貼/長照十年計畫3.0/職涯補助，我會根據條件幫您查詢您可以申請的補助與福利並且進行試算。",
-  );
   try {
     meta = await apiGetMeta();
     (document.getElementById("ver") as HTMLElement).textContent = meta.rule_version;

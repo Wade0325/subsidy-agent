@@ -15,10 +15,9 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 from dataclasses import dataclass, field
 
-from app.chat.generate import chat_completion
+from app.chat.generate import chat_completion, strip_fences
 
 logger = logging.getLogger("rent.understand")
 
@@ -76,12 +75,6 @@ class Understanding:
     queries: list[str] = field(default_factory=list)
 
 
-def _strip_fences(text: str) -> str:
-    text = text.strip()
-    m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
-    return m.group(1) if m else text
-
-
 def understand(message: str) -> Understanding | None:
     raw = chat_completion(
         [
@@ -96,7 +89,7 @@ def understand(message: str) -> Understanding | None:
     if raw is None:
         return None
     try:
-        data = json.loads(_strip_fences(raw))
+        data = json.loads(strip_fences(raw))
     except (json.JSONDecodeError, TypeError):
         logger.warning("理解 pass 回傳非 JSON，忽略：%s", raw[:120])
         return None

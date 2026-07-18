@@ -25,32 +25,34 @@ def test_租補主題語料提示含來源編號與法規名():
     assert system.startswith("你是台灣「補貼查詢助手」")  # 規則在前、語料在後
 
 
-def test_主題語料互不滲漏():
-    """rent 包不得含長照文件、ltc 包不得含租屋法規——跨主題干擾是 context rot 主因。"""
-    rent_laws = {c.law_name for c in corpus_chunks("rent")}
-    ltc_laws = {c.law_name for c in corpus_chunks("ltc")}
-    assert "長期照顧服務法" not in rent_laws
-    assert "長期照顧十年計畫3.0核定本" not in rent_laws
-    assert "土地法" not in ltc_laws
-    assert "三百億元中央擴大租金補貼專案計畫作業規定" not in ltc_laws
-    career_laws = {c.law_name for c in corpus_chunks("career")}
-    assert "就業保險法" not in rent_laws and "就業保險法" not in ltc_laws
-    assert "產業新尖兵計畫" not in rent_laws and "產業新尖兵計畫" not in ltc_laws
-    assert "土地法" not in career_laws and "長期照顧服務法" not in career_laws
-    # ltc 包內容齊備
-    assert {"長照十年計畫3.0 政策總覽", "長期照顧十年計畫3.0核定本", "長期照顧服務法"} <= ltc_laws
-    # career 包內容齊備（計畫本文＋獎勵金要點＋就保法系列＋勞保局實務彙整）
-    assert {
+# 各主題的代表性法規（滲漏檢查用）與規則區應出現的範圍句；新增主題時各加一筆
+_TOPIC_SIGNATURES: dict[str, set[str]] = {
+    "rent": {"土地法", "三百億元中央擴大租金補貼專案計畫作業規定"},
+    "ltc": {"長照十年計畫3.0 政策總覽", "長期照顧十年計畫3.0核定本", "長期照顧服務法"},
+    "career": {
         "產業新尖兵計畫", "失業青年職前訓練獎勵要點", "就業保險法",
         "失業給付與就保給付（勞保局彙整）", "勞工保險投保薪資分級表（115年適用）",
-    } <= career_laws
+    },
+}
+_TOPIC_SCOPE_PHRASES = {
+    "rent": "租金補貼與租屋法規",
+    "ltc": "長照十年計畫3.0與長期照顧法規",
+    "career": "產業新尖兵計畫與失業給付",
+}
+
+
+def test_主題語料互不滲漏():
+    """各主題包須含自己的代表法規，且不得混入其他主題的——跨主題干擾是 context rot 主因。"""
+    law_sets = {t: {c.law_name for c in corpus_chunks(t)} for t in _TOPIC_SIGNATURES}
+    for topic, signature in _TOPIC_SIGNATURES.items():
+        assert signature <= law_sets[topic], f"{topic} 包缺代表法規"
+        for other in _TOPIC_SIGNATURES.keys() - {topic}:
+            leaked = signature & law_sets[other]
+            assert not leaked, f"{topic} 的法規滲漏進 {other} 包：{leaked}"
     # 各主題規則只提自己的範圍
-    _, rent_system = _corpus("rent")
-    _, ltc_system = _corpus("ltc")
-    _, career_system = _corpus("career")
-    assert "租金補貼與租屋法規" in rent_system.split("【法規全文】")[0]
-    assert "長照十年計畫3.0與長期照顧法規" in ltc_system.split("【法規全文】")[0]
-    assert "產業新尖兵計畫與失業給付" in career_system.split("【法規全文】")[0]
+    for topic, phrase in _TOPIC_SCOPE_PHRASES.items():
+        _, system = _corpus(topic)
+        assert phrase in system.split("【法規全文】")[0]
 
 
 def test_career主題關鍵數字齊備():

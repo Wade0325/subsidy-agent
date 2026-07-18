@@ -124,7 +124,9 @@ _DATED_TAG = "〔舊制〕"
 
 
 @lru_cache(maxsize=None)
-def _corpus(topic: str = DEFAULT_TOPIC) -> tuple[tuple[Chunk, ...], str]:
+def _corpus(topic: str) -> tuple[tuple[Chunk, ...], str]:
+    # 注意不設預設值：lru_cache 以呼叫參數為鍵，_corpus() 與 _corpus("rent")
+    # 會是兩個鍵、雙份持有整包語料字串
     """主題語料與 system 提示的單例。同主題內容確定性組裝：跨請求位元組級相同。"""
     chunks = tuple(build_chunks(topic))
     blocks = [

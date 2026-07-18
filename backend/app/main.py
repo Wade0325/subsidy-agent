@@ -141,6 +141,19 @@ def _ndjson(obj: dict) -> str:
     return _json.dumps(obj, ensure_ascii=False) + "\n"
 
 
+# 罐頭文案單一來源：主題範圍變動時只改這裡（婉拒與零命中兩句措辭不同是產品文案）
+OFFTOPIC_REPLY = "我只能協助租金補貼、租屋、長照3.0與職涯補助（產業新尖兵、失業給付）相關的查詢喔，換個問題再問我吧。"
+NO_HIT_REPLY = "這個問題目前查無相關法規依據。我能協助租金補貼、租屋、長照3.0與職涯補助的查詢，換個問題或切換主題再試試。"
+RETRIEVAL_DOWN_REPLY = "檢索服務暫時無法使用，請稍後再試。"
+
+
+def _canned(text: str):
+    """罐頭回覆的固定三段 NDJSON：空引用 → 文案 → 非生成結束。"""
+    yield _ndjson({"type": "citations", "citations": []})
+    yield _ndjson({"type": "delta", "text": text})
+    yield _ndjson({"type": "done", "generated": False})
+
+
 @app.post("/api/chat")
 def api_chat(payload: ChatIn) -> StreamingResponse:
     """NDJSON 串流：
@@ -155,18 +168,14 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
         screen = screen_input(message)
         if screen.blocked:
             logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
-            yield _ndjson({"type": "citations", "citations": []})
-            yield _ndjson({"type": "delta", "text": "我只能協助租金補貼、租屋、長照3.0與職涯補助（產業新尖兵、失業給付）相關的查詢喔，換個問題再問我吧。"})
-            yield _ndjson({"type": "done", "generated": False})
+            yield from _canned(OFFTOPIC_REPLY)
             return
         # 前置理解：意圖/欄位擷取/檢索需求/查詢改寫（失敗回 None → 原流程）
         und = understand(message)
         if und is not None:
             yield _ndjson({"type": "understanding", "intent": und.intent, "fills": und.fills})
             if und.intent == "offtopic":
-                yield _ndjson({"type": "citations", "citations": []})
-                yield _ndjson({"type": "delta", "text": "我只能協助租金補貼、租屋、長照3.0與職涯補助（產業新尖兵、失業給付）相關的查詢喔，換個問題再問我吧。"})
-                yield _ndjson({"type": "done", "generated": False})
+                yield from _canned(OFFTOPIC_REPLY)
                 return
             if not und.need_retrieval:
                 # 純自述：欄位已隨 understanding 事件送出，由前端顯示「已記下」
@@ -246,9 +255,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
                 hits = retrieve_multi(queries, rerank_query=message, topic=payload.topic)
         except Exception as exc:  # noqa: BLE001 — 檢索服務故障回覆訊息，不讓串流 500
             logger.warning("檢索失敗：%s", exc)
-            yield _ndjson({"type": "citations", "citations": []})
-            yield _ndjson({"type": "delta", "text": "檢索服務暫時無法使用，請稍後再試。"})
-            yield _ndjson({"type": "done", "generated": False})
+            yield from _canned(RETRIEVAL_DOWN_REPLY)
             return
         if not hits:
             # 跨主題救援：使用者常在租補選單/問卷裡問長照（或反之），
@@ -259,9 +266,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("跨主題重試失敗：%s", exc)
         if not hits:  # 含相關性門檻未過（離題問題）
-            yield _ndjson({"type": "citations", "citations": []})
-            yield _ndjson({"type": "delta", "text": "這個問題目前查無相關法規依據。我能協助租金補貼、租屋、長照3.0與職涯補助的查詢，換個問題或切換主題再試試。"})
-            yield _ndjson({"type": "done", "generated": False})
+            yield from _canned(NO_HIT_REPLY)
             return
         citations = [
             Citation(

@@ -15,7 +15,7 @@ import json
 import logging
 import os
 
-from app.chat.generate import chat_completion
+from app.chat.generate import chat_completion, strip_fences
 from app.chat.models import RetrievedChunk
 from app.chat.retrieve import retrieve_multi
 
@@ -52,7 +52,7 @@ def _judge(message: str, hits: list[RetrievedChunk]) -> dict | None:
     if raw is None:
         return None
     try:
-        data = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```"))
+        data = json.loads(strip_fences(raw))
     except (json.JSONDecodeError, AttributeError):
         logger.warning("足夠性評估回傳非 JSON，退回一次性檢索：%s", raw[:120])
         return None
