@@ -250,7 +250,22 @@ function createPill(label: string, onClick: () => void): HTMLButtonElement {
 }
 
 function scrollChat(): void {
+  // 立即捲一次，下一幀（版面/字型/換行都定案後）再補捲到底——
+  // 單次同步捲動會停在「捲動當下的高度」，之後內容長高就差一小截
   elChat.scrollTop = elChat.scrollHeight;
+  requestAnimationFrame(() => {
+    elChat.scrollTop = elChat.scrollHeight;
+  });
+}
+
+function scrollChatTop(): void {
+  // 進站開場用：蓋過 appendBotBubble 排入的「捲到底」rAF，讓使用者從頂部開始讀
+  elChat.scrollTop = 0;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      elChat.scrollTop = 0;
+    });
+  });
 }
 
 function appendBotBubble(text: string): HTMLDivElement {
@@ -471,11 +486,9 @@ function renderQuickControls(question: Question): void {
   elQuick.appendChild(createTopicSwitchPill()); // 常駐切換入口：問卷中隨時可跳其他主題
 }
 
-// resume=true 用於插話後回到原題目
-function presentQuestion(question: Question, resume = false): void {
+function presentQuestion(question: Question): void {
   elQuick.replaceChildren();
-  const prompt = promptText(question);
-  appendBotBubble(resume ? `回到剛才的試算，${prompt}` : prompt);
+  appendBotBubble(promptText(question));
   configureInputBar(question);
   renderQuickControls(question);
   renderPanel();
@@ -541,7 +554,7 @@ function renderTopicPills(): void {
           qaMode = false;
           chatTopic = topic.corpusTopic ?? "rent";
           if (returning) {
-            resumeQuestionnaire(); // 從中斷處續問（「回到剛才的試算，…」）
+            resumeQuestionnaire(); // 從中斷處續問（直接重問中斷的題目）
           } else {
             proceed(); // 跳到第一個未回答的題目（選單階段打字自動填過的欄位不重問）
           }
@@ -584,8 +597,8 @@ const TOPIC_MENU_TEXT = `請選擇你想了解的補助項目：
   A. 產業新尖兵計畫：15-29歲青年職訓，訓練費最高補助10萬、學習獎勵金每月最高8,000元
   B. 失業給付：非自願離職者按月投保薪資60%發給，最長6個月（45歲以上或身障9個月）`;
 
-function presentTopicMenu(resume = false): void {
-  const bubble = appendBotBubble((resume ? "回到剛才的選單，" : "") + TOPIC_MENU_TEXT);
+function presentTopicMenu(): void {
+  const bubble = appendBotBubble(TOPIC_MENU_TEXT);
   bubble.classList.add("whitespace-pre-wrap"); // pre-wrap：保留子項目的縮排空格
   renderTopicPills();
 }
@@ -1483,7 +1496,7 @@ function resumeQuestionnaire(): void {
     return;
   }
   if (!topicChosen) {
-    presentTopicMenu(true);
+    presentTopicMenu();
     return;
   }
   for (let i = 0; i < QUESTIONS.length; i++) {
@@ -1491,7 +1504,7 @@ function resumeQuestionnaire(): void {
     if (question.when && !question.when()) continue;
     if (!answeredIds.has(question.id)) {
       questionIndex = i;
-      presentQuestion(question, true);
+      presentQuestion(question);
       return;
     }
   }
@@ -1937,6 +1950,7 @@ async function boot(): Promise<void> {
     return;
   }
   presentTopicMenu();
+  scrollChatTop(); // 開場訊息較長：一進站從頂部開始閱讀，而非停在選單底部
 }
 
 try {

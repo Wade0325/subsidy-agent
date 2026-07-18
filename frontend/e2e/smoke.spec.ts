@@ -37,6 +37,10 @@ test("首頁正常渲染、開場為主題選單、輸入框一開始就在、�
   // 常駐輸入框一開始就存在（不是按了選項才出現）
   await expect(page.locator("#freetext")).toBeVisible();
   await expect(page.locator("#send")).toBeVisible();
+  // 一進站對話窗停在最頂部（開場訊息從頭讀起，不是捲到選單底部）
+  await expect
+    .poll(() => page.locator("#chat").evaluate((el) => el.scrollTop))
+    .toBe(0);
   expect(errors).toEqual([]);
 });
 
@@ -87,10 +91,9 @@ test("問卷中可切換主題再切回：進度保留、從中斷題續問", as
   await expect(page.locator("#panel")).toContainText("臺北市");
   // 在長照模式打數字不可被當成問卷作答（年齡欄仍空）
   await expect(page.locator("#resume-rent")).toBeVisible();
-  // 一鍵回到租補問卷：從中斷的年齡題續問，資料不重問
+  // 一鍵回到租補問卷：中斷的年齡題重新出現（第 2 次）續問，資料不重問
   await page.locator("#resume-rent").click();
-  await expect(page.locator("#chat")).toContainText("回到剛才的試算");
-  await expect(page.locator("#chat")).toContainText("你今年幾歲");
+  await expect(page.locator("#chat").getByText("你今年幾歲")).toHaveCount(2);
   await fillNumber(page, "30");
   await expect(page.locator("#panel")).toContainText("30 歲");
   expect(errors).toEqual([]);
@@ -125,7 +128,7 @@ test("中途可隨時插話問問題，回答後自動回到原題目並繼續",
   await page.locator("#send").click();
   // RAG 回覆一定帶引用 chip（LLM 生成的措辭會變，不能斷言特定字樣）
   await expect(page.locator("#chat .citation-chip").first()).toBeVisible();
-  await expect(page.locator("#chat")).toContainText("回到剛才的試算"); // 自動回題
+  await expect(page.locator("#chat").getByText("你今年幾歲")).toHaveCount(2); // 自動回題：年齡題重新出現
   // 回到年齡題後可正常繼續作答
   await fillNumber(page, "30");
   await expect(page.locator("#panel")).toContainText("30 歲");
@@ -288,8 +291,9 @@ test("開場（選單階段）一句話帶縣市+年齡+婚姻：確認後填入
   await expect(page.locator("#panel")).toContainText("臺北市");
   await expect(page.locator("#panel")).toContainText("28 歲");
   await expect(page.locator("#panel")).toContainText("未婚");
-  // 尚未選主題：回到選單而非直接進問卷
-  await expect(page.locator("#chat")).toContainText("回到剛才的選單");
+  // 尚未選主題：重新顯示主題選單（無「回到剛才的選單」前綴）而非直接進問卷
+  await expect(page.locator("#chat").getByText("請選擇你想了解的補助項目")).toHaveCount(2);
+  await expect(page.locator("#chat")).not.toContainText("回到剛才的選單");
   // 選 300 億後跳過已填欄位，直接問下一個未回答的題目
   await clickPill(page, "300億租金補貼");
   await expect(page.locator("#chat")).toContainText("未成年子女");
@@ -332,7 +336,7 @@ test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async (
   await expect(page.locator("#chat")).toContainText(/租屋無關|換個問題|租補/);
   // 婉拒轉化：附上主題切換提示（死路變岔路）
   await expect(page.locator("#chat")).toContainText("⇄ 切換主題");
-  await expect(page.locator("#chat")).toContainText("回到剛才的試算"); // 回題
+  await expect(page.locator("#chat").getByText("你今年幾歲")).toHaveCount(2); // 回題：年齡題重新出現
   await expect(page.locator("#chat .citation-chip")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -347,8 +351,8 @@ test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上�
   // 不得出現填入確認，右欄年齡維持未填
   await expect(page.locator("#chat")).not.toContainText("作為已了解資訊嗎");
   await expect(page.locator("#panel")).not.toContainText("65 歲");
-  // 仍應正常回答問題並回到問卷
-  await expect(page.locator("#chat")).toContainText("回到剛才的試算");
+  // 仍應正常回答問題並回到問卷：縣市題重新出現（尚未作答的當前題）
+  await expect(page.locator("#chat").getByText("你在哪個縣市租屋")).toHaveCount(2);
   const ageRow = page.locator("#panel > div", { hasText: "年齡" });
   await expect(ageRow).toContainText("尚未提供");
   expect(errors).toEqual([]);
@@ -366,7 +370,7 @@ test("問答等待期間鎖定輸入；作答後顯示進度導引", async ({ pa
   await page.locator("#freetext").fill("python跟java的差異?");
   await page.locator("#send").click();
   await expect(page.locator("#freetext")).toBeDisabled();
-  await expect(page.locator("#chat")).toContainText("回到剛才的試算");
+  await expect(page.locator("#chat").getByText("你今年幾歲")).toHaveCount(2); // 回題＝串流結束
   await expect(page.locator("#freetext")).toBeEnabled();
 });
 
