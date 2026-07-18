@@ -492,20 +492,36 @@ function askNextQuestion(): void {
 }
 
 // ---------- 主題選單：先選補助項目，再進入該主題的問卷 ----------
-// 目前僅 300 億租金補貼可用；其餘為預告項目（陸續開放）
 // mode：questionnaire=進入試算問卷；qa=純法規問答（語料已備、試算待開發）；soon=開發中
 // corpusTopic：後端語料分包代號（決定問答用哪包語料與 cache 前綴）
-const TOPICS: { label: string; mode: "questionnaire" | "qa" | "soon"; corpusTopic?: "rent" | "ltc" }[] = [
+// qaHint：qa 主題開場的示例問題文案（各主題不同）
+const TOPICS: {
+  label: string;
+  mode: "questionnaire" | "qa" | "soon";
+  corpusTopic?: "rent" | "ltc" | "career";
+  qaHint?: string;
+}[] = [
   { label: "300億租金補貼", mode: "questionnaire", corpusTopic: "rent" },
-  { label: "長照十年計畫3.0", mode: "qa", corpusTopic: "ltc" },
-  { label: "職涯補助", mode: "soon" }
+  {
+    label: "長照十年計畫3.0",
+    mode: "qa",
+    corpusTopic: "ltc",
+    qaHint: "例如：「長照3.0 什麼時候開始實施？」「長照3.0 有哪八大策略？」。"
+  },
+  {
+    label: "職涯補助",
+    mode: "qa",
+    corpusTopic: "career",
+    qaHint:
+      "例如：「產業新尖兵計畫補助多少訓練費？」「失業給付可以領幾個月、每月領多少？」。"
+  }
 ];
 
 let topicChosen = false;
 let qaMode = false; // 長照等純問答主題：不進問卷，插話回覆後只重掛選項
 // 問答用的語料主題（後端按主題分包、各自獨立 context cache）；
-// 選單階段與租補問卷都用 rent，選了長照3.0 才切 ltc
-let chatTopic: "rent" | "ltc" = "rent";
+// 選單階段與租補問卷都用 rent，選了長照3.0/職涯補助才切換
+let chatTopic: "rent" | "ltc" | "career" = "rent";
 // LLM 思考模式：開＝回答前先深入推理（更準但較慢、耗更多 tokens）；記憶於 localStorage
 let thinkingMode = localStorage.getItem("thinking") === "1";
 
@@ -533,8 +549,9 @@ function renderTopicPills(): void {
           qaMode = true;
           chatTopic = topic.corpusTopic ?? "rent";
           appendBotBubble(
-            `好的！你可以直接輸入「${topic.label}」的問題，我會依官方核定本與法規回答並附原文引用。` +
-              "例如：「長照3.0 什麼時候開始實施？」「長照3.0 有哪八大策略？」。試算功能開發中。" +
+            `好的！你可以直接輸入「${topic.label}」的問題，我會依官方文件與法規回答並附原文引用。` +
+              (topic.qaHint ?? "") +
+              "試算功能開發中。" +
               (topicChosen ? "你的租補試算進度已保留，右欄可隨時回去繼續。" : ""),
           );
           renderTopicPills();
@@ -550,13 +567,26 @@ function renderTopicPills(): void {
   }
 }
 
+// 開場選單文案（產品指定）：選項按鈕仍由 TOPICS 產生，增減主題時兩處都要改
+const TOPIC_MENU_TEXT = `請選擇你想了解的補助項目：
+1. 300億租金補貼
+  (部分縣市有額外加碼、符合相關條件也可加碼補貼)
+2. 長照十年計畫3.0 (八大策略)
+  A. 營造共生社區：高齡者運動課程
+  B. 醫療照顧整合：「在宅責任醫師」到宅看診
+  C. 積極長照復能：交通接送服務
+  D. 提升機構量能：住宿式服務使用者補助方案
+  E. 強化家庭支持：居家喘息770元/2小時與其他補助...
+  F. 導入智慧照顧：電動輪椅、爬梯機與照顧床等安全看視五大類智慧輔具補助
+  G. 落實安寧善終：特定對象免費預立醫療照護諮商（ACP）
+  H. 發展人力專業：服務端強化（分級派工、產學合作、引進外國技術人力）
+3. 職涯補助
+  A. 產業新尖兵計畫：15-29歲青年職訓，訓練費最高補助10萬、學習獎勵金每月最高8,000元
+  B. 失業給付：非自願離職者按月投保薪資60%發給，最長6個月（45歲以上或身障9個月）`;
+
 function presentTopicMenu(resume = false): void {
-  const bubble = appendBotBubble(
-    (resume ? "回到剛才的選單，" : "") +
-      "請選擇你想了解的補助項目：\n" +
-      TOPICS.map((t, i) => `${i + 1}. ${t.label}`).join("\n"),
-  );
-  bubble.classList.add("whitespace-pre-line");
+  const bubble = appendBotBubble((resume ? "回到剛才的選單，" : "") + TOPIC_MENU_TEXT);
+  bubble.classList.add("whitespace-pre-wrap"); // pre-wrap：保留子項目的縮排空格
   renderTopicPills();
 }
 
@@ -1815,7 +1845,7 @@ function buildLayout(): void {
     </div>
 
     <footer class="mt-8 space-y-1 text-center text-xs text-gray-400 dark:text-gray-500">
-      <p>資料依據：三百億元中央擴大租金補貼作業規定（規則版本 <span id="ver">—</span>）。金額為估算，正式以各直轄市、縣（市）政府逐項核定結果為準。</p>
+      <p>資料依據：三百億元中央擴大租金補貼作業規定（規則版本 <span id="ver">—</span>）、長照十年計畫3.0官方文件、產業新尖兵計畫與就業保險相關法規。金額為估算，正式以各主管機關核定結果為準。</p>
       <p class="text-amber-600 dark:text-amber-400">⚠️ 防詐提醒：政府不會要求你操作 ATM、點擊簡訊連結或提供銀行密碼領補助。</p>
     </footer>
   </main>`;

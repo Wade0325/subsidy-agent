@@ -151,7 +151,7 @@ export function apiPostEstimate(payload: EstimatePayload): Promise<CalcResult> {
 // false = 罐頭/模板訊息）
 export async function apiPostChatStream(
   message: string,
-  topic: "rent" | "ltc",
+  topic: "rent" | "ltc" | "career",
   thinking: boolean,
   handlers: ChatStreamHandlers,
 ): Promise<{ generated: boolean }> {

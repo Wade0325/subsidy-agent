@@ -10,9 +10,11 @@ from app.chat.models import Chunk
 
 REFERENCE_DIR = Path(__file__).resolve().parents[3] / "reference"
 GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
+MOL = "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id="
 
 # (相對 reference 路徑, 法規名稱, source_url, 修正日期, 狀態, 主題)
-# 主題語料分包：rent＝租金補貼/租屋；ltc＝長照3.0。fullcontext 依主題各自組裝
+# 主題語料分包：rent＝租金補貼/租屋；ltc＝長照3.0；career＝職涯補助
+# （產業新尖兵計畫＋失業給付）。fullcontext 依主題各自組裝
 # system 前綴（獨立 context cache），避免跨主題干擾並降低單次請求 tokens。
 CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.html",
@@ -64,6 +66,35 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "長期照顧服務申請及給付辦法附表",
      "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059",
      "民國114年06月19日修正", "current", "ltc"),
+    # ---- 職涯補助主題（產業新尖兵計畫＋失業給付）----
+    # 行政規則（無 pcode）與勞動部主管法規全文取自 laws.mol.gov.tw（law.moj 禁爬的合規替代）
+    ("laws/FL092538_產業新尖兵計畫.txt",
+     "產業新尖兵計畫", MOL + "FL092538", "民國112年06月07日修正", "current", "career"),
+    # 學習獎勵金（月8,000/3,000）不在計畫本文內，法源是這部要點；缺了它
+    # 「參加產業新尖兵每月領多少」只能答訓練費補助、講不出獎勵金
+    ("laws/FL094124_失業青年職前訓練獎勵要點.txt",
+     "失業青年職前訓練獎勵要點", MOL + "FL094124", "民國112年06月07日", "current", "career"),
+    ("laws/WDA_產業新尖兵計畫問答集.txt",
+     "產業新尖兵計畫問答集",
+     "https://elite.taiwanjobs.gov.tw/eDownload/Download?EDF_ID=47",
+     "民國113年05月08日", "current", "career"),
+    ("laws/FL023221_就業保險法.txt",
+     "就業保險法", MOL + "FL023221", "民國111年01月12日", "current", "career"),
+    ("laws/FL023222_就業保險法施行細則.txt",
+     "就業保險法施行細則", MOL + "FL023222", "民國114年12月02日", "current", "career"),
+    ("laws/FL055770_就業保險延長失業給付實施辦法.txt",
+     "就業保險延長失業給付實施辦法", MOL + "FL055770", "民國99年09月10日", "current", "career"),
+    ("laws/FL022803_就業促進津貼實施辦法.txt",
+     "就業促進津貼實施辦法", MOL + "FL022803", "民國114年09月01日", "current", "career"),
+    # 失業給付申請實務（金額/期間/眷屬加給/等待期/再認定/提早就業獎助）——勞保局官方說明；
+    # 法條用語較生硬，這包是「怎麼領、領多少」口語問題的答案來源
+    ("laws/BLI_失業給付與就保給付_彙整.txt",
+     "失業給付與就保給付（勞保局彙整）",
+     "https://www.bli.gov.tw/0006445.html", "民國115年01月28日更新", "current", "career"),
+    # 投保薪資上下限（115年11級：29,500~45,800）——「失業給付最多能領多少」的計算依據
+    ("laws/BLI_勞保投保薪資分級表_115.txt",
+     "勞工保險投保薪資分級表（115年適用）",
+     "https://www.bli.gov.tw/0005475.html", "民國114年11月21日修正發布", "current", "career"),
 ]
 
 ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")

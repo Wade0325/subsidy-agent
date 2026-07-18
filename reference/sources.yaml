@@ -1,5 +1,6 @@
-# 租補政策文件與法規語料清冊（爬蟲與引用共用）
-# 最後更新：2026-07-09
+# 補貼政策文件與法規語料清冊（爬蟲與引用共用）：
+# 涵蓋三主題——300億租金補貼（rent）、長照十年計畫3.0（ltc）、職涯補助（career）
+# 最後更新：2026-07-18
 #
 # 爬蟲可行性（實測）：
 #   glrs.moi.gov.tw（內政部主管法規）：無 robots 限制、UTF-8 HTML 可解析 → 可爬
@@ -162,3 +163,106 @@ laws:
     status: current
     note: 附表二各等級額度、附表四照顧組合單價（BA/CA/DA/E/F/G 碼，含 EC11 電動輪椅租賃 2,500 元/月）、附表四之一智慧科技輔具、附表五部分負擔比率
     role: 長照單項給付金額的權威來源（「某服務/輔具補助多少」類問題）
+
+# --- 職涯補助主題（產業新尖兵計畫＋失業給付）---
+# 爬蟲可行性（2026-07-18 實測）：
+#   laws.mol.gov.tw（勞動部法令查詢系統）：robots 僅 Disallow /results.aspx，法規頁可爬
+#     → 行政規則（無 pcode）全文只有這裡有；勞動部主管法規亦以此替代禁爬的 law.moj
+#   bli.gov.tw（勞保局）/ elite.taiwanjobs.gov.tw / wda.gov.tw：無 robots.txt → 可爬
+  - name: 產業新尖兵計畫（全文15點）
+    file: laws/FL092538_產業新尖兵計畫.txt
+    authority: 勞動部（執行：勞動力發展署及所屬分署）
+    mol_law_id: FL092538
+    source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL092538"
+    revised: 民國112年06月07日修正（112年07月01日生效）
+    fetched: 2026-07-18
+    status: current
+    note: 行政規則、無 pcode；115年度仍辦理（官網115/07/03仍有公告）但計畫本文113-115年未再修正。
+      官網 PDF 版 https://elite.taiwanjobs.gov.tw/eDownload/Download?EDF_ID=12 （1120701版）
+    role: 職涯主題核心語料——訓練費補助上限10萬、自付額1萬（結訓+90日內投保就保可退）、
+      15-29歲資格、參加以一次為限、退訓違約規定
+  - name: 失業青年職前訓練獎勵要點
+    file: laws/FL094124_失業青年職前訓練獎勵要點.txt
+    authority: 勞動部
+    mol_law_id: FL094124
+    source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL094124"
+    revised: 民國112年06月07日
+    fetched: 2026-07-18
+    status: current
+    note: 「學習獎勵金」唯一法源（不在產業新尖兵計畫本文內）——政策性產業課程每月8,000元
+      上限96,000元（12個月）；其他課程每月3,000元上限36,000元；領取以一次為限、
+      與失業給付/職訓生活津貼不得同領
+    role: 產業新尖兵學習獎勵金金額的權威來源
+  - name: 產業新尖兵計畫問答集（官方QA）
+    file: laws/WDA_產業新尖兵計畫問答集.txt
+    authority: 勞動部勞動力發展署
+    source_url: "https://elite.taiwanjobs.gov.tw/eDownload/Download?EDF_ID=47"
+    revised: 民國113年05月08日（文末版本註記）
+    fetched: 2026-07-18
+    status: current
+    role: 口語化問答語料（申請步驟、課程領域、費用計算）
+  - name: 就業保險法
+    file: laws/FL023221_就業保險法.txt
+    authority: 勞動部
+    moj_pcode: N0050021
+    mol_law_id: FL023221
+    source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL023221"
+    revised: 民國111年01月12日
+    fetched: 2026-07-18
+    status: current
+    watch: 修正草案（等待期14日縮為7日、取消65歲投保上限、提高提早就業獎助等）行政院115/05/28
+      通過送立法院、115/06/25僅部分條文初審，截至115/07/18尚未三讀、全部未生效——語料勿當現行制度
+    role: 失業給付母法——第11條請領資格、第16條給付期間（60%、6/9個月）、第18條提早就業獎助、
+      第19條職訓生活津貼、第19-1條眷屬加給（每人10%最多20%）
+  - name: 就業保險法施行細則
+    file: laws/FL023222_就業保險法施行細則.txt
+    authority: 勞動部
+    moj_pcode: N0050022
+    mol_law_id: FL023222
+    source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL023222"
+    revised: 民國114年12月02日修正（115年01月01日施行）
+    fetched: 2026-07-18
+    status: current
+  - name: 就業保險延長失業給付實施辦法
+    file: laws/FL055770_就業保險延長失業給付實施辦法.txt
+    authority: 勞動部
+    moj_pcode: N0050026
+    mol_law_id: FL055770
+    source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL055770"
+    revised: 民國99年09月10日訂定（未再修正）
+    fetched: 2026-07-18
+    status: current
+    role: 經濟不景氣時失業給付延長至最長12個月的門檻與程序
+  - name: 就業促進津貼實施辦法
+    file: laws/FL022803_就業促進津貼實施辦法.txt
+    authority: 勞動部
+    moj_pcode: N0090025
+    mol_law_id: FL022803
+    source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL022803"
+    revised: 民國114年09月01日
+    fetched: 2026-07-18
+    status: current
+    role: 求職交通補助金、（就保以外者的）職訓生活津貼、臨時工作津貼
+  - name: 失業給付與就保給付（勞保局官網彙整）
+    file: laws/BLI_失業給付與就保給付_彙整.txt
+    authority: 勞動部勞工保險局
+    source_url: "https://www.bli.gov.tw/0006445.html"
+    revised: 民國115年01月28日更新（各頁更新日不同，見檔內各節）
+    fetched: 2026-07-18
+    status: current
+    note: 彙整勞保局11頁——失業給付（資格/標準/手續/核發/FAQ）、提早就業獎助津貼、
+      職訓生活津貼、健保費補助；各節附原頁URL。健保費補助辦法（N0050019）全文未收
+      （laws.mol查無對應頁、law.moj禁爬），實務規則以本檔0005066/0017319兩節涵蓋
+    role: 失業給付申請實務（金額60%、6/9個月、眷屬加給、14日等待期、每月再認定、
+      提早就業獎助50%）的官方說明
+  - name: 勞工保險投保薪資分級表（115年1月1日起適用）
+    file: laws/BLI_勞保投保薪資分級表_115.txt
+    authority: 勞動部（勞保局公告；就保依就業保險法第40條準用）
+    source_url: "https://www.bli.gov.tw/0005475.html"
+    download_url: "https://www.bli.gov.tw/Files/25661"
+    revised: 民國114年11月21日修正發布（115年01月01日施行）
+    fetched: 2026-07-18
+    status: current
+    note: 不在全國法規資料庫法律XML內，須自勞保局頁面取得。配合最低工資29,500調整，
+      全表11級（下限29,500、上限45,800）→失業給付月領最高45,800×60%=27,480（不含眷屬加給）
+    role: 失業給付金額上下限的計算依據

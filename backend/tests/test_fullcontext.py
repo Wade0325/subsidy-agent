@@ -1,4 +1,4 @@
-"""全語料直塞模式測試（不打真 API）。語料按主題分包：rent／ltc。"""
+"""全語料直塞模式測試（不打真 API）。語料按主題分包：rent／ltc／career。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from app.chat.fullcontext import _corpus, cited_chunks, corpus_chunks
 
 def test_語料提示確定性組裝():
     """同主題 system 前綴必須跨呼叫位元組級相同（隱式 context cache 的命中前提）。"""
-    for topic in ("rent", "ltc"):
+    for topic in ("rent", "ltc", "career"):
         chunks_a, system_a = _corpus(topic)
         _corpus.cache_clear()
         chunks_b, system_b = _corpus(topic)
@@ -33,13 +33,41 @@ def test_主題語料互不滲漏():
     assert "長期照顧十年計畫3.0核定本" not in rent_laws
     assert "土地法" not in ltc_laws
     assert "三百億元中央擴大租金補貼專案計畫作業規定" not in ltc_laws
+    career_laws = {c.law_name for c in corpus_chunks("career")}
+    assert "就業保險法" not in rent_laws and "就業保險法" not in ltc_laws
+    assert "產業新尖兵計畫" not in rent_laws and "產業新尖兵計畫" not in ltc_laws
+    assert "土地法" not in career_laws and "長期照顧服務法" not in career_laws
     # ltc 包內容齊備
     assert {"長照十年計畫3.0 政策總覽", "長期照顧十年計畫3.0核定本", "長期照顧服務法"} <= ltc_laws
+    # career 包內容齊備（計畫本文＋獎勵金要點＋就保法系列＋勞保局實務彙整）
+    assert {
+        "產業新尖兵計畫", "失業青年職前訓練獎勵要點", "就業保險法",
+        "失業給付與就保給付（勞保局彙整）", "勞工保險投保薪資分級表（115年適用）",
+    } <= career_laws
     # 各主題規則只提自己的範圍
     _, rent_system = _corpus("rent")
     _, ltc_system = _corpus("ltc")
+    _, career_system = _corpus("career")
     assert "租金補貼與租屋法規" in rent_system.split("【法規全文】")[0]
     assert "長照十年計畫3.0與長期照顧法規" in ltc_system.split("【法規全文】")[0]
+    assert "產業新尖兵計畫與失業給付" in career_system.split("【法規全文】")[0]
+
+
+def test_career主題關鍵數字齊備():
+    """職涯問答的高頻答案必須在語料內：缺了語料，模型只能答「查無相關規定」。"""
+    corpus = "\n".join(c.text for c in corpus_chunks("career"))
+    assert "十萬元" in corpus  # 產業新尖兵訓練費補助上限（計畫第八點）
+    assert "八千元" in corpus and "九萬六千元" in corpus  # 學習獎勵金（獎勵要點第五點）
+    assert "百分之六十" in corpus  # 失業給付 60%（就保法第16條）
+    assert "九個月" in corpus  # 45歲以上/身障給付期間（就保法第16條）
+    assert "45,800" in corpus  # 115年投保薪資上限（分級表第11級）
+
+
+def test_career規則含修法草案警示():
+    """就保法修正草案（等待期7日等）未三讀生效，主題規則須提醒模型勿當現行制度。"""
+    _, career_system = _corpus("career")
+    rules = career_system.split("\n\n【法規全文】\n", 1)[0]  # 規則內文本身含「以下【法規全文】…」字樣，須用完整分隔符
+    assert "尚未生效" in rules and "等待期" in rules
 
 
 def test_語料不含舊制來源():

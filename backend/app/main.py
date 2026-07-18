@@ -1,9 +1,11 @@
-"""FastAPI 進入點：把確定性試算引擎接成 API。
+"""FastAPI 進入點：把確定性試算引擎與法規問答接成 API。
 
 端點：
 - GET  /api/health   → 健康檢查
 - GET  /api/meta     → 縣市清單、需選行政區之縣市與其行政區
 - POST /api/estimate → CalcInput → CalcResult
+- POST /api/chat     → 法規問答 NDJSON 串流（主題分包 rent/ltc/career；
+                       fullcontext 或 RAG 模式，附來源引用）
 
 所有請求皆記錄詳細 log（方法、路徑、耗時、狀態；試算另記輸入/輸出摘要），
 方便前後端溝通除錯。
@@ -45,7 +47,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("rent.api")
 
-app = FastAPI(title="租補查詢助手 API", version="0.1.0")
+app = FastAPI(title="補貼查詢助手 API", version="0.1.0")
 
 # 本機開發：允許前端跨域。上線再收斂白名單。
 app.add_middleware(
@@ -121,7 +123,7 @@ def meta():
 
 class ChatIn(BaseModel):
     message: str
-    topic: Literal["rent", "ltc"] = "rent"  # 主題語料分包：決定 fullcontext 用哪包語料
+    topic: Literal["rent", "ltc", "career"] = "rent"  # 主題語料分包：決定 fullcontext 用哪包語料
     thinking: bool | None = None  # LLM 思考模式（前端切換）；None 用 RENT_LLM_ENABLE_THINKING 預設
 
 
@@ -154,7 +156,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
         if screen.blocked:
             logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
             yield _ndjson({"type": "citations", "citations": []})
-            yield _ndjson({"type": "delta", "text": "我只能協助租金補貼、租屋與長照3.0相關的查詢喔，換個問題再問我吧。"})
+            yield _ndjson({"type": "delta", "text": "我只能協助租金補貼、租屋、長照3.0與職涯補助（產業新尖兵、失業給付）相關的查詢喔，換個問題再問我吧。"})
             yield _ndjson({"type": "done", "generated": False})
             return
         # 前置理解：意圖/欄位擷取/檢索需求/查詢改寫（失敗回 None → 原流程）
@@ -163,7 +165,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
             yield _ndjson({"type": "understanding", "intent": und.intent, "fills": und.fills})
             if und.intent == "offtopic":
                 yield _ndjson({"type": "citations", "citations": []})
-                yield _ndjson({"type": "delta", "text": "我只能協助租金補貼、租屋與長照3.0相關的查詢喔，換個問題再問我吧。"})
+                yield _ndjson({"type": "delta", "text": "我只能協助租金補貼、租屋、長照3.0與職涯補助（產業新尖兵、失業給付）相關的查詢喔，換個問題再問我吧。"})
                 yield _ndjson({"type": "done", "generated": False})
                 return
             if not und.need_retrieval:
@@ -258,7 +260,7 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
                 logger.warning("跨主題重試失敗：%s", exc)
         if not hits:  # 含相關性門檻未過（離題問題）
             yield _ndjson({"type": "citations", "citations": []})
-            yield _ndjson({"type": "delta", "text": "這個問題可能與租金補貼／租屋無關，或目前查無相關法規依據。我主要協助租補與租屋相關的查詢，換個問題再問我吧。"})
+            yield _ndjson({"type": "delta", "text": "這個問題目前查無相關法規依據。我能協助租金補貼、租屋、長照3.0與職涯補助的查詢，換個問題或切換主題再試試。"})
             yield _ndjson({"type": "done", "generated": False})
             return
         citations = [

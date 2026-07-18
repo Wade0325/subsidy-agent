@@ -40,12 +40,18 @@ test("首頁正常渲染、開場為主題選單、輸入框一開始就在、�
   expect(errors).toEqual([]);
 });
 
-test("未開放主題顯示開發中提示並可重新選擇", async ({ page }) => {
+test("職涯補助為純問答主題：提問得到帶官方引用的回答，不進問卷", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await clickPill(page, "職涯補助");
-  await expect(page.locator("#chat")).toContainText("功能開發中");
-  // 選項仍在，可改選 300 億進入問卷
+  await expect(page.locator("#chat")).toContainText("直接輸入");
+  await page.locator("#freetext").fill("產業新尖兵計畫的訓練費補助上限是多少？");
+  await page.locator("#send").click();
+  // 回答帶引用 chip，左欄顯示職涯來源原文
+  await expect(page.locator("#chat .citation-chip").first()).toBeVisible();
+  await expect(page.locator("#sources")).toContainText("產業新尖兵");
+  // 不進租補問卷：不出現縣市題，主題選項重新掛回，仍可改選 300 億
+  await expect(page.locator("#chat")).not.toContainText("你在哪個縣市租屋");
   await chooseTopic(page);
   expect(errors).toEqual([]);
 });

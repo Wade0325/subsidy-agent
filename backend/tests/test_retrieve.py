@@ -99,6 +99,8 @@ def test_主題過濾只回傳該主題語料():
     assert ltc_hits and all(h.chunk.topic == "ltc" for h in ltc_hits)
     rent_hits = retrieve("押金 上限 個月", topic="rent")
     assert rent_hits and all(h.chunk.topic == "rent" for h in rent_hits)
+    career_hits = retrieve("失業給付 請領 資格", topic="career")
+    assert career_hits and all(h.chunk.topic == "career" for h in career_hits)
 
 
 def test_chunk長度不超過上限():
