@@ -59,6 +59,37 @@ def build_collection(
     client.upsert(COLLECTION, points=points)
 
 
+def scroll_by_ref(
+    client: QdrantClient, refs: list[str], topic: str | None = None, limit: int = 8
+) -> list[Chunk]:
+    """依條號／附表號直接取出 chunk（不經向量）。
+
+    純向量召回對「附表四」「第九點」這類識別碼束手無策——它們沒有語意可嵌入，
+    嵌入模型只會把它們對到「其他也在講附表的段落」。實測單獨查「附表四」
+    零命中相關結果。這條 payload 直取路徑補上這個缺口。
+
+    切塊會把長表拆成「附表四·1」等子塊，故用前綴比對而非完全相等。
+    """
+    if not refs:
+        return []
+    must = []
+    if topic is not None:
+        must.append(FieldCondition(key="topic", match=MatchValue(value=topic)))
+    points, _ = client.scroll(
+        COLLECTION,
+        scroll_filter=Filter(must=must) if must else None,
+        limit=10_000,
+        with_payload=True,
+    )
+    wanted = tuple(refs)
+    found = [
+        Chunk(**p.payload)
+        for p in points
+        if str(p.payload.get("ref", "")).startswith(wanted)
+    ]
+    return found[:limit]
+
+
 def search(
     client: QdrantClient, query_vec: list[float], k: int, topic: str | None = None
 ) -> list[tuple[Chunk, float]]:

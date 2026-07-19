@@ -4,14 +4,25 @@ from __future__ import annotations
 
 import os
 
+import re
+
 from app.chat.embed import get_embedder
 from app.chat.models import Chunk, RetrievedChunk
 from app.chat.rerank import get_reranker
-from app.chat.store import COLLECTION, get_client, search
+from app.chat.store import COLLECTION, get_client, scroll_by_ref, search
 
 # 重排分數低於此值視為不相關（離題問題防護：真模型下相關段 ~0.86、
 # 無關段 ~1.7e-05，差 4 個數量級；0.02 遠高於垃圾分、遠低於弱相關）
 DEFAULT_MIN_SCORE = 0.02
+
+# 查詢中出現的法規識別碼：附表X、第N條、第N點。這類詞沒有語意，向量召回撈不到
+# （實測單獨查「附表四」零命中），故另走 payload 直取補進候選池再交給重排。
+_REF_PATTERN = re.compile(r"(附表[一二三四五六七八九十]+|第[〇零一二三四五六七八九十百千\d]+[條點項款])")
+
+
+def extract_refs(query: str) -> list[str]:
+    """從查詢抽出法規識別碼，供精確直取。"""
+    return list(dict.fromkeys(_REF_PATTERN.findall(query)))
 
 
 def retrieve(query: str, k: int = 12, n: int = 5, topic: str | None = None) -> list[RetrievedChunk]:
@@ -37,6 +48,10 @@ def retrieve_multi(
     candidates: dict[str, Chunk] = {}
     for vector in vectors:
         for chunk, _ in search(client, vector, k, topic):
+            candidates.setdefault(chunk.id, chunk)
+    # 精確條號直取：補進向量召回撈不到的識別碼命中，之後照常一起交給重排評分
+    for query in cleaned:
+        for chunk in scroll_by_ref(client, extract_refs(query), topic):
             candidates.setdefault(chunk.id, chunk)
     if not candidates:
         return []
