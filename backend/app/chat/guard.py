@@ -83,14 +83,30 @@ SYSTEM_PROMPT = (
 
 
 def build_generation_messages(
-    question: str, contexts: list[str], notes: list[str] | None = None
+    question: str,
+    contexts: list[str],
+    notes: list[str] | None = None,
+    groups: list[tuple[str, list[int]]] | None = None,
 ) -> list[dict[str, str]]:
     """組出送交 LLM 的訊息（system + user）。未受信任資料一律放在 user 訊息並以分隔符包住。
 
     notes：agent 執行確定性工具（如試算引擎）的結果。獨立成一個區塊而不併入
     【資料】，是因為它們不是法規條文、不該被 [n] 引用編號指到。
+
+    groups：[(面向標籤, [來源編號])]。agentic 模式下把來源按「當初查它的子查詢」
+    分組呈現——多面向問題攤平成單一清單會丟失「哪份文件回答哪個面向」的結構訊號。
+    來源編號維持全域一致，故 [n] 引用不受分組影響。None 則平鋪（非 agentic 路徑）。
     """
-    context_block = "\n\n".join(f"[來源 {i + 1}]\n{c}" for i, c in enumerate(contexts))
+    numbered = [f"[來源 {i + 1}]\n{c}" for i, c in enumerate(contexts)]
+    if groups:
+        blocks = []
+        for label, nums in groups:
+            body = "\n\n".join(numbered[n - 1] for n in nums if 1 <= n <= len(numbered))
+            if body:
+                blocks.append(f"〔面向：{label}〕\n{body}")
+        context_block = "\n\n".join(blocks)
+    else:
+        context_block = "\n\n".join(numbered)
     notes_block = ""
     if notes:
         joined = "\n\n".join(notes)

@@ -4,13 +4,18 @@
 - 工具回傳一律是「可讀的 JSON 字串」，讓模型能直接理解結果並決定下一步
 - 工具永不拋例外：錯誤也以 {"error": …} 形式回給模型，讓 agent 自己修正參數
   （例如 estimate_subsidy 缺欄位時回 missing_fields，agent 就會改去追問使用者）
-- 檢索到的 chunk 會累積在 ToolContext.hits，供最終生成階段做引用溯源
+- 檢索結果按「子查詢」分組累積在 ToolContext，供生成階段分組呈現與 RRF 融合
+
+兩個關鍵設計決定（皆為實測 bug 的修正，詳見下方對應註解）：
+1. 每次 search_law 以「該子查詢自己」重排，不用使用者的完整原始問題
+2. 跨呼叫的最終排序用 RRF（只吃名次、不吃分數），繞開分數不可比的問題
 """
 
 from __future__ import annotations
 
 import json
 import logging
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -22,6 +27,10 @@ from app.chat.retrieve import retrieve_multi
 from app.schemas.calc_io import CalcInput
 
 logger = logging.getLogger("rent.tools")
+
+# RRF 常數：Cormack et al., SIGIR'09（https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf）
+# 原論文以前導實驗定為 60 後未再更動；作用是抑制「離群排名器給的高名次」的衝擊。
+RRF_K = 60
 
 TOPICS = {
     "rent": "租金補貼／租屋（住宅法、300億租金補貼專案）",
@@ -35,8 +44,10 @@ TOOL_SPECS = [
         "function": {
             "name": "search_law",
             "description": (
-                "檢索法規語料，回傳最相關的條文片段。需要法規依據時呼叫；"
-                "可針對不同面向分次呼叫（例如先查資格、再查金額、再查應備文件）。"
+                "檢索法規語料，回傳最相關的條文片段。需要法規「規則與依據」時呼叫；"
+                "可針對不同面向分次呼叫（例如先查資格、再查加碼規則、再查應備文件）。"
+                "本工具只回傳法規條文，不會回傳個案試算金額——"
+                "使用者問「能領多少」時請改用 estimate_subsidy，不要試圖用條文湊出金額。"
             ),
             "parameters": {
                 "type": "object",
@@ -61,14 +72,26 @@ TOOL_SPECS = [
             "name": "estimate_subsidy",
             "description": (
                 "以確定性規則引擎試算租金補貼金額，回傳金額與逐步計算式。"
-                "只有在使用者已明確提供足夠個人資料時才呼叫；"
-                "欄位不足會回傳 missing_fields，此時應改為向使用者追問，不要自行假設數值。"
+                "使用者問「能領多少」「補助多少錢」「金額怎麼算」時就呼叫此工具——"
+                "它是金額的唯一正確來源；法規條文只寫規則、不含個案試算結果。"
+                "參數只能填使用者明確說出的資料；缺少必要欄位時本工具會回報 missing_fields，"
+                "屆時請向使用者追問，不得自行假設或代入常見值。"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "county": {"type": "string", "description": "租屋縣市全名，用「臺」字，例：臺北市"},
-                    "district": {"type": "string", "description": "行政區，例：板橋區；金額依行政區細分之縣市需提供"},
+                    "district": {
+                        "type": "string",
+                        # 刻意不放範例值：實測模型會直接照抄描述裡的範例（描述寫「例：板橋區」
+                        # 時，使用者只說「新北市」也會被填成板橋區）。後端另有 grounding
+                        # 檢查兜底，因為模型也會憑空生出描述裡沒有的行政區。
+                        "description": (
+                            "行政區。只有使用者明確說出時才填，未提及一律留空；"
+                            "不可推測、不可代入常見行政區。部分縣市的補貼金額依行政區而定，"
+                            "缺少時本工具會要求你向使用者追問。"
+                        ),
+                    },
                     "age": {"type": "integer", "description": "申請人年齡"},
                     "married": {"type": "boolean", "description": "是否已婚"},
                     "newlywed": {"type": "boolean", "description": "是否為 2 年內新婚"},
@@ -108,34 +131,76 @@ TOOL_SPECS = [
 
 @dataclass
 class ToolContext:
-    """一次 agent 迴圈共用的狀態：累積檢索命中與非檢索類工具的觀察結果。"""
+    """一次 agent 迴圈共用的狀態：按子查詢分組累積檢索結果與工具觀察。"""
 
+    user_message: str = ""  # grounding 檢查用：驗證參數值確實出自使用者原話
     default_topic: str | None = None
-    hits: dict[str, RetrievedChunk] = field(default_factory=dict)
+    results: list[tuple[str, list[RetrievedChunk]]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     calls: list[str] = field(default_factory=list)
 
+    def _by_id(self) -> dict[str, RetrievedChunk]:
+        """同一 chunk 可能被多個子查詢撈到，保留分數較高者作為代表。"""
+        best: dict[str, RetrievedChunk] = {}
+        for _query, hits in self.results:
+            for h in hits:
+                cur = best.get(h.chunk.id)
+                if cur is None or h.score > cur.score:
+                    best[h.chunk.id] = h
+        return best
+
     def ranked_hits(self, n: int = 6) -> list[RetrievedChunk]:
-        """跨輪合併：同 chunk 取較高分，依重排分數排序取前 n。
-        所有輪次都對同一原始問題重排，分數同一量尺可直接比較。"""
-        return sorted(self.hits.values(), key=lambda h: h.score, reverse=True)[:n]
+        """跨子查詢融合成單一有序清單（給使用者的引用編號）。
+
+        用 RRF 而非分數排序：每個子查詢各自重排，分數量尺互不相同，直接比大小
+        會讓「單面向但精準」的段落被「多面向但普通」的段落壓過去（實測 bug）。
+        RRF 只吃名次，天然免疫；且某 chunk 未出現在某清單只是不貢獻該項加總，
+        而非被罰分。
+        """
+        scores: dict[str, float] = defaultdict(float)
+        for _query, hits in self.results:
+            for rank, h in enumerate(hits, start=1):
+                scores[h.chunk.id] += 1.0 / (RRF_K + rank)
+        by_id = self._by_id()
+        ordered = sorted(scores, key=lambda cid: scores[cid], reverse=True)
+        return [by_id[cid] for cid in ordered[:n]]
+
+    def groups_for(self, hits: list[RetrievedChunk]) -> list[tuple[str, list[str]]]:
+        """把最終命中按「當初撈到它的子查詢」分組，回傳 [(子查詢, [chunk id])]。
+
+        生成階段據此分組呈現：多面向問題（怎麼算／要什麼文件／能領多少）攤平成
+        單一排序會丟失「哪份文件回答哪個面向」的結構訊號。同一 chunk 歸屬到它
+        名次最前的那個子查詢。
+        """
+        best: dict[str, tuple[str, int]] = {}
+        for query, qhits in self.results:
+            for rank, h in enumerate(qhits, start=1):
+                cur = best.get(h.chunk.id)
+                if cur is None or rank < cur[1]:
+                    best[h.chunk.id] = (query, rank)
+        grouped: dict[str, list[str]] = {}
+        for h in hits:
+            label = best.get(h.chunk.id, ("相關依據", 0))[0]
+            grouped.setdefault(label, []).append(h.chunk.id)
+        return list(grouped.items())
 
 
-def _tool_search_law(args: dict, ctx: ToolContext, rerank_query: str) -> str:
+def _tool_search_law(args: dict, ctx: ToolContext) -> str:
     query = str(args.get("query") or "").strip()
     if not query:
         return json.dumps({"error": "query 不可為空"}, ensure_ascii=False)
     topic = args.get("topic")
     if topic not in TOPICS:
         topic = None  # 模型給了無效主題就退回全語料，別讓整次檢索空手而歸
-    hits = retrieve_multi([query], rerank_query=rerank_query, topic=topic, n=5)
+    # 以「子查詢自己」重排，不用使用者的完整原始問題：agent 每次呼叫是一個有獨立
+    # 意圖的子問題，拿全域問題重排等於抵銷 agent 拆解問題的意義——實測「附表四
+    # 每月租金補貼金額上限」以子查詢重排排第 1（0.9988），以完整原始問題重排則
+    # 完全掉出前 5，agent 因此拿不到目標、反覆換句話重搜直到燒光預算。
+    hits = retrieve_multi([query], rerank_query=query, topic=topic, n=5)
     if not hits and topic is not None:
         # 主題分包零命中多半是主題猜錯，自動以全語料再試一次
-        hits = retrieve_multi([query], rerank_query=rerank_query, topic=None, n=5)
-    for h in hits:
-        existing = ctx.hits.get(h.chunk.id)
-        if existing is None or h.score > existing.score:
-            ctx.hits[h.chunk.id] = h
+        hits = retrieve_multi([query], rerank_query=query, topic=None, n=5)
+    ctx.results.append((query, hits))
     return json.dumps(
         {
             "count": len(hits),
@@ -153,7 +218,37 @@ def _tool_search_law(args: dict, ctx: ToolContext, rerank_query: str) -> str:
     )
 
 
+def _grounded(value: str, message: str) -> bool:
+    """參數值是否確實出自使用者原話（容許省略「區」字，如「板橋」→「板橋區」）。"""
+    value = value.strip()
+    return bool(value) and (value in message or value.rstrip("區市鄉鎮") in message)
+
+
 def _tool_estimate_subsidy(args: dict, ctx: ToolContext) -> str:
+    args = dict(args)
+    # grounding 檢查：模型會替使用者沒說過的欄位捏造「看起來合理」的值。實測使用者
+    # 只說「新北市」，模型自行填入 district=板橋區；新北市金額依行政區分兩級，
+    # 這會靜默算出差 480 元/月的錯誤金額。提示與 schema 都只是機率性防護，
+    # 這道確定性檢查才是唯一保證。
+    district = args.get("district")
+    if isinstance(district, str) and district and not _grounded(district, ctx.user_message):
+        logger.warning("捨棄未出現在使用者輸入中的 district=%s（疑為捏造）", district)
+        args["district"] = None
+
+    rules = latest_ruleset()
+    county_rule = rules.county(str(args.get("county") or ""))
+    if county_rule is not None and county_rule.requires_district() and not args.get("district"):
+        # 這類縣市缺行政區就算不出金額。明確回報缺欄位，而不是讓引擎回 None
+        # ——否則 agent 只會看到「算不出來」，然後自己編一個行政區重試。
+        return json.dumps(
+            {
+                "error": f"{args.get('county')} 的補貼金額依行政區而定，缺少行政區無法試算",
+                "missing_fields": ["district"],
+                "hint": "請向使用者追問實際居住的行政區，不得自行假設",
+            },
+            ensure_ascii=False,
+        )
+
     try:
         inp = CalcInput(**args)
     except ValidationError as exc:
@@ -171,12 +266,34 @@ def _tool_estimate_subsidy(args: dict, ctx: ToolContext) -> str:
     except Exception as exc:  # noqa: BLE001 — 試算失敗不可拖垮整個問答
         logger.warning("agent 試算失敗：%s", exc)
         return json.dumps({"error": f"試算失敗：{exc}"}, ensure_ascii=False)
+
     steps = [f"{s.label}：{s.detail}" for s in result.steps]
+    if not result.eligible:
+        # 不符資格是合法且有用的結論（不是錯誤），照樣寫進 notes 供生成引用
+        reasons = result.ineligible_reasons
+        ctx.notes.append("試算引擎結果：不符申請資格\n" + "\n".join(f"- {r}" for r in reasons))
+        return json.dumps(
+            {"eligible": False, "ineligible_reasons": reasons, "steps": steps},
+            ensure_ascii=False,
+        )
+    if result.estimated_amount is None:
+        # 符合資格卻算不出金額代表輸入仍有缺口；絕不可回報成功，
+        # 否則 notes 會寫入「每月 None 元」並被生成階段當成答案講給使用者。
+        logger.warning("試算未產出金額，輸入=%s", sorted(args))
+        return json.dumps(
+            {
+                "error": "資料不足以算出金額",
+                "hint": "請確認並向使用者追問缺少的欄位，不要自行假設數值",
+            },
+            ensure_ascii=False,
+        )
+
     ctx.notes.append(
-        f"試算引擎結果：每月 {result.estimated_amount} 元\n" + "\n".join(f"- {s}" for s in steps)
+        f"試算引擎結果：每月 {result.estimated_amount:,} 元\n"
+        + "\n".join(f"- {s}" for s in steps)
     )
     return json.dumps(
-        {"estimated_amount": result.estimated_amount, "steps": steps},
+        {"estimated_amount": result.estimated_amount, "steps": steps, "warnings": result.warnings},
         ensure_ascii=False,
     )
 
@@ -197,12 +314,12 @@ def _tool_get_meta() -> str:
     )
 
 
-def dispatch(name: str, args: dict, ctx: ToolContext, rerank_query: str) -> str:
+def dispatch(name: str, args: dict, ctx: ToolContext) -> str:
     """執行工具並回傳給模型的字串結果。未知工具與例外都轉成 error 字串。"""
     ctx.calls.append(name)
     try:
         if name == "search_law":
-            return _tool_search_law(args, ctx, rerank_query)
+            return _tool_search_law(args, ctx)
         if name == "estimate_subsidy":
             return _tool_estimate_subsidy(args, ctx)
         if name == "get_meta":

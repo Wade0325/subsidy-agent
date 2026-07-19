@@ -74,10 +74,14 @@ class OpenAICompatGenerator:
         return data["choices"][0]["message"]["content"].strip()
 
     def generate_stream(
-        self, question: str, chunks: list[Chunk], notes: list[str] | None = None
+        self,
+        question: str,
+        chunks: list[Chunk],
+        notes: list[str] | None = None,
+        groups: list[tuple[str, list[int]]] | None = None,
     ) -> Iterator[str]:
         contexts = [f"{c.law_name} {c.ref}（{c.revised}）\n{c.text}" for c in chunks]
-        return self.stream_messages(build_generation_messages(question, contexts, notes))
+        return self.stream_messages(build_generation_messages(question, contexts, notes, groups))
 
     def stream_messages(
         self,
@@ -147,7 +151,10 @@ def get_generator() -> OpenAICompatGenerator | None:
 
 
 def stream_answer(
-    question: str, chunks: list[Chunk], notes: list[str] | None = None
+    question: str,
+    chunks: list[Chunk],
+    notes: list[str] | None = None,
+    groups: list[tuple[str, list[int]]] | None = None,
 ) -> Iterator[str] | None:
     """串流版：回傳文字片段疊代器；未設定 API key 回 None（呼叫端負責 fallback）。
 
@@ -156,7 +163,7 @@ def stream_answer(
     generator = get_generator()
     if generator is None:
         return None
-    return generator.generate_stream(question, chunks, notes)
+    return generator.generate_stream(question, chunks, notes, groups)
 
 
 def chat_completion(

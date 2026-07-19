@@ -284,11 +284,12 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
         queries = und.queries if (und and und.queries) else [message]
         logger.info("問答檢索：%s（查詢 %s、主題 %s）", message, queries, payload.topic)
         notes: list[str] = []
+        id_groups: list[tuple[str, list[str]]] = []
         try:
             if agentic_enabled():
                 # Agentic RAG：LLM 以 tool-calling 自主決定查什麼、查幾次、要不要試算
                 agent = agentic_research(message, queries, topic=payload.topic)
-                hits, notes = agent.hits, agent.notes
+                hits, notes, id_groups = agent.hits, agent.notes, agent.groups
             else:
                 hits = retrieve_multi(queries, rerank_query=message, topic=payload.topic)
         except Exception as exc:  # noqa: BLE001 — 檢索服務故障回覆訊息，不讓串流 500
@@ -321,8 +322,15 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
         logger.info("檢索命中 %d 條", len(citations))
         yield _ndjson({"type": "citations", "citations": [c.model_dump() for c in citations]})
 
+        # chunk id 分組 → 引用編號分組（編號維持全域一致，[n] 引用不受分組影響）
+        number = {h.chunk.id: i + 1 for i, h in enumerate(hits)}
+        groups = [
+            (label, [number[cid] for cid in cids if cid in number])
+            for label, cids in id_groups
+        ]
+
         template = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
-        stream = stream_answer(message, [h.chunk for h in hits], notes)
+        stream = stream_answer(message, [h.chunk for h in hits], notes, groups)
         if stream is None:  # 未設 LLM：退回模板
             yield _ndjson({"type": "delta", "text": template})
             yield _ndjson({"type": "done", "generated": False})

@@ -37,11 +37,20 @@ _AGENT_PROMPT = (
     "你是台灣補貼查詢助手（租金補貼、長照十年計畫3.0、職涯補助〔產業新尖兵計畫、"
     "失業給付〕）的研究規劃器。你的任務不是回答使用者，而是「蒐集回答所需的依據」。\n\n"
     "可用工具：\n"
-    "- search_law：檢索法規條文。問題含多個面向（資格、金額、應備文件、期限…）時，"
-    "請針對每個面向分別呼叫一次，不要把所有面向塞進同一條查詢。\n"
-    "- estimate_subsidy：確定性租金補貼試算引擎。只有使用者已明確自述足夠個人資料時才呼叫；"
-    "回傳 missing_fields 代表資料不足，此時不要臆造數值，改用 search_law 查清楚規則即可。\n"
+    "- search_law：檢索法規條文（規則與依據）。問題含多個面向（資格、加碼、應備文件、"
+    "期限…）時，請針對每個面向分別呼叫一次，不要把所有面向塞進同一條查詢。"
+    "本工具不回傳個案金額。\n"
+    "- estimate_subsidy：確定性租金補貼試算引擎，金額的唯一正確來源。\n"
     "- get_meta：查可用主題、規則版本與縣市清單。不確定問題屬於哪個補助主題時先呼叫它。\n\n"
+    "工具使用規則（重要）：\n"
+    "1. 使用者問到「能領多少／金額／補助多少錢」且已自述個人條件時，"
+    "**必須呼叫 estimate_subsidy**。不要試圖用 search_law 找到的條文自行推算金額"
+    "——條文只寫規則，個案金額一律以試算引擎為準。\n"
+    "2. estimate_subsidy 回 missing_fields 或要求追問時，代表該欄位使用者沒講清楚。"
+    "不要自行假設數值、也不要改用檢索繞過，就讓那個欄位缺著，"
+    "後續階段會向使用者追問。\n"
+    "3. 參數只填使用者明確說過的資料。沒說的就留空，不要推測。\n"
+    "4. 同一個面向查過一次就夠了；換句話重查同一件事只會浪費預算。\n\n"
     "工作方式：一次可以要求多個工具呼叫；看到結果後自行判斷還缺什麼、是否要再查。"
     "覺得依據已足以回答時，就不要再呼叫工具，直接用一句話說明你蒐集到哪些面向即可"
     "（實際的回答由後續階段產生，你不需要寫出完整答案）。\n\n"
@@ -51,8 +60,9 @@ _AGENT_PROMPT = (
 
 @dataclass
 class AgentResult:
-    hits: list[RetrievedChunk]
+    hits: list[RetrievedChunk]  # RRF 融合後的單一有序清單，供引用編號
     notes: list[str]  # 非檢索類工具的觀察（如試算結果），供生成階段當額外脈絡
+    groups: list[tuple[str, list[str]]]  # [(子查詢, [chunk id])]，供生成階段分組呈現
     steps: int
     calls: list[str]
 
@@ -80,7 +90,7 @@ def agentic_research(
     queries 為理解 pass 改寫的查詢，僅在 agent 完全沒能檢索到東西時當保底用，
     確保最差情況不比一次性檢索差。
     """
-    ctx = ToolContext(default_topic=topic)
+    ctx = ToolContext(user_message=message, default_topic=topic)
     hint = f"（前端目前的主題情境：{topic}，僅供參考，你仍可自行判斷）" if topic else ""
     messages: list[dict] = [
         {"role": "system", "content": _AGENT_PROMPT},
@@ -118,19 +128,23 @@ def agentic_research(
             messages.append({
                 "role": "tool",
                 "tool_call_id": call.get("id"),
-                "content": dispatch(name, args, ctx, rerank_query=message),
+                "content": dispatch(name, args, ctx),
             })
         if len(ctx.calls) >= MAX_TOOL_CALLS:
             logger.info("agent 達工具呼叫上限（%d），停止迴圈", MAX_TOOL_CALLS)
             break
 
     hits = ctx.ranked_hits(n)
+    groups = ctx.groups_for(hits)
     if not hits:
         # agent 一條都沒查到（未設 LLM／全程沒呼叫 search_law／檢索皆落空）：
-        # 退回一次性檢索，保證不劣於非 agentic 路徑
+        # 退回一次性檢索，保證不劣於非 agentic 路徑。這條路徑沒有子查詢結構，
+        # groups 留空，生成階段自動退回平鋪呈現。
         logger.info("agent 未取得依據，退回一次性檢索")
         hits = retrieve_multi(queries, rerank_query=message, topic=topic, n=n)
+        groups = []
     logger.info(
-        "agent 完成：%d 步、工具 %s、命中 %d 條", steps, ctx.calls or "無", len(hits)
+        "agent 完成：%d 步、工具 %s、命中 %d 條（%d 個面向）",
+        steps, ctx.calls or "無", len(hits), len(groups),
     )
-    return AgentResult(hits=hits, notes=ctx.notes, steps=steps, calls=ctx.calls)
+    return AgentResult(hits=hits, notes=ctx.notes, groups=groups, steps=steps, calls=ctx.calls)
