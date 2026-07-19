@@ -36,7 +36,7 @@ from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
 import os
 
-from app.chat.agentic import agentic_enabled, agentic_retrieve
+from app.chat.agentic import agentic_enabled, agentic_research
 from app.chat.fullcontext import QUOTE_DELIM, cited_chunks, locate_quote, parse_quotes, stream_fullcontext
 from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
@@ -283,11 +283,12 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
 
         queries = und.queries if (und and und.queries) else [message]
         logger.info("問答檢索：%s（查詢 %s、主題 %s）", message, queries, payload.topic)
+        notes: list[str] = []
         try:
             if agentic_enabled():
-                # Agentic RAG（CRAG 式）：檢索→LLM 評足夠性→缺口導向補檢索
-                hits, rounds = agentic_retrieve(message, queries, topic=payload.topic)
-                logger.info("agentic 檢索共 %d 輪、命中 %d 條", rounds, len(hits))
+                # Agentic RAG：LLM 以 tool-calling 自主決定查什麼、查幾次、要不要試算
+                agent = agentic_research(message, queries, topic=payload.topic)
+                hits, notes = agent.hits, agent.notes
             else:
                 hits = retrieve_multi(queries, rerank_query=message, topic=payload.topic)
         except Exception as exc:  # noqa: BLE001 — 檢索服務故障回覆訊息，不讓串流 500
@@ -302,7 +303,8 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
                 hits = retrieve_multi(queries, rerank_query=message, topic=None)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("跨主題重試失敗：%s", exc)
-        if not hits:  # 含相關性門檻未過（離題問題）
+        if not hits and not notes:  # 含相關性門檻未過（離題問題）
+            # notes 非空代表 agent 已用試算引擎算出結果，即使無條文命中仍值得作答
             yield from _canned(NO_HIT_REPLY)
             return
         citations = [
@@ -320,7 +322,7 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
         yield _ndjson({"type": "citations", "citations": [c.model_dump() for c in citations]})
 
         template = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
-        stream = stream_answer(message, [h.chunk for h in hits])
+        stream = stream_answer(message, [h.chunk for h in hits], notes)
         if stream is None:  # 未設 LLM：退回模板
             yield _ndjson({"type": "delta", "text": template})
             yield _ndjson({"type": "done", "generated": False})

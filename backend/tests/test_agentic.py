@@ -1,10 +1,11 @@
-"""Agentic RAG 迴圈測試（monkeypatch 檢索與 LLM 評估，不打真 API）。"""
+"""Agentic RAG tool-calling 迴圈測試（monkeypatch 檢索與 LLM，不打真 API）。"""
 
 from __future__ import annotations
 
 import json
 
 import app.chat.agentic as agentic
+import app.chat.tools as tools
 from app.chat.models import Chunk, RetrievedChunk
 
 
@@ -18,48 +19,103 @@ def hit(cid: str, score: float) -> RetrievedChunk:
     )
 
 
-def test_評估足夠即一輪結束(monkeypatch):
-    monkeypatch.setattr(agentic, "retrieve_multi", lambda *a, **k: [hit("1", 0.9)])
-    monkeypatch.setattr(agentic, "chat_completion", lambda *a, **k: json.dumps({"sufficient": True}))
-    hits, rounds = agentic.agentic_retrieve("問題", ["查詢"])
-    assert rounds == 1 and [h.chunk.id for h in hits] == ["1"]
+def call(name: str, args: dict, cid: str = "c1") -> dict:
+    return {"id": cid, "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
 
 
-def test_不足時補檢索並以分數合併去重(monkeypatch):
-    calls: list[list[str]] = []
+def scripted(*replies: dict):
+    """依序回傳預錄的 assistant 訊息；用完後回傳「不再呼叫工具」代表自主停止。"""
+    seq = list(replies)
 
-    def fake_retrieve(queries, rerank_query=None, topic=None, n=6, **_):
-        calls.append(list(queries))
-        if len(calls) == 1:
+    def _fake(messages, tool_specs, **_):
+        return seq.pop(0) if seq else {"role": "assistant", "content": "研究完成"}
+
+    return _fake
+
+
+def test_agent_自主決定查詢並在不呼叫工具時停止(monkeypatch):
+    queries: list[tuple[str, str | None]] = []
+
+    def fake_retrieve(qs, rerank_query=None, topic=None, n=5, **_):
+        queries.append((qs[0], topic))
+        return [hit(qs[0], 0.9)]
+
+    monkeypatch.setattr(tools, "retrieve_multi", fake_retrieve)
+    monkeypatch.setattr(agentic, "chat_completion_tools", scripted(
+        {"role": "assistant", "tool_calls": [call("search_law", {"query": "資格", "topic": "rent"})]},
+    ))
+    result = agentic.agentic_research("問題", ["備援查詢"])
+    assert queries == [("資格", "rent")]
+    assert [h.chunk.id for h in result.hits] == ["資格"]
+    assert result.calls == ["search_law"]
+    assert result.steps == 2  # 第二步模型不再要工具 → 自主停止
+
+
+def test_多面向分次檢索並跨呼叫合併去重(monkeypatch):
+    def fake_retrieve(qs, rerank_query=None, topic=None, n=5, **_):
+        if qs[0] == "資格":
             return [hit("1", 0.9), hit("2", 0.5)]
-        return [hit("2", 0.7), hit("3", 0.8)]  # 2 重複（取高分）、3 是缺口新命中
+        return [hit("2", 0.7), hit("3", 0.8)]  # 2 重複（取高分）、3 是新面向命中
 
-    monkeypatch.setattr(agentic, "retrieve_multi", fake_retrieve)
-    monkeypatch.setattr(
-        agentic, "chat_completion",
-        lambda *a, **k: json.dumps({"sufficient": False, "missing": "文件", "queries": ["應備文件"]}),
-    )
-    hits, rounds = agentic.agentic_retrieve("問題", ["查詢"])
-    assert rounds == 2
-    assert calls[1] == ["應備文件"]  # 第二輪用缺口導向查詢
-    by_id = {h.chunk.id: h.score for h in hits}
+    monkeypatch.setattr(tools, "retrieve_multi", fake_retrieve)
+    monkeypatch.setattr(agentic, "chat_completion_tools", scripted(
+        {"role": "assistant", "tool_calls": [
+            call("search_law", {"query": "資格"}, "a"),
+            call("search_law", {"query": "應備文件"}, "b"),
+        ]},
+    ))
+    result = agentic.agentic_research("問題", ["備援查詢"])
+    by_id = {h.chunk.id: h.score for h in result.hits}
     assert by_id == {"1": 0.9, "3": 0.8, "2": 0.7}  # 去重且 2 取較高分
-    assert [h.chunk.id for h in hits] == ["1", "3", "2"]  # 依分數排序
+    assert [h.chunk.id for h in result.hits] == ["1", "3", "2"]  # 依分數排序
 
 
-def test_評估失敗退回一次性檢索(monkeypatch):
+def test_未設LLM時退回一次性檢索(monkeypatch):
+    monkeypatch.setattr(agentic, "chat_completion_tools", lambda *a, **k: None)
     monkeypatch.setattr(agentic, "retrieve_multi", lambda *a, **k: [hit("1", 0.9)])
-    monkeypatch.setattr(agentic, "chat_completion", lambda *a, **k: None)  # LLM 未設定
-    hits, rounds = agentic.agentic_retrieve("問題", ["查詢"])
-    assert rounds == 1 and len(hits) == 1
+    result = agentic.agentic_research("問題", ["備援查詢"])
+    assert [h.chunk.id for h in result.hits] == ["1"] and result.calls == []
 
 
-def test_首輪全空不再燒第二輪(monkeypatch):
-    judged = []
-    monkeypatch.setattr(agentic, "retrieve_multi", lambda *a, **k: [])
-    monkeypatch.setattr(agentic, "chat_completion", lambda *a, **k: judged.append(1))
-    hits, rounds = agentic.agentic_retrieve("離題問題", ["查詢"])
-    assert hits == [] and rounds == 1 and not judged  # 沒浪費評估呼叫
+def test_工具例外不中斷迴圈(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("rerank 服務故障")
+
+    monkeypatch.setattr(tools, "retrieve_multi", boom)
+    monkeypatch.setattr(agentic, "retrieve_multi", lambda *a, **k: [hit("fallback", 0.5)])
+    monkeypatch.setattr(agentic, "chat_completion_tools", scripted(
+        {"role": "assistant", "tool_calls": [call("search_law", {"query": "資格"})]},
+    ))
+    result = agentic.agentic_research("問題", ["備援查詢"])
+    assert [h.chunk.id for h in result.hits] == ["fallback"]  # 不拋錯、退回備援檢索
+
+
+def test_工具呼叫次數上限(monkeypatch):
+    monkeypatch.setattr(tools, "retrieve_multi", lambda qs, **k: [hit(qs[0], 0.9)])
+
+    def always_search(messages, tool_specs, **_):
+        n = len(messages)
+        return {"role": "assistant",
+                "tool_calls": [call("search_law", {"query": f"q{n}"}, f"id{n}")]}
+
+    monkeypatch.setattr(agentic, "chat_completion_tools", always_search)
+    result = agentic.agentic_research("問題", ["備援查詢"])
+    assert len(result.calls) <= agentic.MAX_TOOL_CALLS
+    assert result.steps <= agentic.MAX_STEPS
+
+
+def test_試算工具欄位不足回報缺欄而非臆造(monkeypatch):
+    ctx = tools.ToolContext()
+    out = json.loads(tools.dispatch("estimate_subsidy", {"county": "臺北市"}, ctx, "問題"))
+    assert "missing_fields" in out and "age" in out["missing_fields"]
+    assert ctx.notes == []  # 沒算出來就不該留下試算脈絡
+
+
+def test_未知工具回錯誤不拋例外():
+    ctx = tools.ToolContext()
+    out = json.loads(tools.dispatch("nonexistent", {}, ctx, "問題"))
+    assert "error" in out
 
 
 def test_開關預設關閉(monkeypatch):
@@ -67,21 +123,3 @@ def test_開關預設關閉(monkeypatch):
     assert agentic.agentic_enabled() is False
     monkeypatch.setenv("RENT_RAG_AGENTIC", "1")
     assert agentic.agentic_enabled() is True
-
-
-def test_補檢索失敗沿用第一輪結果(monkeypatch):
-    calls = []
-
-    def fake_retrieve(queries, rerank_query=None, topic=None, n=6, **_):
-        calls.append(1)
-        if len(calls) == 1:
-            return [hit("1", 0.9)]
-        raise RuntimeError("rerank 服務故障")
-
-    monkeypatch.setattr(agentic, "retrieve_multi", fake_retrieve)
-    monkeypatch.setattr(
-        agentic, "chat_completion",
-        lambda *a, **k: json.dumps({"sufficient": False, "queries": ["補查"]}),
-    )
-    hits, rounds = agentic.agentic_retrieve("問題", ["查詢"])
-    assert rounds == 1 and [h.chunk.id for h in hits] == ["1"]  # 不拋錯、保留第一輪
