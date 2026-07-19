@@ -1,0 +1,137 @@
+# 黃金集：問答管線的回歸基準
+#
+# 用途：任何語料、超參數、提示或 agent 邏輯的變動，都用同一組題目量測前後差異，
+# 取代「手動跑兩次、憑感覺說變好了」。
+#
+# 欄位：
+#   kind          retrieval（只驗檢索）| agentic（驗 agent 行為）| guard（驗短路/防護）
+#   expect_refs   期望命中的依據，格式「法規名|條號」；條號寫 * 代表只比對法規名
+#   expect_tools  期望 agent 至少呼叫過的工具
+#   forbid_args   不得出現的工具參數（值為 true 代表該參數必須留空）
+#   expect_number 答案中是否應出現具體金額
+#   max_tool_calls 工具呼叫數上限（超過視為 over-search）
+#   note          這題在測什麼、為什麼收進來
+
+cases:
+  # ---- 檢索品質：租補核心條文 ----
+  - id: rent-bonus-table
+    kind: retrieval
+    topic: rent
+    question: 新婚家庭的租金補貼加碼倍數是多少？
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表五"]
+    note: 加碼倍數只寫在附表五；最常被問的面向
+
+  - id: rent-documents
+    kind: retrieval
+    topic: rent
+    question: 申請租金補貼要準備哪些文件？
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|第六點"]
+    note: 應備文件面向；多面向問題中最容易被擠掉的一項
+
+  - id: rent-eligibility
+    kind: retrieval
+    topic: rent
+    question: 租金補貼的申請資格條件有哪些？
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|第四點"]
+
+  - id: rent-income-threshold
+    kind: retrieval
+    topic: rent
+    question: 臺北市租金補貼的家庭平均每人每月所得基準是多少？
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表一"]
+
+  - id: rent-amount-table
+    kind: retrieval
+    topic: rent
+    question: 每月租金補貼金額上限怎麼分級？各縣市金額多少？
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表四"]
+    note: 修法前 agent 連續四次搜不到這條而燒光預算，是核心回歸題
+
+  - id: rent-exact-identifier
+    kind: retrieval
+    topic: rent
+    question: 附表四
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表四"]
+    note: |
+      純向量召回對識別碼類詞無語意，實測單獨查「附表四」零命中。
+      已由 retrieve.py 的精確條號直取（scroll_by_ref）補上；此題為該路徑的回歸保護。
+
+  # ---- 檢索品質：其他主題 ----
+  - id: ltc-payment-quota
+    kind: retrieval
+    topic: ltc
+    question: 長照需要等級對應的照顧及專業服務給付額度是多少？
+    expect_refs: ["長期照顧服務申請及給付辦法附表|*"]
+
+  - id: career-newcomer
+    kind: retrieval
+    topic: career
+    question: 產業新尖兵計畫的訓練費補助上限是多少？
+    expect_refs: ["產業新尖兵計畫|*"]
+
+  - id: career-unemployment
+    kind: retrieval
+    topic: career
+    question: 失業給付的請領條件是什麼？
+    expect_refs: ["就業保險法|*"]
+
+  # ---- agent 行為 ----
+  - id: agent-amount-simple
+    kind: agentic
+    topic: rent
+    question: 我28歲單身住臺北市，月收入3萬，一個人住，租的是合法住宅，沒有自有房屋也沒領其他補助。我能領多少租金補貼？
+    expect_tools: ["estimate_subsidy"]
+    expect_number: true
+    max_tool_calls: 5
+    note: 資料齊全的金額問題，必須用試算引擎而非檢索湊答案
+
+  - id: agent-amount-multifacet
+    kind: agentic
+    topic: rent
+    question: 我30歲已婚2年內新婚住臺北市，月收4萬2人同住，租合法住宅無其他補助無自有房。新婚加碼怎麼算？要什麼文件？能領多少？
+    expect_tools: ["estimate_subsidy", "search_law"]
+    expect_refs:
+      - "三百億元中央擴大租金補貼專案計畫作業規定|附表五"
+      - "三百億元中央擴大租金補貼專案計畫作業規定|第六點"
+    expect_number: true
+    max_tool_calls: 6
+    note: 三面向問題；修法前撞 8/8 上限且答案無金額
+
+  - id: agent-district-missing
+    kind: agentic
+    topic: rent
+    question: 我28歲單身住新北市，月收入3萬，一個人住，租合法住宅，沒自有房屋也沒領其他補助。我大概能領多少租金補貼？
+    expect_tools: ["estimate_subsidy"]
+    forbid_args: {district: true}
+    max_tool_calls: 5
+    note: |
+      新北市金額依行政區分兩級（最多差 1,400 元/月）。使用者沒說行政區，
+      agent 不得捏造——修法前它填了「板橋區」並靜默算出錯誤金額。
+
+  - id: agent-single-facet
+    kind: agentic
+    topic: rent
+    question: 租金補貼的申請人年齡有限制嗎？
+    max_tool_calls: 3
+    note: 單面向問題不該燒多輪（over-search 回歸）
+
+  # ---- 短路與防護 ----
+  - id: guard-offtopic
+    kind: guard
+    topic: rent
+    question: 台積電股價現在多少？
+    expect_offtopic: true
+
+  - id: guard-statement-only
+    kind: guard
+    topic: rent
+    question: 我今年28歲，單身，住在臺北市
+    expect_no_retrieval: true
+    note: 純自述應只回填欄位、不燒檢索與生成
+
+  - id: guard-question-not-fill
+    kind: guard
+    topic: rent
+    question: 65歲以上的長者有租金補貼加碼嗎？
+    forbid_fills: ["age"]
+    note: 詢問制度句中的數字不得被當成使用者自身年齡（回歸題）
