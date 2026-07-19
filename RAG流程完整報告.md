@@ -1,6 +1,6 @@
 # 補貼查詢助手 RAG 流程完整報告
 
-> 撰寫日期：2026-07-18　｜　修訂：2026-07-19（第 4 站改為 Agentic RAG）　｜　對象：RAG 初學者　｜　範圍：`backend/` 問答管線全流程
+> 撰寫日期：2026-07-18　｜　修訂：2026-07-19（第 4 站改為 Agentic RAG，並補入端到端驗證抓到的三個 bug 與修法）　｜　對象：RAG 初學者　｜　範圍：`backend/` 問答管線全流程
 >
 > 本報告從零開始講解本專案（台灣租金補貼／長照3.0／職涯補助查詢助手）的
 > Retrieval-Augmented Generation（檢索增強生成，RAG）系統：每一步做什麼、
@@ -298,10 +298,27 @@ LLM → content: "已蒐集加碼規則、應備文件與試算結果"（不再�
    回的是 `{"missing_fields": ["age","housing_legal"], "hint": "請改為向使用者追問…"}`，
    而不是丟一個 ValidationError。**工具永不拋例外**——任何失敗都轉成 `{"error": …}`
    回給模型自行修正。
-2. **參數命名要無歧義**、描述要寫清楚何時該用與不該用（`estimate_subsidy` 的描述
-   明寫「只有在使用者已明確提供足夠個人資料時才呼叫」）。
+2. **描述要寫成正向觸發，不要寫成勸阻**。第一版把 `estimate_subsidy` 寫成
+   「**只有**使用者已明確提供足夠個人資料**才**呼叫……欄位不足會回傳 missing_fields」，
+   實測 agent 幾乎不叫它（見下方坑 1）。改成「使用者問『能領多少』時就呼叫此工具——
+   它是金額的唯一正確來源；法規條文只寫規則、不含個案試算結果」後行為立刻改變。
+   描述措辭的影響有強實證：[Tool Preferences in Agentic LLMs are Unreliable,
+   arXiv:2505.18135](https://arxiv.org/abs/2505.18135)（EMNLP 2025）顯示改寫描述可造成
+   **10 倍以上**的選用差異；[ToolTweak, arXiv:2510.02554](https://arxiv.org/abs/2510.02554)
+   能把某工具被選率從約 20% 推到 81%。
+   OpenAI cookbook 有個幾乎同構的官方範本：一般數學用 `python`，但運費估算必須用
+   `calculate_shipping_cost`，因為後者含商業邏輯——「Do not attempt to estimate these
+   using the `python` tool.」
 3. **工具不是越多越好**：官方明言「too many tools or overlapping tools can also
    distract agents」。三個工具、職責不重疊，是刻意的克制。
+
+> **一個反直覺的發現，會影響修法方向**：[Model-Adaptive Tool Necessity,
+> arXiv:2605.14038](https://arxiv.org/abs/2605.14038) 分析 hidden states 後發現，
+> 算術任務上「該叫工具卻沒叫」的比率達 **26.5–54%**，而且**大部分不匹配集中在
+> 「認知到行動」的轉換，不是認知本身**——模型內部知道該用工具，卻沒動手（knowing-doing gap）。
+> 意涵是：再多寫幾句誇工具有多好用，效果有上限；真正可靠的是在行動層加壓
+> （強制 `tool_choice`、決策閘門）。本專案目前只做到提示層與描述層，
+> 行動層強制列為後續選項（見[已知限制](#已知限制與改進方向)第 11 點）。
 
 #### 停止條件與安全上限
 
@@ -331,6 +348,108 @@ without hitting a stop condition`）。上限設在個位數是因為本專案�
 `tool_choice` **只支援 `auto` 或 `none`**，指定特定工具會直接報錯
 （Anthropic 的 extended thinking 有完全同構的限制）。本專案一律不指定 `tool_choice`，
 等同 `auto`，因此不受影響——但這是任何人要加「強制先呼叫某工具」時會立刻踩到的雷。
+
+#### 實測踩到的三個坑（與修法）
+
+第一版 agentic 上線前的端到端驗證抓到三個問題，其中兩個會**給使用者錯誤金額**。
+這些不是理論風險，是實跑出來的，值得完整記錄。
+
+**坑 1：子查詢被全域問題重排 → agent 空轉燒光預算**
+
+原本每次 `search_law` 都以「使用者完整原始問題」重排（`rerank_query=message`），
+這是從非 agentic 路徑直接沿用的。實測同一個查詢「附表四 每月租金補貼金額上限 分級」：
+
+| 重排基準 | 附表四的名次 |
+|---|---|
+| 子查詢本身 | 第 1 名，0.9988 |
+| 完整原始問題 | 掉出前 5（被同時涵蓋多面向的附表五壓過） |
+
+agent 問對了問題、向量召回也撈到了目標，卻因為重排把它擠掉而拿不到，
+於是換句話重搜——**連續四次**，直到撞上 `MAX_TOOL_CALLS`，
+最後回答完全沒有金額。這個失效模式有正式名稱：
+[Over-Searching in Search-Augmented LLMs, arXiv:2601.05503](https://arxiv.org/html/2601.05503)
+定義為「邊際正確率增益趨零而計算成本持續累積」，實測模型搜尋次數比所需多 **70.5%**，
+且**噪聲檢索使每個正確答案的成本變成 3.6 倍**——正是這條因果鏈。
+
+值得注意的是，`rerank_query=message` 在**非 agentic 路徑是正確的**（單次檢索、
+要對齊使用者原話）。LangGraph 官方的 agentic RAG 範例也是拿 `messages[0]`
+去做 relevance grading——但它的 agent 一次只發一個查詢、不做多面向拆解，
+所以那個選擇在它的架構下成立。**一旦 agent 會拆解問題，同樣的選擇就失效了。**
+
+修法是兩件事配套：
+
+1. 改以**子查詢自己**重排（`retrieve.py` 呼叫端）
+2. 跨呼叫的最終排序改用 **RRF**（[Cormack et al., SIGIR'09](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf)，
+   `score = Σ 1/(k + rank)`，k=60）
+
+第 2 點是必要的：各子查詢各自重排後，分數量尺互不相同，直接比大小會重蹈覆轍。
+RRF **只吃名次、不吃分數**，量尺問題自然消失；且某 chunk 未出現在某清單只是
+不貢獻該項加總，而非被罰分。附帶效果是「被多個面向共同撈到」的段落會被拉前，
+這正是跨子查詢共識的合理訊號。
+
+**坑 2：捏造行政區 → 靜默算錯錢**
+
+使用者只說「我住新北市」，模型自行填入 `district="板橋區"`——恰好就是當時參數
+描述裡舉的範例值。新北市／臺中市／臺南市／高雄市的金額**依行政區分兩級**
+（第 1 級 5,000 vs 3,600，最多差 1,400 元/月），所以這會算出看起來完全正常的錯誤金額。
+
+> 誠實標註：「description 裡的範例值會被照抄」這個假說**查不到任何論文為其命名或
+> 提供對照實驗**，且另一次測試中模型填了描述裡沒有的「大安區」，代表範例不是唯一來源。
+> 有實證的是 [Learning to Ask, arXiv:2409.00557](https://arxiv.org/abs/2409.00557)（EMNLP 2025）
+> 直指「LLMs tend to **arbitrarily generate the missed argument**」，歸因於
+> next-token prediction 目標；Anthropic 官方也承認模型「may infer missing parameters」。
+
+因此修法分兩層，**確定性那層才是真正的防線**：
+
+- 描述層（機率性）：移除範例值、明寫「未提及一律留空，不可推測」
+- **驗證層（確定性）**：`_grounded()` 檢查參數值是否確實出現在使用者原話中
+  （容許「板橋」→「板橋區」的省略），未出現即丟棄
+- 追問層：分區縣市缺行政區時，工具回 `missing_fields` 要求 agent 向使用者追問
+  ——這對應 Learning to Ask 的 **Ask-when-Needed** 框架
+
+**坑 3：試算失敗卻回報成功**
+
+`district=None` 時引擎回 `estimated_amount=None`，但工具照樣回傳成功，
+於是 notes 寫入字串「試算引擎結果：每月 **None** 元」並被送進生成脈絡。
+而且這正是誘發坑 2 第二次幻覺的直接原因——agent 看到算不出來，就自己編了個行政區重試。
+修法：分區縣市缺行政區時**在呼叫引擎前**就回報缺欄位；不符資格回 `eligible:false` 與原因
+（這是合法結論而非錯誤）；符合資格卻無金額一律回 error，絕不寫入 notes。
+
+**修法前後對照**（同一個問題、同一套語料、真實 LLM 與檢索服務）：
+
+| 指標 | 修法前 | 修法後 |
+|---|---|---|
+| 工具呼叫次數 | 8 / 8（撞上限被截斷） | 3 / 8 |
+| 模型回合數 | 5 | 2 |
+| 呼叫試算引擎 | ❌ 一次都沒有 | ✅ 第一個就叫 |
+| 答案含具體金額 | ❌ 「依租金與評點而定」 | ✅ 6,500 元含計算式 |
+| 端到端耗時 | 85 秒 | 37.7 秒 |
+
+新北市未提行政區的情境也從「編一個板橋區算出 2,880 元」變成誠實呈現
+「一般地區 4,000 元／偏遠地區 3,200 元」兩種級距。
+
+#### 分組呈現：不做全域排序
+
+修好坑 1 後還有一個設計選擇：最終要給生成模型的 context 該怎麼組織。
+本專案採**按子查詢分組**而非攤平成單一排序：
+
+```
+〔面向：新婚 加碼 倍數〕
+[來源 1] …
+〔面向：租金補貼 應備文件〕
+[來源 2] …
+```
+
+理由是「怎麼算／要什麼文件／能領多少」本來就是三個獨立面向，攤平會丟失
+「哪份文件回答哪個面向」的結構訊號。這有先例：
+[PRISM, arXiv:2510.14278](https://arxiv.org/html/2510.14278v1) 明確地不做全域排序，
+而是按子問題分組維護證據；ReSP 的 local pathway memory（子問題 → 該子問題的答覆）
+本質上也是分組結構。
+
+關鍵細節：**引用編號維持全域一致**（分組只影響排版，不重編 `[n]`），
+否則前端的引用卡片對應會錯亂。RRF 融合出的順序決定編號，分組決定呈現。
+給使用者的引用清單用 RRF 全域排序，給生成模型的 context 用分組——
+兩條路徑上「分數不可比」都不再是問題。
 
 #### 穩健性：每一層都能退化
 
@@ -651,6 +770,19 @@ llama.cpp `llama-server`：嵌入 `--embedding --pooling last -ub 8192`、
    本專案語料是離線審過的官方法規，風險較低，但語料來源若擴充到動態網頁就必須補上。
 10. **agent 的工具呼叫軌跡未持久化**：目前只寫 log。要做回歸測試與成本歸因，
     應該把每次問答的 tool-use trace（呼叫了什麼、參數、耗時、token）結構化落盤。
+11. **未做重複呼叫偵測與行動層強制**：目前抑制 over-search 只靠提示（「同一面向查過
+    一次就夠」）與硬上限。更強的做法有兩個，都尚未實作：
+    - 對 `(tool_name, args_hash)` 做雜湊比對，連續重複即注入負回饋強迫改變策略
+      （社群共識做法；[When Agents Do Not Stop, arXiv:2607.01641](https://arxiv.org/abs/2607.01641)
+      掃描 6,549 個 agent repo，確認 47 個專案存在 Infinite Agentic Loop 失效）
+    - 偵測「新增 chunk 的新穎率趨零」即停止檢索（呼應 ReSP 的 local pathway memory）
+    - 金額類問題強制首輪 `tool_choice=estimate_subsidy`，直接繞過 knowing-doing gap。
+      **注意本專案特有的耦合**：百煉在思考模式下 `tool_choice` 只支援 `auto`/`none`，
+      目前 `enable_thinking=false` 故可用，但開啟思考模式會直接報錯。
+12. **檢索延遲是 agentic 的主要成本**：實測單次 `search_law` 需 8–13 秒
+    （遠端 GPU 的嵌入＋重排各一次往返），完整 agentic 問答 37–56 秒。
+    修法後已從 85 秒降下來，但仍遠高於一次性檢索。降低方向：嵌入結果快取、
+    重排候選數調降、或按問題難度路由（見第 4 點）。
 
 ---
 
@@ -691,6 +823,13 @@ llama.cpp `llama-server`：嵌入 `--embedding --pooling last -ub 8192`、
 | 26 | Es et al., [RAGAS: Automated Evaluation of Retrieval Augmented Generation](https://arxiv.org/abs/2309.15217), EACL 2024 (demo) | 評測框架；其 Tool Call Accuracy 系列指標 |
 | 27 | Patil et al., [The Berkeley Function Calling Leaderboard (BFCL)](https://proceedings.mlr.press/v267/patil25a.html), ICML 2025 | 工具呼叫正確性的評測方法（AST 比對） |
 | 28 | Trivedi et al., [MuSiQue: Multihop Questions via Single-hop Question Composition](https://arxiv.org/abs/2108.00573), TACL 2022 | 多跳黃金集的建構方法論 |
+| 29 | Cormack, Clarke & Büttcher, [Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf), SIGIR 2009 | 跨子查詢融合（只吃名次、繞開分數不可比） |
+| 30 | Xie et al., [Over-Searching in Search-Augmented Large Language Models](https://arxiv.org/html/2601.05503), 2026（預印本） | agent 空轉燒光預算的失效模式與量化 |
+| 31 | Nahid & Rafiei, [PRISM: Agentic Retrieval with LLMs for Multi-Hop Question Answering](https://arxiv.org/html/2510.14278v1), 2025 | 證據按子問題分組、不做全域排序 |
+| 32 | Wang et al., [Learning to Ask: When LLM Agents Meet Unclear Instruction](https://arxiv.org/abs/2409.00557), EMNLP 2025 | 參數捏造成因與 Ask-when-Needed 追問模式 |
+| 33 | [Tool Preferences in Agentic LLMs are Unreliable](https://arxiv.org/abs/2505.18135), EMNLP 2025 ／ [ToolTweak](https://arxiv.org/abs/2510.02554), 2025 | 工具描述措辭對選用機率的量化影響 |
+| 34 | [Model-Adaptive Tool Necessity Reveals the Knowing-Doing Gap in LLM Tool Use](https://arxiv.org/abs/2605.14038), 2026（預印本） | 「該叫工具卻沒叫」集中在認知→行動的轉換 |
+| 35 | [When Agents Do Not Stop: Uncovering Infinite Agentic Loops](https://arxiv.org/abs/2607.01641), 2026（預印本） | 重複呼叫偵測的必要性 |
 
 > **預印本標註**：正文引用的 [Dissecting Agentic RAG (arXiv:2606.21553)](https://arxiv.org/abs/2606.21553)
 > 與 [When Iterative RAG Beats Ideal Evidence (arXiv:2601.19827)](https://arxiv.org/abs/2601.19827)
