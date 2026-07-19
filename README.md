@@ -59,3 +59,24 @@ cd frontend && npm run test:e2e        # Playwright 端到端測試（自動起�
 - ⏳ 待辦：附表二租金上限、長照/職涯主題的試算功能、部署（Cloudflare Pages + 小型 VM）
 
 > 本工具為非官方查詢，僅供參考；實際核定以各主管機關審查結果為準。
+
+## 對外開放（分享給外部使用者）
+
+前端建置後由後端同一個 port 服務（同源 `/api`，免反向代理），再以 Cloudflare Tunnel 取得公開 HTTPS 網址：
+
+```bash
+# 1) 建置前端（改前端後要重跑）
+cd frontend && npm run build
+
+# 2) 正式模式啟動後端（不加 --reload）
+cd ../backend && ../.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 \
+    --proxy-headers --forwarded-allow-ips='*'
+
+# 3) 開對外通道（免帳號，網址每次重啟會變）
+cloudflared tunnel --url http://127.0.0.1:8000
+# → https://xxx-xxx-xxx.trycloudflare.com
+```
+
+- 問答限流：每 IP 每 5 分鐘 10 則（`RENT_RATE_LIMIT` / `RENT_RATE_WINDOW` 可調），超量回罐頭訊息，避免外部流量燒 LLM 費用。
+- RAG 模式需家中 GPU box 的嵌入／重排服務可連通；GPU box 離線時可改 `RENT_CHAT_MODE=fullcontext`（只靠 LLM API）。
+- 需要固定網址時，改用具帳號的 Cloudflare Named Tunnel 或 Tailscale Funnel。

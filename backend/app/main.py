@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import defaultdict, deque
+from pathlib import Path
 from typing import Literal
 
 import json as _json
@@ -22,6 +24,7 @@ import json as _json
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.envfile import load_env
@@ -49,13 +52,38 @@ logger = logging.getLogger("rent.api")
 
 app = FastAPI(title="補貼查詢助手 API", version="0.1.0")
 
-# 本機開發：允許前端跨域。上線再收斂白名單。
+# 本機開發：允許前端跨域（上線同源服務靜態檔，前端不跨域，此設定僅影響外部呼叫者）。
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 對外開放時的濫用防護：問答每則都會燒 LLM tokens，故以來源 IP 限流。
+# 單行程記憶體滑動視窗（本服務為單 worker，夠用且免外部依賴）。
+RATE_LIMIT = int(os.environ.get("RENT_RATE_LIMIT", "10"))  # 每視窗每 IP 次數
+RATE_WINDOW = int(os.environ.get("RENT_RATE_WINDOW", "300"))  # 視窗秒數
+_hits: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _client_ip(request: Request) -> str:
+    # 經 Cloudflare Tunnel／反向代理時，真實來源在 XFF 第一段
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _rate_limited(request: Request) -> bool:
+    now = time.time()
+    seen = _hits[_client_ip(request)]
+    while seen and now - seen[0] > RATE_WINDOW:
+        seen.popleft()
+    if len(seen) >= RATE_LIMIT:
+        return True
+    seen.append(now)
+    return False
 
 # 全台 22 縣市（供前端下拉）；名稱須與規則表一致（未列名者引擎自動套「其餘縣（市）」）
 ALL_COUNTIES = [
@@ -155,7 +183,7 @@ def _canned(text: str):
 
 
 @app.post("/api/chat")
-def api_chat(payload: ChatIn) -> StreamingResponse:
+def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
     """NDJSON 串流：
     {"type":"understanding","intent":…,"fills":{…}}（理解 pass 有結果時先送）
     → {"type":"citations","citations":[...]} → {"type":"delta","text":"…"}×N
@@ -163,8 +191,17 @@ def api_chat(payload: ChatIn) -> StreamingResponse:
     離題／純自述在理解後即短路，不做檢索；理解 pass 失敗則退回單一查詢流程。
     """
     message = sanitize_input(payload.message)
+    limited = _rate_limited(request)
+    if limited:
+        logger.warning("限流：%s 於 %d 秒內超過 %d 次", _client_ip(request), RATE_WINDOW, RATE_LIMIT)
 
     def event_stream():
+        # 超量：以罐頭訊息回覆（維持 NDJSON 格式，前端照常顯示、不需特別處理錯誤碼）
+        if limited:
+            yield from _canned(
+                f"你問得有點快，請休息一下再問（每 {RATE_WINDOW // 60} 分鐘限 {RATE_LIMIT} 則）。"
+            )
+            return
         screen = screen_input(message)
         if screen.blocked:
             logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
@@ -328,3 +365,14 @@ def api_estimate(payload: CalcInput) -> CalcResult:
         result.ineligible_reasons or "無",
     )
     return result
+
+
+# 對外部署：同一個 port 服務前端建置產物（npm run build 後的 frontend/dist），
+# 前端 API 走同源 /api，免反向代理與 CORS。須掛在所有 /api 路由之後（"/" 會吃掉其餘路徑）。
+# 開發時 dist 不存在或不新鮮都無妨——前端仍走 vite dev server。
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+    logger.info("已掛載前端靜態檔：%s", FRONTEND_DIST)
+else:
+    logger.info("未掛載前端靜態檔（%s 不存在，開發模式請用 vite dev server）", FRONTEND_DIST)
