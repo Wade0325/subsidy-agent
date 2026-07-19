@@ -1,0 +1,108 @@
+"""生成端數字接地檢查：答案裡的金額與倍數，必須真的出自依據或試算結果。
+
+動機（實測）：使用者說「月收 4 萬」，模型卻在答案寫「2人家庭月收 8.4 萬」。
+補貼問答錯一個數字就是錯誤資訊，而 RAG 路徑的生成端原本沒有任何輸出驗證
+（fullcontext 路徑有 locate_quote 逐字驗證，RAG 路徑沒有對應機制）。
+
+難點是語料寫中文數字（「六萬一千一百三十七元」「一點三倍」），模型答案寫阿拉伯
+數字（「61,137元」「1.3倍」），直接字串比對會全部誤判，所以先做數字正規化。
+
+限制（重要）：答案是串流送出的，偵測到問題時字已經在使用者畫面上了，無法收回。
+這一層是**監控訊號**而非硬性攔截——會寫 warning 並在 done 事件回報，
+讓問題可被觀測與統計，而不是靜默發生。
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+
+logger = logging.getLogger("rent.verify")
+
+_CN_DIGIT = {
+    "零": 0, "〇": 0, "一": 1, "二": 2, "兩": 2, "三": 3, "四": 4,
+    "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+}
+_CN_UNIT = {"十": 10, "百": 100, "千": 1000}
+_CN_BIG = {"萬": 10**4, "億": 10**8}
+_CN_CHARS = "".join(list(_CN_DIGIT) + list(_CN_UNIT) + list(_CN_BIG) + ["點"])
+
+
+def _cn_section(text: str) -> int:
+    """轉換萬／億以下的一段中文數字，例如「六萬一千一百三十七」的「一千一百三十七」。"""
+    total = 0
+    current = 0
+    for ch in text:
+        if ch in _CN_DIGIT:
+            current = _CN_DIGIT[ch]
+        elif ch in _CN_UNIT:
+            total += (current or 1) * _CN_UNIT[ch]
+            current = 0
+    return total + current
+
+
+def cn_to_number(text: str) -> float | None:
+    """把一段純中文數字轉成數值；「一點三」→ 1.3、「六萬一千一百三十七」→ 61137。"""
+    if not text:
+        return None
+    if "點" in text:
+        whole, _, frac = text.partition("點")
+        base = _cn_section(whole) if whole else 0
+        digits = "".join(str(_CN_DIGIT[c]) for c in frac if c in _CN_DIGIT)
+        return float(f"{base}.{digits}") if digits else float(base)
+    total = 0
+    rest = text
+    for unit_char, scale in (("億", _CN_BIG["億"]), ("萬", _CN_BIG["萬"])):
+        if unit_char in rest:
+            head, _, rest = rest.partition(unit_char)
+            total += _cn_section(head) * scale
+    total += _cn_section(rest)
+    return float(total) if total else None
+
+
+def normalize_numbers(text: str) -> str:
+    """把文字中的中文數字統一轉成阿拉伯數字，供接地比對。"""
+    def repl(m: re.Match) -> str:
+        value = cn_to_number(m.group(0))
+        if value is None:
+            return m.group(0)
+        return f"{value:g}"
+
+    return re.sub(f"[{_CN_CHARS}]{{2,}}", repl, text)
+
+
+# 只驗「有單位」的數字：金額與倍數。條號、年份、人數不在此列——
+# 那些錯了不會直接造成金錢損失，且誤判率高。
+_AMOUNT = re.compile(r"([\d][\d,]*(?:\.\d+)?)\s*(元|倍)")
+
+
+def _values(text: str) -> set[tuple[float, str]]:
+    found = set()
+    for raw, unit in _AMOUNT.findall(normalize_numbers(text)):
+        try:
+            found.add((float(raw.replace(",", "")), unit))
+        except ValueError:
+            continue
+    return found
+
+
+def ungrounded_amounts(answer: str, sources: list[str]) -> list[str]:
+    """回傳答案中「找不到出處」的金額／倍數，全部有據則回空 list。"""
+    if not answer.strip():
+        return []
+    haystack = _values("\n".join(sources))
+    # 依據裡出現的數字，其常見換算（萬元、乘除）不追——只比對字面值，
+    # 寧可漏報也不要誤報，否則警告會被雜訊淹沒而失去監控價值。
+    return [
+        f"{value:g}{unit}"
+        for value, unit in sorted(_values(answer))
+        if (value, unit) not in haystack
+    ]
+
+
+def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
+    """檢查並記錄；回傳無出處的數字清單供上層回報。"""
+    bad = ungrounded_amounts(answer, sources)
+    if bad:
+        logger.warning("答案含無出處的數字：%s", "、".join(bad))
+    return bad

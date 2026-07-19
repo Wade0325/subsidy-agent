@@ -1,0 +1,57 @@
+"""生成端數字接地檢查測試。"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.chat.verify import cn_to_number, normalize_numbers, ungrounded_amounts
+
+SOURCES = [
+    "附表一 臺北市：一般 六萬一千一百三十七元；新婚或育有未成年子女家庭 七萬一千三百二十七元。",
+    "附表五 單身青年：一點二倍。新婚家庭，一百十四年十二月三十一日前登記結婚：一點三倍。",
+    "試算引擎結果：每月 6,500 元\n- 基礎金額：臺北市 第 2 級每月最高基礎補貼 = 5,000 元",
+]
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("六萬一千一百三十七", 61137),
+        ("七萬一千三百二十七", 71327),
+        ("一點三", 1.3),
+        ("一點二", 1.2),
+        ("五千", 5000),
+        ("三", 3),
+    ],
+)
+def test_中文數字轉換(text, expected):
+    assert cn_to_number(text) == expected
+
+
+def test_正規化把中文數字換成阿拉伯數字():
+    out = normalize_numbers("臺北市：一般 六萬一千一百三十七元")
+    assert "61137元" in out
+
+
+def test_有出處的數字不報警():
+    answer = "臺北市門檻 61,137 元，新婚加碼 1.3 倍，基礎 5,000 元，每月約 6,500 元。"
+    assert ungrounded_amounts(answer, SOURCES) == []
+
+
+def test_憑空生出的金額被抓出():
+    """回歸：實測模型曾在使用者說「月收 4 萬」時寫出「8.4 萬」。"""
+    answer = "你每月可領 9,999 元。"
+    assert ungrounded_amounts(answer, SOURCES) == ["9999元"]
+
+
+def test_倍數也在檢查範圍():
+    assert ungrounded_amounts("加碼 2.5 倍", SOURCES) == ["2.5倍"]
+
+
+def test_沒有單位的數字不檢查():
+    """條號、年份、人數錯了不直接造成金錢損失，且誤判率高，刻意不驗。"""
+    assert ungrounded_amounts("依第 4 點規定，家庭成員 2 人", SOURCES) == []
+
+
+def test_空答案不報警():
+    assert ungrounded_amounts("", SOURCES) == []

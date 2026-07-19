@@ -42,6 +42,7 @@ from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
 from app.chat.retrieve import retrieve_multi
 from app.chat.understand import understand
+from app.chat.verify import log_ungrounded
 from app.schemas.calc_io import CalcInput, CalcResult
 
 logging.basicConfig(
@@ -336,15 +337,23 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
             yield _ndjson({"type": "done", "generated": False})
             return
         emitted = False
+        answer = ""
         try:
             for delta in stream:
                 emitted = True
+                answer += delta
                 yield _ndjson({"type": "delta", "text": delta})
         except Exception as exc:  # noqa: BLE001 — 生成失敗不讓問答掛掉
             logger.warning("LLM 串流生成失敗：%s", exc)
             if not emitted:
                 yield _ndjson({"type": "delta", "text": template})
-        yield _ndjson({"type": "done", "generated": emitted})
+        # 數字接地檢查：答案裡的金額／倍數必須出自依據或試算結果。
+        # 串流已送出，無法收回，故僅作監控訊號回報（詳見 verify.py 的限制說明）。
+        ungrounded = log_ungrounded(answer, [h.chunk.text for h in hits] + notes) if answer else []
+        done = {"type": "done", "generated": emitted}
+        if ungrounded:
+            done["ungrounded"] = ungrounded
+        yield _ndjson(done)
 
     return StreamingResponse(event_stream(), media_type="application/x-ndjson")
 
