@@ -73,9 +73,11 @@ class OpenAICompatGenerator:
         )
         return data["choices"][0]["message"]["content"].strip()
 
-    def generate_stream(self, question: str, chunks: list[Chunk]) -> Iterator[str]:
+    def generate_stream(
+        self, question: str, chunks: list[Chunk], notes: list[str] | None = None
+    ) -> Iterator[str]:
         contexts = [f"{c.law_name} {c.ref}（{c.revised}）\n{c.text}" for c in chunks]
-        return self.stream_messages(build_generation_messages(question, contexts))
+        return self.stream_messages(build_generation_messages(question, contexts, notes))
 
     def stream_messages(
         self,
@@ -144,7 +146,9 @@ def get_generator() -> OpenAICompatGenerator | None:
     )
 
 
-def stream_answer(question: str, chunks: list[Chunk]) -> Iterator[str] | None:
+def stream_answer(
+    question: str, chunks: list[Chunk], notes: list[str] | None = None
+) -> Iterator[str] | None:
     """串流版：回傳文字片段疊代器；未設定 API key 回 None（呼叫端負責 fallback）。
 
     注意：疊代過程中的網路錯誤會在疊代時拋出，由呼叫端捕捉。
@@ -152,7 +156,7 @@ def stream_answer(question: str, chunks: list[Chunk]) -> Iterator[str] | None:
     generator = get_generator()
     if generator is None:
         return None
-    return generator.generate_stream(question, chunks)
+    return generator.generate_stream(question, chunks, notes)
 
 
 def chat_completion(
@@ -187,6 +191,56 @@ def chat_completion(
         return data["choices"][0]["message"]["content"].strip()
     except Exception as exc:  # noqa: BLE001
         logger.warning("chat_completion 失敗：%s", exc)
+        return None
+
+
+def chat_completion_tools(
+    messages: list[dict],
+    tools: list[dict],
+    model: str | None = None,
+    temperature: float = 0.0,
+    timeout: int = 60,
+) -> dict | None:
+    """帶工具定義的單次呼叫，回傳 assistant 訊息物件（可能含 tool_calls）。
+
+    與 chat_completion 的差別：回的是整個 message dict 而非 content 字串，
+    因為 agent 迴圈需要 tool_calls 與 content 兩者。未設 key 或失敗回 None。
+
+    parallel_tool_calls=True 是必要的：百煉預設每次回應只回「一個」tool call，
+    多面向問題會被迫拆成多輪往返。本專案三個工具都是唯讀、無副作用、彼此無依賴，
+    適合一次要求多個。
+    （https://help.aliyun.com/zh/model-studio/qwen-function-calling）
+
+    注意 tool_choice 一律不指定（等同 auto）：qwen3.7-plus 預設開思考模式，
+    而思考模式下只支援 tool_choice 為 auto/none，指定特定工具會直接報錯。
+    """
+    generator = get_generator()
+    if generator is None:
+        return None
+    body = json.dumps(
+        {
+            "model": model or generator.model,
+            "messages": messages,
+            "tools": tools,
+            "parallel_tool_calls": True,
+            "temperature": temperature,
+            "enable_thinking": _thinking_enabled(),
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        generator.base_url + "/chat/completions",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {generator.api_key}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            data = json.load(resp)
+        return data["choices"][0]["message"]
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("chat_completion_tools 失敗：%s", exc)
         return None
 
 
