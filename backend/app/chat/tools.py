@@ -138,6 +138,8 @@ class ToolContext:
     results: list[tuple[str, list[RetrievedChunk]]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     calls: list[str] = field(default_factory=list)
+    call_args: list[dict] = field(default_factory=list)  # 與 calls 等長；供評測與重複偵測
+    seen_chunks: set[str] = field(default_factory=set)  # 已回給模型看過的 chunk
 
     def _by_id(self) -> dict[str, RetrievedChunk]:
         """同一 chunk 可能被多個子查詢撈到，保留分數較高者作為代表。"""
@@ -201,6 +203,21 @@ def _tool_search_law(args: dict, ctx: ToolContext) -> str:
         # 主題分包零命中多半是主題猜錯，自動以全語料再試一次
         hits = retrieve_multi([query], rerank_query=query, topic=None, n=5)
     ctx.results.append((query, hits))
+
+    # 新穎率回饋：一條新東西都沒撈到時明講，讓模型改變策略而不是換句話再問一次。
+    # 硬上限（MAX_TOOL_CALLS）是最後的防呆；這裡是更早、更便宜的介入點。
+    fresh = [h for h in hits if h.chunk.id not in ctx.seen_chunks]
+    ctx.seen_chunks.update(h.chunk.id for h in hits)
+    if hits and not fresh:
+        logger.info("查詢 %r 未帶來新資料（全部已見過）", query)
+        return json.dumps(
+            {
+                "count": len(hits),
+                "note": "這次檢索沒有帶來任何新段落，全部都是先前已經看過的內容。"
+                "換句話重查同一件事不會有幫助——請改查別的面向，或依現有依據收工。",
+            },
+            ensure_ascii=False,
+        )
     return json.dumps(
         {
             "count": len(hits),
@@ -316,7 +333,25 @@ def _tool_get_meta() -> str:
 
 def dispatch(name: str, args: dict, ctx: ToolContext) -> str:
     """執行工具並回傳給模型的字串結果。未知工具與例外都轉成 error 字串。"""
+    # 完全相同的呼叫直接短路，不再打一次檢索／試算：模型重複同一個呼叫代表它卡住了，
+    # 再跑一次只會得到相同結果並繼續卡。明講「已經做過」比靜默重跑更能讓它改變策略。
+    signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+    previous = [
+        (n, json.dumps(a, sort_keys=True, ensure_ascii=False))
+        for n, a in zip(ctx.calls, ctx.call_args)
+    ]
     ctx.calls.append(name)
+    ctx.call_args.append(args if isinstance(args, dict) else {})
+    if signature in previous:
+        logger.info("重複的工具呼叫 %s%s，直接短路", name, args)
+        return json.dumps(
+            {
+                "error": "你已經用完全相同的參數呼叫過這個工具了",
+                "hint": "重複呼叫不會得到不同結果。請改查別的面向、改用別的工具，"
+                "或依現有資料收工。",
+            },
+            ensure_ascii=False,
+        )
     try:
         if name == "search_law":
             return _tool_search_law(args, ctx)
