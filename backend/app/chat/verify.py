@@ -47,9 +47,15 @@ def cn_to_number(text: str) -> float | None:
         return None
     if "點" in text:
         whole, _, frac = text.partition("點")
-        base = _cn_section(whole) if whole else 0
+        # 「點」不一定是小數點——「第三點」是條號、「五點五萬」的小數後還有位數單位。
+        # 兩種情形都回 None（不轉換），寧可漏判也不要產生錯誤數值。
+        if not frac or any(c in _CN_UNIT or c in _CN_BIG for c in frac):
+            return None
         digits = "".join(str(_CN_DIGIT[c]) for c in frac if c in _CN_DIGIT)
-        return float(f"{base}.{digits}") if digits else float(base)
+        if not digits:
+            return None
+        base = _cn_section(whole) if whole else 0
+        return float(f"{base}.{digits}")
     total = 0
     rest = text
     for unit_char, scale in (("億", _CN_BIG["億"]), ("萬", _CN_BIG["萬"])):
@@ -60,15 +66,25 @@ def cn_to_number(text: str) -> float | None:
     return float(total) if total else None
 
 
+def _plain(value: float) -> str:
+    """不用 %g：它對 ≥1e6 會輸出科學記號（1e+06），而下游的金額正則會從中
+    擷到「06元」＝6 元——正確引用被誤報為無出處，捏造的小額反而被漂白。"""
+    return format(value, "f").rstrip("0").rstrip(".")
+
+
+# 兩種情形要轉：兩字以上的中文數字串（六萬一千…），
+# 以及緊接金額/倍數單位的單字（「一倍」「三元」）——後者只有一個字，
+# 用 {2,} 會漏掉，導致有出處的「1倍」被誤報。
+_CN_RUN = re.compile(f"[{_CN_CHARS}]{{2,}}|[{_CN_CHARS}](?=[元倍])")
+
+
 def normalize_numbers(text: str) -> str:
     """把文字中的中文數字統一轉成阿拉伯數字，供接地比對。"""
     def repl(m: re.Match) -> str:
         value = cn_to_number(m.group(0))
-        if value is None:
-            return m.group(0)
-        return f"{value:g}"
+        return m.group(0) if value is None else _plain(value)
 
-    return re.sub(f"[{_CN_CHARS}]{{2,}}", repl, text)
+    return _CN_RUN.sub(repl, text)
 
 
 # 只驗「有單位」的數字：金額與倍數。條號、年份、人數不在此列——

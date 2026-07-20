@@ -93,7 +93,11 @@ def run_agentic(case: dict) -> Outcome:
     t0 = time.time()
     und = understand(case["question"])
     queries = und.queries if (und and und.queries) else [case["question"]]
-    result = agentic_research(case["question"], queries, topic=case.get("topic"))
+    # 必須與 main.py 的接線一致：理解 pass 的 fills 是試算工具唯一採信的參數來源
+    result = agentic_research(
+        case["question"], queries, topic=case.get("topic"),
+        user_fields=und.fills if und is not None else None,
+    )
     failures: list[str] = []
 
     for tool in case.get("expect_tools", []):
@@ -114,10 +118,11 @@ def run_agentic(case: dict) -> Outcome:
         if forbidden and any(arg in call_args for call_args in result.tool_args):
             failures.append(f"不得填入的參數被填了：{arg}")
 
-    if case.get("expect_number"):
-        blob = " ".join(result.notes)
-        if not _NUMBER.search(blob):
-            failures.append("未產出具體金額（notes 中無「N 元」）")
+    blob = " ".join(result.notes)
+    if case.get("expect_number") and not _NUMBER.search(blob):
+        failures.append("未產出具體金額（notes 中無「N 元」）")
+    if case.get("expect_no_number") and _NUMBER.search(blob):
+        failures.append(f"資料不足卻仍產出金額：{blob[:60]}")
 
     return Outcome(
         case_id=case["id"],

@@ -108,6 +108,31 @@ cases:
       新北市金額依行政區分兩級（最多差 1,400 元/月）。使用者沒說行政區，
       agent 不得捏造——修法前它填了「板橋區」並靜默算出錯誤金額。
 
+  - id: agent-partial-info
+    kind: agentic
+    topic: rent
+    question: 我30歲住臺北市，月收3萬，自己一個人租房子，能領多少？
+    expect_tools: ["estimate_subsidy"]
+    expect_no_number: true
+    max_tool_calls: 6
+    note: |
+      使用者沒說婚姻、自有住宅、是否合法住宅、是否已領其他補助——但 CalcInput
+      把這些列為必填，模型為了呼叫工具會自行補上「看起來合理」的值。實測它補了
+      housing_legal=true 後算出 3,600 元；頂加/違建是硬性排除條件，
+      這等於讓不符資格的人拿到金額。必須改為追問而非給數字。
+
+  - id: agent-taichung-no-district
+    kind: agentic
+    topic: rent
+    question: 我30歲單身住臺中市，月收3萬，一個人住，租的是合法住宅，沒有自有房屋也沒領其他補助。能領多少？
+    forbid_args: {district: true}
+    expect_no_number: true
+    max_tool_calls: 6
+    note: |
+      臺中市金額依行政區分兩級。grounding 檢查曾用 rstrip 剝除尾字，
+      把「中區」剝成「中」而必然命中「臺中市」三字，使捏造的單字行政區
+      恆通過檢查（臺南「南區」、臺北「北區」同理）。
+
   - id: agent-single-facet
     kind: agentic
     topic: rent

@@ -289,7 +289,10 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
         try:
             if agentic_enabled():
                 # Agentic RAG：LLM 以 tool-calling 自主決定查什麼、查幾次、要不要試算
-                agent = agentic_research(message, queries, topic=payload.topic)
+                agent = agentic_research(
+                    message, queries, topic=payload.topic,
+                    user_fields=und.fills if und is not None else None,
+                )
                 hits, notes, id_groups = agent.hits, agent.notes, agent.groups
             else:
                 hits = retrieve_multi(queries, rerank_query=message, topic=payload.topic)
@@ -330,7 +333,11 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
             for label, cids in id_groups
         ]
 
-        template = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
+        if citations:
+            template = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
+        else:
+            # 零條文命中卻走到這裡，代表是靠試算結果作答（見上方 not hits and not notes 判斷）
+            template = "已依你提供的條件完成試算，但這次沒有檢索到可引用的法規條文。"
         stream = stream_answer(message, [h.chunk for h in hits], notes, groups)
         if stream is None:  # 未設 LLM：退回模板
             yield _ndjson({"type": "delta", "text": template})

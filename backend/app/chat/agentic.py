@@ -85,13 +85,20 @@ def agentic_research(
     queries: list[str],
     topic: str | None = None,
     n: int = 6,
+    *,
+    user_fields: dict | None,
 ) -> AgentResult:
     """執行 agent 研究迴圈，回傳蒐集到的依據。
 
     queries 為理解 pass 改寫的查詢，僅在 agent 完全沒能檢索到東西時當保底用，
     確保最差情況不比一次性檢索差。
+
+    user_fields 為理解 pass 擷取的「使用者明確自述欄位」，是試算工具唯一採信的
+    參數來源——模型自行發明的欄位值一律不採用（見 tools._corroborate）。
+    刻意設為必要的具名參數：漏傳會讓試算靜默停擺（所有欄位都無從佐證），
+    寧可讓呼叫端直接報錯也不要安靜降級。理解 pass 失敗時明確傳 None。
     """
-    ctx = ToolContext(user_message=message, default_topic=topic)
+    ctx = ToolContext(user_message=message, default_topic=topic, user_fields=user_fields)
     hint = f"（前端目前的主題情境：{topic}，僅供參考，你仍可自行判斷）" if topic else ""
     messages: list[dict] = [
         {"role": "system", "content": _AGENT_PROMPT},

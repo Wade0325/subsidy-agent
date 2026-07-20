@@ -55,3 +55,27 @@ def test_沒有單位的數字不檢查():
 
 def test_空答案不報警():
     assert ungrounded_amounts("", SOURCES) == []
+
+
+@pytest.mark.parametrize("text", ["三點", "五點五萬"])
+def test_點不是小數點時不轉換(text):
+    """「第三點」是條號、「五點五萬」小數後還有位數單位——寧可漏判也不要算錯。"""
+    assert cn_to_number(text) is None
+
+
+def test_條號不被當成數字破壞():
+    assert normalize_numbers("依第三點辦理") == "依第三點辦理"
+
+
+def test_大額不使用科學記號():
+    """回歸：%g 對 1e6 以上輸出「1e+06」，下游正則會從中擷到「06元」＝6 元，
+    導致正確引用被誤報、捏造的小額反被漂白。"""
+    assert normalize_numbers("補助上限一百萬元") == "補助上限1000000元"
+    assert ungrounded_amounts("可領 1,000,000 元", ["補助上限一百萬元"]) == []
+    assert ungrounded_amounts("可領 6 元", ["補助上限一百萬元"]) == ["6元"]
+
+
+def test_單字中文數字緊接單位時要轉換():
+    """回歸：{2,} 會漏掉「一倍」「三元」這種單字寫法，製造假警報。"""
+    assert normalize_numbers("以一倍計") == "以1倍計"
+    assert ungrounded_amounts("加碼 1 倍", ["以一倍計"]) == []

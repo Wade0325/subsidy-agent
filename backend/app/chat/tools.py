@@ -134,6 +134,7 @@ class ToolContext:
     """一次 agent 迴圈共用的狀態：按子查詢分組累積檢索結果與工具觀察。"""
 
     user_message: str = ""  # grounding 檢查用：驗證參數值確實出自使用者原話
+    user_fields: dict | None = None  # 理解 pass 擷取的使用者自述欄位；None＝該 pass 失敗
     default_topic: str | None = None
     results: list[tuple[str, list[RetrievedChunk]]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -192,8 +193,10 @@ def _tool_search_law(args: dict, ctx: ToolContext) -> str:
     if not query:
         return json.dumps({"error": "query 不可為空"}, ensure_ascii=False)
     topic = args.get("topic")
-    if topic not in TOPICS:
-        topic = None  # 模型給了無效主題就退回全語料，別讓整次檢索空手而歸
+    # 先驗型別再比對：模型偶爾會回 topic=["rent"]，對 dict 做 in 會因不可雜湊而拋錯，
+    # 被 dispatch 接成工具錯誤，整次檢索空手而歸——與「退回全語料」的原意相反。
+    if not isinstance(topic, str) or topic not in TOPICS:
+        topic = None
     # 以「子查詢自己」重排，不用使用者的完整原始問題：agent 每次呼叫是一個有獨立
     # 意圖的子問題，拿全域問題重排等於抵銷 agent 拆解問題的意義——實測「附表四
     # 每月租金補貼金額上限」以子查詢重排排第 1（0.9988），以完整原始問題重排則
@@ -236,21 +239,60 @@ def _tool_search_law(args: dict, ctx: ToolContext) -> str:
 
 
 def _grounded(value: str, message: str) -> bool:
-    """參數值是否確實出自使用者原話（容許省略「區」字，如「板橋」→「板橋區」）。"""
+    """字串參數是否確實出自使用者原話（容許省略行政區尾字，如「板橋」→「板橋區」）。
+
+    只剝一個尾字且要求剩餘至少兩字。用 rstrip 會把「中區」剝成「中」、「南區」剝成
+    「南」，而這個單字必然出現在縣市名裡（臺中市／臺南市），使檢查恆為真——
+    臺中市與臺南市正是金額依行政區分級的縣市，等於這道防線對單字行政區完全失效。
+    """
     value = value.strip()
-    return bool(value) and (value in message or value.rstrip("區市鄉鎮") in message)
+    if not value:
+        return False
+    if value in message:
+        return True
+    short = value[:-1] if value[-1] in "區市鄉鎮" else value
+    return len(short) >= 2 and short in message
+
+
+def _corroborate(args: dict, ctx: ToolContext) -> tuple[dict, list[str]]:
+    """只保留使用者確實自述過的欄位，回傳 (過濾後參數, 被捨棄的欄位)。
+
+    為什麼需要這道關卡：`CalcInput` 有六個必填欄位，模型為了能呼叫工具**一定得填**，
+    即使使用者從沒提過。實測「我30歲住臺北市，月收3萬，自己一個人租房子，能領多少？」
+    模型自行補上 married=false、owns_home=false、housing_legal=true、
+    other_housing_subsidy=false，然後自信地算出 3,600 元。其中 housing_legal 尤其危險
+    ——頂加、違建、無房屋稅籍在台灣租屋市場很常見，那是硬性排除條件，
+    假設成「符合」會讓根本不符資格的人拿到一個金額。
+
+    權威來源是理解 pass（understand.py）的 fills：它是專門負責「使用者明確自述了什麼」
+    的元件，有欄位白名單、逐欄型別驗證，以及「詢問制度句中的數字絕不擷取」的提示規則。
+    模型在工具參數裡自行發明的值，一律不採信。
+    """
+    if ctx.user_fields is None:
+        # 理解 pass 失敗代表沒有任何可佐證的依據。此時寧可不試算（使用者仍會拿到
+        # 法規面向的回答），也不要輸出一個無法驗證的金額。
+        return {}, ["<理解 pass 無結果，無法佐證任何欄位>"]
+    kept: dict = {}
+    dropped: list[str] = []
+    for field_name, value in args.items():
+        if field_name in ctx.user_fields:
+            kept[field_name] = ctx.user_fields[field_name]  # 以使用者自述為準
+        elif field_name in ("county", "district") and isinstance(value, str) and _grounded(
+            value, ctx.user_message
+        ):
+            kept[field_name] = value  # 字面出現在原話中即可採信
+        else:
+            dropped.append(field_name)
+    # 使用者說過但模型漏填的欄位一併補上（例如模型忘了帶 newlywed）
+    for field_name, value in ctx.user_fields.items():
+        kept.setdefault(field_name, value)
+    return kept, dropped
 
 
 def _tool_estimate_subsidy(args: dict, ctx: ToolContext) -> str:
-    args = dict(args)
-    # grounding 檢查：模型會替使用者沒說過的欄位捏造「看起來合理」的值。實測使用者
-    # 只說「新北市」，模型自行填入 district=板橋區；新北市金額依行政區分兩級，
-    # 這會靜默算出差 480 元/月的錯誤金額。提示與 schema 都只是機率性防護，
-    # 這道確定性檢查才是唯一保證。
-    district = args.get("district")
-    if isinstance(district, str) and district and not _grounded(district, ctx.user_message):
-        logger.warning("捨棄未出現在使用者輸入中的 district=%s（疑為捏造）", district)
-        args["district"] = None
+    args, dropped = _corroborate(args, ctx)
+    if dropped:
+        logger.warning("捨棄未經使用者自述的試算欄位：%s", "、".join(dropped))
 
     rules = latest_ruleset()
     county_rule = rules.county(str(args.get("county") or ""))
@@ -272,9 +314,10 @@ def _tool_estimate_subsidy(args: dict, ctx: ToolContext) -> str:
         missing = sorted({str(e["loc"][0]) if e["loc"] else "?" for e in exc.errors()})
         return json.dumps(
             {
-                "error": "欄位不足或無效，無法試算",
+                "error": "使用者尚未提供足夠資料，無法試算",
                 "missing_fields": missing,
-                "hint": "請改為向使用者追問這些欄位，不要自行假設數值",
+                "hint": "這些欄位使用者沒有明確說過。請在回答中向使用者追問，"
+                "不要自行假設數值，也不要改用法規條文推算金額。",
             },
             ensure_ascii=False,
         )

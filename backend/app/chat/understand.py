@@ -36,6 +36,14 @@ _FIELD_VALIDATORS = {
     "monthly_income_total": lambda v: isinstance(v, int) and 0 <= v <= 10_000_000,
     "owns_home": lambda v: isinstance(v, bool),
     "housing_legal": lambda v: isinstance(v, bool),
+    # 以下欄位前端問卷不從 fills 取用（其 collectLlmFills 是白名單），但 agentic
+    # 的試算工具以本 pass 的輸出作為「使用者確實說過什麼」的唯一權威來源，
+    # 故必須涵蓋所有會影響資格與金額的欄位，否則合法的自述會被誤判為未提供。
+    "newlywed": lambda v: isinstance(v, bool),
+    "marriage_after_115": lambda v: isinstance(v, bool),
+    "has_post_115_newborn": lambda v: isinstance(v, bool),
+    "other_housing_subsidy": lambda v: isinstance(v, bool),
+    "income_below_threshold": lambda v: isinstance(v, bool),
 }
 
 SYSTEM_PROMPT = (
@@ -52,7 +60,13 @@ SYSTEM_PROMPT = (
     "age(整數)、married(布林；明確已婚/未婚才填)、num_children(整數)、"
     'disadvantage("none"/"mid_low_income"/"low_income")、social_disadvantage(布林)、'
     "household_size(整數)、monthly_income_total(整數，元)、owns_home(布林)、"
-    "housing_legal(布林)。\n\n"
+    "housing_legal(布林；明確說『合法住宅』才填 true，說頂加/違建/沒稅籍/不確定填 false)、"
+    "newlywed(布林；明確說 2 年內新婚才填)、marriage_after_115(布林；115/1/1 後登記結婚)、"
+    "has_post_115_newborn(布林；115/1/1 後出生之新生兒)、"
+    "other_housing_subsidy(布林；是否正領社宅/包租代管等其他住宅補助)、"
+    "income_below_threshold(布林；使用者只說所得『有沒有超過門檻』而未給金額時填)。\n"
+    "再強調一次：這些欄位只收使用者「明確講出來」的內容。沒講就不要放進 fills，"
+    "不可用常識推測（例如沒提是否合法住宅就不能假設合法、沒提婚姻就不能假設未婚）。\n\n"
     "need_retrieval：intent 為 question/mixed 且與租屋/租補/長照/職涯補助相關時為 true。\n"
     "queries：need_retrieval 為 true 時，把問題改寫成 1~3 條適合檢索法規的查詢"
     "（使用法規用語，如「長者 年齡 資格 加碼」而非口語）。\n\n"

@@ -98,6 +98,14 @@ def build_generation_messages(
     來源編號維持全域一致，故 [n] 引用不受分組影響。None 則平鋪（非 agentic 路徑）。
     """
     numbered = [f"[來源 {i + 1}]\n{c}" for i, c in enumerate(contexts)]
+    if not contexts:
+        # 零條文命中但有試算結果時，空的【資料】會與系統規則 4「查無依據要明說
+        # 查無相關規定」衝突，模型可能因此丟掉已經算出的金額。明講狀況並指示
+        # 依試算結果作答。
+        numbered = [
+            "（本次未檢索到法規條文。若下方有【系統試算結果】，"
+            "請依其金額與計算式作答，並說明未附法規條文出處。）"
+        ]
     if groups:
         blocks = []
         for label, nums in groups:
