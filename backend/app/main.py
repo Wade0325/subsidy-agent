@@ -42,7 +42,7 @@ from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
 from app.chat.retrieve import retrieve_multi
 from app.chat.understand import understand
-from app.chat.verify import log_ungrounded
+from app.chat.verify import log_ungrounded, stream_grounded
 from app.schemas.calc_io import CalcInput, CalcResult
 
 logging.basicConfig(
@@ -334,10 +334,15 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
             yield _ndjson({"type": "delta", "text": template})
             yield _ndjson({"type": "done", "generated": False})
             return
+        # 依據要含法規名：答案的「參考來源」會寫出法規全名，而「三百億元中央擴大
+        # 租金補貼專案計畫」裡的「三百億元」會被金額正則擷到，只給內文會誤報。
+        sources = [f"{h.chunk.law_name} {h.chunk.ref}\n{h.chunk.text}" for h in hits]
         emitted = False
         answer = ""
         try:
-            for delta in stream:
+            # 逐句強制數字接地：模型可引述法規裡的金額，但不得產生新的數字
+            # （算術結果必然不在條文中），含無出處金額的句子直接不送出。
+            for delta in stream_grounded(stream, sources):
                 emitted = True
                 answer += delta
                 yield _ndjson({"type": "delta", "text": delta})
@@ -345,11 +350,7 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
             logger.warning("LLM 串流生成失敗：%s", exc)
             if not emitted:
                 yield _ndjson({"type": "delta", "text": template})
-        # 數字接地檢查：答案裡的金額／倍數必須出自依據或試算結果。
-        # 串流已送出，無法收回，故僅作監控訊號回報（詳見 verify.py 的限制說明）。
-        # 依據要含法規名：答案的「參考來源」會寫出法規全名，而「三百億元中央擴大
-        # 租金補貼專案計畫」裡的「三百億元」會被金額正則擷到，只給內文會誤報。
-        sources = [f"{h.chunk.law_name} {h.chunk.ref}\n{h.chunk.text}" for h in hits]
+        # 送出的內容已逐句過濾過，這裡再驗一次作為監控訊號（理應恆為空）
         ungrounded = log_ungrounded(answer, sources) if answer else []
         done = {"type": "done", "generated": emitted}
         if ungrounded:

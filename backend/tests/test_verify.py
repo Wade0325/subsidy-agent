@@ -94,3 +94,43 @@ def test_概數不得漂白捏造金額():
     sources = ["補助金額為數千元不等"]
     assert normalize_numbers(sources[0]) == "補助金額為數千元不等"
     assert ungrounded_amounts("你每月可領 1,000 元", sources) == ["1000元"]
+
+
+# ---------- 串流逐句強制接地 ----------
+
+LAW = ["三百億元中央擴大租金補貼專案計畫作業規定 附表四\n新北市（板橋區…）：五千元／四千元／二千四百元。",
+       "同規定 附表五\n單身青年：一點二倍。"]
+
+
+def _run(chunks, sources=LAW):
+    from app.chat.verify import stream_grounded
+    return "".join(stream_grounded(iter(chunks), sources))
+
+
+def test_引述法規金額照常送出():
+    out = _run(["新北市板橋等區第三級上限為 2,400 元", "，單身青年加碼 1.2 倍。"])
+    assert "2,400 元" in out and "1.2 倍" in out
+    assert "略去" not in out
+
+
+def test_模型自行算出的金額整句被攔下():
+    """2,400 與 1.2 在條文中，2,880 不在——算術結果必然不在法規原文裡。"""
+    out = _run(["上限 2,400 元。", "所以你每月可領 2,880 元。"])
+    assert "2,400 元" in out
+    assert "2,880" not in out
+    assert "試算問卷" in out  # 結尾附上說明
+
+
+def test_跨delta的句子仍被正確切分():
+    out = _run(["你每月", "可領 2,8", "80 元。", "加碼 1.2 倍。"])
+    assert "2,880" not in out and "1.2 倍" in out
+
+
+def test_沒有金額的句子不受影響():
+    out = _run(["申請時應檢附申請書與租賃契約影本。"])
+    assert out == "申請時應檢附申請書與租賃契約影本。"
+
+
+def test_全部有據時不附加說明():
+    out = _run(["上限 2,400 元。"])
+    assert "略去" not in out and "試算問卷" not in out

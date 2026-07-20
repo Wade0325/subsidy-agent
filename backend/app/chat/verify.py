@@ -144,3 +144,52 @@ def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
     if bad:
         logger.warning("答案含無出處的數字：%s", "、".join(bad))
     return bad
+
+
+_SENTENCE_END = "。！？\n"
+
+SUPPRESSED_NOTE = (
+    "\n\n（本回答中有部分金額無法從引用的法規條文直接佐證，已略去。"
+    "精確金額請使用本站的試算問卷，它會逐題確認你的條件後以確定性規則計算。）"
+)
+
+
+def stream_grounded(stream, sources: list[str]):
+    """逐句過濾串流輸出：含「無出處金額」的句子不送給使用者。
+
+    這是把數字接地從「監控」升級成「強制」的關鍵——LLM 可以**引述**法規裡的
+    金額（附表四寫「二千四百元」，答案寫「2,400 元」算有據），但不能**產生**
+    新的數字。算術結果在定義上不會出現在法規原文裡（2,400 × 1.2 = 2,880，
+    而 2,880 不在任何條文中），所以「模型自己算了」是機械可偵測的。
+
+    逐句而非逐段：中文句子短，緩衝一句對體感影響小，但足以在送出前判斷。
+    句子被丟棄時不做改寫（改寫等於再讓 LLM 產生內容），只在結尾附上說明。
+    """
+    buf = ""
+    suppressed = 0
+
+    def check(sentence: str) -> str | None:
+        nonlocal suppressed
+        bad = ungrounded_amounts(sentence, sources)
+        if not bad:
+            return sentence
+        suppressed += 1
+        logger.warning("略去含無出處金額的句子（%s）：%s", "、".join(bad), sentence.strip()[:60])
+        return None
+
+    for delta in stream:
+        buf += delta
+        while True:
+            idx = next((i for i, ch in enumerate(buf) if ch in _SENTENCE_END), None)
+            if idx is None:
+                break
+            sentence, buf = buf[: idx + 1], buf[idx + 1 :]
+            kept = check(sentence)
+            if kept:
+                yield kept
+    if buf.strip():
+        kept = check(buf)
+        if kept:
+            yield kept
+    if suppressed:
+        yield SUPPRESSED_NOTE
