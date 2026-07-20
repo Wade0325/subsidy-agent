@@ -33,7 +33,11 @@ from app.chat.tools import TOOL_SPECS, ToolContext, dispatch
 logger = logging.getLogger("rent.agentic")
 
 MAX_STEPS = 6  # 模型回合上限（含最後一次不帶工具的回合）
-MAX_TOOL_CALLS = 8  # 總工具呼叫上限，擋住模型反覆查同一件事
+# 兩種工具的成本差三個數量級：search_law 要打遠端嵌入＋重排（實測 8–13 秒），
+# 規則查詢只是本地讀 yaml（毫秒）。共用一個額度會讓便宜的呼叫吃掉檢索能力，
+# 實測 agent 因此撞上限而完全沒檢索，故分開計。
+MAX_SEARCHES = 6  # search_law 次數上限（真正的 over-search 防線）
+MAX_TOOL_CALLS = 20  # 總呼叫上限，純粹防無窮迴圈
 
 _AGENT_PROMPT = (
     "你是台灣補貼查詢助手（租金補貼、長照十年計畫3.0、職涯補助〔產業新尖兵計畫、"
@@ -41,13 +45,17 @@ _AGENT_PROMPT = (
     "可用工具：\n"
     "- search_law：檢索法規條文（規則與依據）。問題含多個面向（資格、加碼、應備文件、"
     "期限…）時，請針對每個面向分別呼叫一次，不要把所有面向塞進同一條查詢。\n"
+    "- get_amount_limit：查某縣市／行政區／級距的每月上限，可帶加碼類別取得加碼後金額。\n"
+    "- get_bonus_multiplier：查附表五的加碼倍數。\n"
+    "- get_income_threshold：查附表一的所得基準。\n"
     "- get_meta：查可用主題、規則版本與縣市清單。不確定問題屬於哪個補助主題時先呼叫它。\n\n"
     "工具使用規則（重要）：\n"
-    "1. 使用者問「我能領多少錢」這類個案金額問題時，**不要自行推算金額**。"
-    "本站的金額由問卷流程逐題確認後以確定性引擎計算；你的任務是查出「金額是依哪些"
-    "條件如何決定的」，讓後續階段能告訴使用者需要補哪些資料。"
-    "絕對不要用條文裡的數字去套使用者的情況得出一個金額。\n"
-    "2. 同一個面向查過一次就夠了；換句話重查同一件事只會浪費預算。\n\n"
+    "1. 需要具體數字（金額上限、加碼倍數、所得基準）時，**一律用上面的規則查詢工具取值**，"
+    "不要自己從條文裡讀、更不要自己做乘法——這些工具讀的是已與法規原文對帳過的規則表。\n"
+    "2. 這些工具的參數是「法規座標」（縣市、行政區、級距、加碼類別），"
+    "不是使用者的個人資料。你**不能**判定使用者屬於哪一級、符合哪種加碼、是否具備資格"
+    "——那是個案判定，由問卷流程逐題確認後以確定性引擎處理。你只回答「規則是什麼」。\n"
+    "3. 同一個面向查過一次就夠了；換句話重查同一件事只會浪費預算。\n\n"
     "工作方式：一次可以要求多個工具呼叫；看到結果後自行判斷還缺什麼、是否要再查。"
     "覺得依據已足以回答時，就不要再呼叫工具，直接用一句話說明你蒐集到哪些面向即可"
     "（實際的回答由後續階段產生，你不需要寫出完整答案）。\n\n"
@@ -59,6 +67,7 @@ _AGENT_PROMPT = (
 class AgentResult:
     hits: list[RetrievedChunk]  # RRF 融合後的單一有序清單，供引用編號
     groups: list[tuple[str, list[str]]]  # [(子查詢, [chunk id])]，供生成階段分組呈現
+    rule_facts: list[str]  # 規則座標工具查得的事實（法規層級，非個案試算）
     steps: int
     calls: list[str]
 
@@ -111,7 +120,11 @@ def agentic_research(
         for call in tool_calls:
             fn = call.get("function") or {}
             name = fn.get("name") or ""
-            if len(ctx.calls) >= MAX_TOOL_CALLS:
+            over_budget = (
+                len(ctx.calls) >= MAX_TOOL_CALLS
+                or (name == "search_law" and ctx.calls.count("search_law") >= MAX_SEARCHES)
+            )
+            if over_budget:
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call.get("id"),
@@ -144,4 +157,7 @@ def agentic_research(
         "agent 完成：%d 步、工具 %s、命中 %d 條（%d 個面向）",
         steps, ctx.calls or "無", len(hits), len(groups),
     )
-    return AgentResult(hits=hits, groups=groups, steps=steps, calls=ctx.calls)
+    return AgentResult(
+        hits=hits, groups=groups, rule_facts=ctx.rule_facts,
+        steps=steps, calls=ctx.calls,
+    )

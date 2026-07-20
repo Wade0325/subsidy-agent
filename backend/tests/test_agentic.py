@@ -136,7 +136,7 @@ def test_工具呼叫次數上限(monkeypatch):
 
     monkeypatch.setattr(agentic, "chat_completion_tools", always_search)
     result = agentic.agentic_research("問題", ["備援查詢"])
-    assert len(result.calls) <= agentic.MAX_TOOL_CALLS
+    assert result.calls.count("search_law") <= agentic.MAX_SEARCHES
     assert result.steps <= agentic.MAX_STEPS
 
 
@@ -165,3 +165,51 @@ def test_無效topic型別退回全語料而非整次失敗(monkeypatch):
     ctx = tools.ToolContext()
     out = json.loads(tools.dispatch("search_law", {"query": "資格", "topic": ["rent"]}, ctx))
     assert "error" not in out and seen == [None]  # 退回全語料
+
+
+# ---------- 規則座標工具（參數不得是使用者屬性） ----------
+
+def test_規則工具參數皆為法規座標():
+    """介面層的保證：工具 schema 裡不能出現任何使用者屬性欄位，
+    否則模型又會為了湊必填參數而捏造使用者事實。"""
+    user_attributes = {
+        "married", "newlywed", "age", "owns_home", "housing_legal",
+        "other_housing_subsidy", "monthly_income_total", "income_below_threshold",
+        "household_size", "disadvantage", "social_disadvantage",
+    }
+    for spec in tools.TOOL_SPECS:
+        params = set(spec["function"]["parameters"].get("properties", {}))
+        leaked = params & user_attributes
+        assert not leaked, f"{spec['function']['name']} 的參數含使用者屬性：{leaked}"
+
+
+def test_金額上限查詢的乘法由工具完成():
+    """模型不得自己做乘法——它自己算的數字會被生成端接地檢查擋下。"""
+    ctx = tools.ToolContext()
+    out = json.loads(tools.dispatch(
+        "get_amount_limit",
+        {"county": "新北市", "level": 3, "district": "板橋區", "bonus_category": "single_youth"},
+        ctx,
+    ))
+    assert out["base_amount"] == 2400 and out["multiplier"] == 1.2
+    assert out["amount_with_bonus"] == 2880
+    assert ctx.rule_facts and "2,880" in ctx.rule_facts[0]
+
+
+def test_分區縣市未指定行政區時要求補齊():
+    ctx = tools.ToolContext()
+    out = json.loads(tools.dispatch("get_amount_limit", {"county": "新北市", "level": 3}, ctx))
+    assert out.get("missing_fields") == ["district"] and ctx.rule_facts == []
+
+
+def test_育兒加碼缺子女數時要求補齊():
+    ctx = tools.ToolContext()
+    out = json.loads(tools.dispatch("get_bonus_multiplier", {"category": "child_before_115"}, ctx))
+    assert out.get("missing_fields") == ["num_children"]
+
+
+def test_所得基準查詢():
+    ctx = tools.ToolContext()
+    out = json.loads(tools.dispatch(
+        "get_income_threshold", {"county": "臺北市", "household_type": "married_or_child"}, ctx))
+    assert out["threshold"] == 71327

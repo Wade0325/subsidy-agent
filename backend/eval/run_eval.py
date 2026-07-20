@@ -96,9 +96,10 @@ def run_agentic(case: dict) -> Outcome:
         if tool not in result.calls:
             failures.append(f"未呼叫 {tool}")
 
-    cap = case.get("max_tool_calls")
-    if cap is not None and len(result.calls) > cap:
-        failures.append(f"工具呼叫 {len(result.calls)} 次 > 上限 {cap}（over-search）")
+    cap = case.get("max_searches")
+    searches = result.calls.count("search_law")
+    if cap is not None and searches > cap:
+        failures.append(f"檢索 {searches} 次 > 上限 {cap}（over-search）")
 
     expected = case.get("expect_refs", [])
     if expected:

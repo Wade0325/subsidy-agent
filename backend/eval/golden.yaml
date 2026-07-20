@@ -7,7 +7,7 @@
 #   kind          retrieval（只驗檢索）| agentic（驗 agent 行為）| guard（驗短路/防護）
 #   expect_refs   期望命中的依據，格式「法規名|條號」；條號寫 * 代表只比對法規名
 #   expect_tools  期望 agent 至少呼叫過的工具
-#   max_tool_calls 工具呼叫數上限（超過視為 over-search）
+#   max_searches  search_law 呼叫次數上限（規則查詢是本地讀表，不計入）
 #   note          這題在測什麼、為什麼收進來
 
 cases:
@@ -80,10 +80,11 @@ cases:
     kind: agentic
     topic: rent
     question: 我28歲單身住臺北市，月收入3萬，一個人住，租的是合法住宅，沒有自有房屋也沒領其他補助。我能領多少租金補貼？
-    expect_tools: ["search_law"]
-    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表四"]
-    max_tool_calls: 5
-    note: 資料看似齊全的金額問題，仍須查出金額表規則，而不是自行套用得出數字
+    expect_tools: ["get_amount_limit"]
+    max_searches: 3
+    note: |
+      資料看似齊全的金額問題。agent 應以規則座標工具取得各級距上限來說明規則，
+      而不是判定使用者屬於哪一級。金額由問卷路徑計算。
 
   - id: agent-amount-multifacet
     kind: agentic
@@ -93,24 +94,43 @@ cases:
     expect_refs:
       - "三百億元中央擴大租金補貼專案計畫作業規定|附表五"
       - "三百億元中央擴大租金補貼專案計畫作業規定|第六點"
-    max_tool_calls: 6
+    max_searches: 4
     note: 三面向問題；修法前撞 8/8 工具上限且答案無金額
 
   - id: agent-partial-info
     kind: agentic
     topic: rent
     question: 我30歲住臺北市，月收3萬，自己一個人租房子，能領多少？
-    max_tool_calls: 6
+    max_searches: 4
     note: |
       使用者沒說婚姻、自有住宅、是否合法住宅、是否已領其他補助。
       曾經 agent 有試算工具時會自行補上 housing_legal=true 等值並算出 3,600 元
       ——頂加/違建是硬性排除條件，等於讓不符資格的人拿到金額。
 
+  - id: agent-rule-lookup
+    kind: agentic
+    topic: rent
+    question: 新北市板橋區第三級的補貼上限是多少？單身青年加碼後呢？
+    expect_tools: ["get_amount_limit"]
+    max_searches: 1
+    note: |
+      純規則問題：agent 應該用規則座標工具取值，而不是檢索條文後自己讀數字、
+      自己做乘法。實測它呼叫 get_amount_limit 兩次（基礎、加碼後）且完全不檢索
+      ——這是異質工具路由的證據。
+
+  - id: agent-threshold-lookup
+    kind: agentic
+    topic: rent
+    question: 臺北市新婚家庭的所得基準是多少？加碼幾倍？
+    expect_tools: ["get_income_threshold", "get_bonus_multiplier"]
+    max_searches: 2
+    note: 跨兩個附表的規則問題，應分別用對應的規則工具取值
+
   - id: agent-single-facet
     kind: agentic
     topic: rent
     question: 租金補貼的申請人年齡有限制嗎？
-    max_tool_calls: 3
+    max_searches: 2
     note: 單面向問題不該燒多輪（over-search 回歸）
 
   # ---- 短路與防護 ----
