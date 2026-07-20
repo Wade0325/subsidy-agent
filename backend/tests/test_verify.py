@@ -79,3 +79,18 @@ def test_單字中文數字緊接單位時要轉換():
     """回歸：{2,} 會漏掉「一倍」「三元」這種單字寫法，製造假警報。"""
     assert normalize_numbers("以一倍計") == "以1倍計"
     assert ungrounded_amounts("加碼 1 倍", ["以一倍計"]) == []
+
+
+@pytest.mark.parametrize("text", ["一二三", "三五萬", "一兩萬"])
+def test_相鄰數字字元不轉換(text):
+    """「數千」「上百」這類概數與列舉不是合法中文數字寫法；
+    原本會靜默取最後一個數字，讓概數變成確切金額。"""
+    assert cn_to_number(text) is None
+
+
+def test_概數不得漂白捏造金額():
+    """回歸：依據寫「數千元」被轉成「1000元」後，模型捏造的「可領 1,000 元」
+    會被判定為有出處——這種漂白比漏報危險得多。"""
+    sources = ["補助金額為數千元不等"]
+    assert normalize_numbers(sources[0]) == "補助金額為數千元不等"
+    assert ungrounded_amounts("你每月可領 1,000 元", sources) == ["1000元"]

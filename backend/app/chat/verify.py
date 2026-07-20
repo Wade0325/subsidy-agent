@@ -28,17 +28,26 @@ _CN_BIG = {"萬": 10**4, "億": 10**8}
 _CN_CHARS = "".join(list(_CN_DIGIT) + list(_CN_UNIT) + list(_CN_BIG) + ["點"])
 
 
-def _cn_section(text: str) -> int:
-    """轉換萬／億以下的一段中文數字，例如「六萬一千一百三十七」的「一千一百三十七」。"""
+def _cn_section(text: str) -> int | None:
+    """轉換萬／億以下的一段中文數字，例如「六萬一千一百三十七」的「一千一百三十七」。
+
+    相鄰兩個數字字元（「一二三」「三五萬」「一兩萬」）不是合法的中文數字寫法，
+    多半是「數千」「上百」這類概數或列舉。原本的寫法會靜默取最後一個數字
+    （「一二三」→3、「三五萬」→50000），導致依據裡的「數千元」被正規化成
+    「1000元」，模型捏造的「每月可領 1,000 元」反而被判定為有出處。
+    這種漂白比漏判危險得多，故遇到就回 None 不轉換。
+    """
     total = 0
-    current = 0
+    current: int | None = None
     for ch in text:
         if ch in _CN_DIGIT:
+            if current is not None:
+                return None  # 連續數字字元，非合法寫法
             current = _CN_DIGIT[ch]
         elif ch in _CN_UNIT:
-            total += (current or 1) * _CN_UNIT[ch]
-            current = 0
-    return total + current
+            total += (current if current is not None else 1) * _CN_UNIT[ch]
+            current = None
+    return total + (current or 0)
 
 
 def cn_to_number(text: str) -> float | None:
@@ -55,14 +64,22 @@ def cn_to_number(text: str) -> float | None:
         if not digits:
             return None
         base = _cn_section(whole) if whole else 0
+        if base is None:
+            return None
         return float(f"{base}.{digits}")
     total = 0
     rest = text
     for unit_char, scale in (("億", _CN_BIG["億"]), ("萬", _CN_BIG["萬"])):
         if unit_char in rest:
             head, _, rest = rest.partition(unit_char)
-            total += _cn_section(head) * scale
-    total += _cn_section(rest)
+            section = _cn_section(head)
+            if section is None:
+                return None
+            total += section * scale
+    section = _cn_section(rest)
+    if section is None:
+        return None
+    total += section
     return float(total) if total else None
 
 
@@ -73,9 +90,14 @@ def _plain(value: float) -> str:
 
 
 # 兩種情形要轉：兩字以上的中文數字串（六萬一千…），
-# 以及緊接金額/倍數單位的單字（「一倍」「三元」）——後者只有一個字，
+# 以及緊接金額/倍數單位的單一「數字」（「一倍」「三元」）——後者只有一個字，
 # 用 {2,} 會漏掉，導致有出處的「1倍」被誤報。
-_CN_RUN = re.compile(f"[{_CN_CHARS}]{{2,}}|[{_CN_CHARS}](?=[元倍])")
+#
+# 單字規則刻意只收數字（一～九），不收位數單位（十百千萬億）：「數千元」「上百元」
+# 這類概數若被轉成「1000元」「100元」，模型捏造的「每月可領 1,000 元」就會被
+# 判定為有出處。代價是「十元」這種寫法不轉換，可能誤報——噪音遠比漂白安全。
+_CN_DIGIT_CHARS = "".join(_CN_DIGIT)
+_CN_RUN = re.compile(f"[{_CN_CHARS}]{{2,}}|[{_CN_DIGIT_CHARS}](?=[元倍])")
 
 
 def normalize_numbers(text: str) -> str:
@@ -110,7 +132,7 @@ def ungrounded_amounts(answer: str, sources: list[str]) -> list[str]:
     # 依據裡出現的數字，其常見換算（萬元、乘除）不追——只比對字面值，
     # 寧可漏報也不要誤報，否則警告會被雜訊淹沒而失去監控價值。
     return [
-        f"{value:g}{unit}"
+        f"{_plain(value)}{unit}"
         for value, unit in sorted(_values(answer))
         if (value, unit) not in haystack
     ]

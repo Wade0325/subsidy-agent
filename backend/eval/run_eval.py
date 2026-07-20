@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -86,18 +85,11 @@ def run_retrieval(case: dict) -> Outcome:
     )
 
 
-_NUMBER = re.compile(r"[\d,]+\s*元")
-
-
 def run_agentic(case: dict) -> Outcome:
     t0 = time.time()
     und = understand(case["question"])
     queries = und.queries if (und and und.queries) else [case["question"]]
-    # 必須與 main.py 的接線一致：理解 pass 的 fills 是試算工具唯一採信的參數來源
-    result = agentic_research(
-        case["question"], queries, topic=case.get("topic"),
-        user_fields=und.fills if und is not None else None,
-    )
+    result = agentic_research(case["question"], queries, topic=case.get("topic"))
     failures: list[str] = []
 
     for tool in case.get("expect_tools", []):
@@ -112,17 +104,6 @@ def run_agentic(case: dict) -> Outcome:
     if expected:
         _found, missing = _found_refs(expected, result.hits)
         failures += [f"未命中 {m}" for m in missing]
-
-    # 捏造參數：forbid_args 指定的欄位必須沒有值進到試算引擎
-    for arg, forbidden in (case.get("forbid_args") or {}).items():
-        if forbidden and any(arg in call_args for call_args in result.tool_args):
-            failures.append(f"不得填入的參數被填了：{arg}")
-
-    blob = " ".join(result.notes)
-    if case.get("expect_number") and not _NUMBER.search(blob):
-        failures.append("未產出具體金額（notes 中無「N 元」）")
-    if case.get("expect_no_number") and _NUMBER.search(blob):
-        failures.append(f"資料不足卻仍產出金額：{blob[:60]}")
 
     return Outcome(
         case_id=case["id"],

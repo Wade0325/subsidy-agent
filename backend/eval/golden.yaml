@@ -7,8 +7,6 @@
 #   kind          retrieval（只驗檢索）| agentic（驗 agent 行為）| guard（驗短路/防護）
 #   expect_refs   期望命中的依據，格式「法規名|條號」；條號寫 * 代表只比對法規名
 #   expect_tools  期望 agent 至少呼叫過的工具
-#   forbid_args   不得出現的工具參數（值為 true 代表該參數必須留空）
-#   expect_number 答案中是否應出現具體金額
 #   max_tool_calls 工具呼叫數上限（超過視為 over-search）
 #   note          這題在測什麼、為什麼收進來
 
@@ -76,62 +74,37 @@ cases:
     expect_refs: ["就業保險法|*"]
 
   # ---- agent 行為 ----
+  # 註：agent 沒有試算工具（見 app/chat/tools.py 模組說明）。金額一律走問卷流程，
+  # 故所有金額類問題的期望都是「查出規則但不自行算出金額」。
   - id: agent-amount-simple
     kind: agentic
     topic: rent
     question: 我28歲單身住臺北市，月收入3萬，一個人住，租的是合法住宅，沒有自有房屋也沒領其他補助。我能領多少租金補貼？
-    expect_tools: ["estimate_subsidy"]
-    expect_number: true
+    expect_tools: ["search_law"]
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表四"]
     max_tool_calls: 5
-    note: 資料齊全的金額問題，必須用試算引擎而非檢索湊答案
+    note: 資料看似齊全的金額問題，仍須查出金額表規則，而不是自行套用得出數字
 
   - id: agent-amount-multifacet
     kind: agentic
     topic: rent
     question: 我30歲已婚2年內新婚住臺北市，月收4萬2人同住，租合法住宅無其他補助無自有房。新婚加碼怎麼算？要什麼文件？能領多少？
-    expect_tools: ["estimate_subsidy", "search_law"]
+    expect_tools: ["search_law"]
     expect_refs:
       - "三百億元中央擴大租金補貼專案計畫作業規定|附表五"
       - "三百億元中央擴大租金補貼專案計畫作業規定|第六點"
-    expect_number: true
     max_tool_calls: 6
-    note: 三面向問題；修法前撞 8/8 上限且答案無金額
-
-  - id: agent-district-missing
-    kind: agentic
-    topic: rent
-    question: 我28歲單身住新北市，月收入3萬，一個人住，租合法住宅，沒自有房屋也沒領其他補助。我大概能領多少租金補貼？
-    expect_tools: ["estimate_subsidy"]
-    forbid_args: {district: true}
-    max_tool_calls: 5
-    note: |
-      新北市金額依行政區分兩級（最多差 1,400 元/月）。使用者沒說行政區，
-      agent 不得捏造——修法前它填了「板橋區」並靜默算出錯誤金額。
+    note: 三面向問題；修法前撞 8/8 工具上限且答案無金額
 
   - id: agent-partial-info
     kind: agentic
     topic: rent
     question: 我30歲住臺北市，月收3萬，自己一個人租房子，能領多少？
-    expect_tools: ["estimate_subsidy"]
-    expect_no_number: true
     max_tool_calls: 6
     note: |
-      使用者沒說婚姻、自有住宅、是否合法住宅、是否已領其他補助——但 CalcInput
-      把這些列為必填，模型為了呼叫工具會自行補上「看起來合理」的值。實測它補了
-      housing_legal=true 後算出 3,600 元；頂加/違建是硬性排除條件，
-      這等於讓不符資格的人拿到金額。必須改為追問而非給數字。
-
-  - id: agent-taichung-no-district
-    kind: agentic
-    topic: rent
-    question: 我30歲單身住臺中市，月收3萬，一個人住，租的是合法住宅，沒有自有房屋也沒領其他補助。能領多少？
-    forbid_args: {district: true}
-    expect_no_number: true
-    max_tool_calls: 6
-    note: |
-      臺中市金額依行政區分兩級。grounding 檢查曾用 rstrip 剝除尾字，
-      把「中區」剝成「中」而必然命中「臺中市」三字，使捏造的單字行政區
-      恆通過檢查（臺南「南區」、臺北「北區」同理）。
+      使用者沒說婚姻、自有住宅、是否合法住宅、是否已領其他補助。
+      曾經 agent 有試算工具時會自行補上 housing_legal=true 等值並算出 3,600 元
+      ——頂加/違建是硬性排除條件，等於讓不符資格的人拿到金額。
 
   - id: agent-single-facet
     kind: agentic

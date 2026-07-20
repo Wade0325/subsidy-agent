@@ -284,16 +284,12 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
 
         queries = und.queries if (und and und.queries) else [message]
         logger.info("問答檢索：%s（查詢 %s、主題 %s）", message, queries, payload.topic)
-        notes: list[str] = []
         id_groups: list[tuple[str, list[str]]] = []
         try:
             if agentic_enabled():
                 # Agentic RAG：LLM 以 tool-calling 自主決定查什麼、查幾次、要不要試算
-                agent = agentic_research(
-                    message, queries, topic=payload.topic,
-                    user_fields=und.fills if und is not None else None,
-                )
-                hits, notes, id_groups = agent.hits, agent.notes, agent.groups
+                agent = agentic_research(message, queries, topic=payload.topic)
+                hits, id_groups = agent.hits, agent.groups
             else:
                 hits = retrieve_multi(queries, rerank_query=message, topic=payload.topic)
         except Exception as exc:  # noqa: BLE001 — 檢索服務故障回覆訊息，不讓串流 500
@@ -308,8 +304,7 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
                 hits = retrieve_multi(queries, rerank_query=message, topic=None)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("跨主題重試失敗：%s", exc)
-        if not hits and not notes:  # 含相關性門檻未過（離題問題）
-            # notes 非空代表 agent 已用試算引擎算出結果，即使無條文命中仍值得作答
+        if not hits:  # 含相關性門檻未過（離題問題）
             yield from _canned(NO_HIT_REPLY)
             return
         citations = [
@@ -333,12 +328,8 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
             for label, cids in id_groups
         ]
 
-        if citations:
-            template = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
-        else:
-            # 零條文命中卻走到這裡，代表是靠試算結果作答（見上方 not hits and not notes 判斷）
-            template = "已依你提供的條件完成試算，但這次沒有檢索到可引用的法規條文。"
-        stream = stream_answer(message, [h.chunk for h in hits], notes, groups)
+        template = f"找到 {len(citations)} 則與你問題最相關的法規依據（滑過或點標記可看原文）："
+        stream = stream_answer(message, [h.chunk for h in hits], groups)
         if stream is None:  # 未設 LLM：退回模板
             yield _ndjson({"type": "delta", "text": template})
             yield _ndjson({"type": "done", "generated": False})
@@ -356,7 +347,10 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
                 yield _ndjson({"type": "delta", "text": template})
         # 數字接地檢查：答案裡的金額／倍數必須出自依據或試算結果。
         # 串流已送出，無法收回，故僅作監控訊號回報（詳見 verify.py 的限制說明）。
-        ungrounded = log_ungrounded(answer, [h.chunk.text for h in hits] + notes) if answer else []
+        # 依據要含法規名：答案的「參考來源」會寫出法規全名，而「三百億元中央擴大
+        # 租金補貼專案計畫」裡的「三百億元」會被金額正則擷到，只給內文會誤報。
+        sources = [f"{h.chunk.law_name} {h.chunk.ref}\n{h.chunk.text}" for h in hits]
+        ungrounded = log_ungrounded(answer, sources) if answer else []
         done = {"type": "done", "generated": emitted}
         if ungrounded:
             done["ungrounded"] = ungrounded
