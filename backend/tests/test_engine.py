@@ -215,3 +215,28 @@ def test_income_self_assessed_uses_household_and_relaxed_threshold():
 def test_income_missing_both_rejected():
     with pytest.raises(ValueError):
         make_input(monthly_income_total=None)
+
+
+# ---------- 級距判定：家庭成員人數（回歸） ----------
+
+def test_第3級須為家庭成員一人():
+    """附表四原文：「第三級：家庭成員一人且未滿四十歲…」
+
+    回歸：先前用「未婚且無子女」當代理條件而未檢查人數，未婚無子女但與家人
+    同戶者被誤判第 3 級，臺北市基礎 3,000 而非 5,000，加碼後每月少算 2,400 元。
+    """
+    single = estimate(make_input(age=28, household_size=1), RULES)
+    assert single.level == 3 and single.base_amount == 3000
+
+    for hh in (2, 3, 5):
+        r = estimate(make_input(age=28, household_size=hh), RULES)
+        assert r.level == 2, f"{hh} 人家庭不該是第 3 級"
+        assert r.base_amount == 5000
+
+
+def test_未提供人數時仍依婚姻子女推導():
+    """household_size 留空是常見路徑（使用者沒講），推導值須維持原行為。"""
+    r = estimate(make_input(age=28, household_size=None), RULES)
+    assert r.level == 3 and r.estimated_amount == 3600
+    r2 = estimate(make_input(age=28, married=True, household_size=None), RULES)
+    assert r2.level == 2  # 推導為 2 人

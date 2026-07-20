@@ -14,19 +14,22 @@ from app.schemas.rules import BonusRules, CountyRule, RuleSet
 def _determine_level(inp: CalcInput) -> tuple[int, str]:
     """判定補貼分級（1/2/3）並回傳理由（附表四級距定義）。"""
     hh = inp.effective_household_size()
-    is_single = not inp.married and inp.num_children == 0
 
     if inp.disadvantage == "low_income" and hh >= 2:
         return 1, f"家庭 {hh} 人且具低收入戶身分 → 第 1 級"
     if inp.disadvantage == "mid_low_income" and hh >= 3:
         return 1, f"家庭 {hh} 人且具中低收入戶身分 → 第 1 級"
+    # 附表四原文：「第三級：家庭成員一人且未滿四十歲，且未具有經濟或社會弱勢身分者。」
+    # 條件是「家庭成員一人」，不是「未婚且無子女」——先前用後者當代理條件，
+    # 未婚無子女但與家人同戶（household_size ≥ 2）者會被誤判為第 3 級而少算：
+    # 臺北市基礎 3,000 而非 5,000，加碼後每月差 2,400 元。
     if (
-        is_single
+        hh == 1
         and inp.age < 40
         and inp.disadvantage == "none"
         and not inp.social_disadvantage
     ):
-        return 3, f"單身、{inp.age} 歲未滿 40、無弱勢身分 → 第 3 級"
+        return 3, f"家庭成員 1 人、{inp.age} 歲未滿 40、無弱勢身分 → 第 3 級"
     return 2, "非屬第 1、3 級條件 → 第 2 級"
 
 
