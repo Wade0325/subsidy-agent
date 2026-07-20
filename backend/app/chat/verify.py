@@ -212,18 +212,62 @@ def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
     return bad
 
 
+# 個案化判定：把規則套到「這個使用者」身上得出結論。這也是「算」的一部分，
+# 只是算出來的是分類而非金額——而它能通過數字接地檢查，因為引述的數字確實
+# 在條文裡（實測「您符合…板橋區第二級上限 4,000 元」，單身未滿 40 應為
+# 第三級 2,400 元）。級距、資格、適用倍數一律由問卷＋確定性引擎判定。
+# 視窗刻意放寬到整句：實測漏掉的正是「您符合單身青年（1.2倍加碼）及板橋區
+# 第二級上限（4,000元）資格。」——判定動詞與被判定的名詞之間可以隔很遠。
+_S = r"[^。！？\n]*?"
+_CASE_SPECIFIC = [
+    re.compile(rf"(你|您|妳){_S}(屬|是|為|符合|適用|列入){_S}第?[一二三1-3]\s*級"),
+    re.compile(rf"(屬於?|列為){_S}第?[一二三1-3]\s*級"),
+    re.compile(rf"(你|您|妳){_S}(符合|不符合|具備|不具備|滿足){_S}(資格|條件|身分)"),
+    re.compile(rf"(你|您|妳){_S}(適用|可獲|可乘|享有){_S}倍"),
+    re.compile(rf"(你|您|妳){_S}(可領|能領|可獲得|可申請到|每月可)"),
+]
+# 「規則說明」語氣的豁免：條文本身就長這樣（「第三級：家庭成員一人…」），
+# 不能因為出現「第三級」三個字就把整份說明砍掉。
+_RULE_STATEMENT = re.compile(r"第[一二三1-3]\s*級[：:，,]|級距|條件如下|依附表|附表[一二三四五六]")
+
+
+# 「拒絕判定」的語氣要豁免：「無法直接判定您可領金額」正是我們希望模型講的話，
+# 卻含有「您可領」而被誤攔（實測發生過）。注意這指的是「拒絕做判定」，
+# 不是「判定為否定」——「您不符合資格」仍然是個案判定，照樣攔下。
+_REFUSAL = re.compile(
+    r"(無法|不能|無從|不予|不會|沒辦法|不由|須|需|請|建議)[^。！？\n]{0,10}"
+    r"(判定|判斷|告知|計算|推估|確定|提供|回答|問卷|試算|審查)"
+)
+
+
+def case_specific_claims(text: str) -> list[str]:
+    """回傳文字中「把規則套到使用者身上」的判定語句；純規則說明與拒絕判定不算。"""
+    if _RULE_STATEMENT.search(text) and not any(
+        p.search(text) for p in _CASE_SPECIFIC[:1] + _CASE_SPECIFIC[2:]
+    ):
+        return []
+    found = []
+    for pattern in _CASE_SPECIFIC:
+        m = pattern.search(text)
+        # 命中位置之前若出現「無法判定…」這類拒絕語氣，視為免責句而非判定
+        if m and not _REFUSAL.search(text[: m.end()]):
+            found.append(m.group(0))
+    return found
+
+
 _SENTENCE_END = "。！？\n"
 # 子句切點：整句被判定有問題時，退而逐子句檢查，讓正確的法規引述不會被
 # 同句裡的一個壞數字一起帶走（模型也常整段只用逗號、完全不下句號）。
 _CLAUSE_SPLIT = re.compile(r"(?<=[，；、])")
 
 SUPPRESSED_NOTE = (
-    "\n\n（本回答中有部分金額無法從引用的法規條文直接佐證，已略去。"
-    "精確金額請使用本站的試算問卷，它會逐題確認你的條件後以確定性規則計算。）"
+    "\n\n（本回答中有部分內容涉及個案金額或資格判定，已略去——這類判定一律由"
+    "本站的試算問卷逐題確認你的條件後，以確定性規則計算，不由問答推估。）"
 )
 NOTHING_NOTE = (
-    "這個問題的回答中，金額無法從引用的法規條文直接佐證，因此沒有顯示。"
-    "精確金額請使用本站的試算問卷，它會逐題確認你的條件後以確定性規則計算。"
+    "這個問題需要就你的個別條件做金額與資格判定，問答不做這類推估。"
+    "請使用本站的試算問卷，它會逐題確認你的條件後以確定性規則計算，"
+    "並列出完整計算式與法規出處。"
 )
 
 
@@ -260,19 +304,23 @@ def stream_grounded(stream, sources: list[str]):
     suppressed = 0
     emitted = 0
 
+    def _problems(text: str) -> list[str]:
+        """一段文字不該送出的理由：無出處的金額，或個案化的規則判定。"""
+        return _ungrounded_against(text, haystack) + case_specific_claims(text)
+
     def check(text: str) -> str | None:
         nonlocal suppressed
-        if not _ungrounded_against(text, haystack):
+        if not _problems(text):
             return text
         # 整句有問題就逐子句retry：只丟掉真正含壞數字的那一段，
         # 而不是讓同句裡正確的法規引述一起消失。
         clauses = _CLAUSE_SPLIT.split(text)
         kept = []
         for clause in clauses:
-            bad = _ungrounded_against(clause, haystack)
+            bad = _problems(clause)
             if bad:
                 suppressed += 1
-                logger.warning("略去含無出處金額的子句（%s）：%s", "、".join(bad), clause.strip()[:60])
+                logger.warning("略去子句（%s）：%s", "、".join(bad), clause.strip()[:60])
             else:
                 kept.append(clause)
         return "".join(kept) or None

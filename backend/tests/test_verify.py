@@ -198,3 +198,73 @@ def test_全部被攔下時文案要說清楚():
     from app.chat.verify import NOTHING_NOTE, stream_grounded
     out = "".join(stream_grounded(iter(["你每月可領 3,600 元。"]), LAW_SOURCES))
     assert out == NOTHING_NOTE
+
+
+# ---------- 個案化判定（級距／資格／倍數也是「算」的一部分） ----------
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "您符合單身青年（1.2倍加碼）及板橋區第二級上限（4,000元）資格。",  # 實測案例
+        "您30歲單身，若無弱勢身分，屬第三級。",
+        "28歲單身若無弱勢身分屬第三級。",   # 主語省略
+        "您屬第三級，臺北市上限為3,000元。",
+        "您適用1.2倍加碼。",
+        "您符合申請資格。",
+        "你每月可領補貼。",
+    ],
+)
+def test_個案化判定要被攔下(answer):
+    """級距、資格、適用倍數的判定同樣是「算」，只是算出來的是分類不是金額。
+    它能通過數字接地檢查——引述的數字確實在條文裡——所以需要獨立的偵測。"""
+    from app.chat.verify import case_specific_claims
+    assert case_specific_claims(answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "第三級：家庭成員一人且未滿四十歲，且未具有經濟或社會弱勢身分者。",
+        "臺北市第一級 8,000 元、第二級 5,000 元、第三級 3,000 元。",
+        "新婚家庭加碼倍數依登記日期而定：114年前為1.3倍。",
+        "級距條件如下：第一級須家庭成員二人以上且具低收入戶身分。",
+        "請使用本站試算問卷取得精確金額。",
+        "申請時應檢附申請書與租賃契約影本。",
+        "無法直接計算個人金額，補貼依實際租金、身分級距及加碼倍數決定。",
+        "依附表四，各縣市上限分為三級。",
+    ],
+)
+def test_純規則說明不得誤擋(answer):
+    from app.chat.verify import case_specific_claims
+    assert case_specific_claims(answer) == []
+
+
+def test_串流會丟掉個案化判定的句子():
+    from app.chat.verify import stream_grounded
+    out = "".join(stream_grounded(
+        iter(["第三級為家庭成員一人且未滿四十歲。", "您屬第三級，上限 3,000 元。"]),
+        LAW_SOURCES,
+    ))
+    assert "家庭成員一人" in out and "您屬第三級" not in out
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "無法直接判定您可領金額。",          # 實測誤擋案例
+        "無法直接告知您具體可領金額。",
+        "須透過本站試算問卷確認條件後由規則引擎計算。",
+        "請使用問卷取得屬於您的結果。",
+        "建議您使用試算問卷確認可領金額。",
+    ],
+)
+def test_拒絕判定的免責句不得誤擋(answer):
+    """「無法直接判定您可領金額」正是我們希望模型講的話，卻含有「您可領」。
+    注意豁免的是「拒絕做判定」，不是「判定為否定」——「您不符合資格」照樣攔。"""
+    from app.chat.verify import case_specific_claims
+    assert case_specific_claims(answer) == []
+
+
+def test_否定的判定仍是判定():
+    from app.chat.verify import case_specific_claims
+    assert case_specific_claims("您不符合申請資格。")
