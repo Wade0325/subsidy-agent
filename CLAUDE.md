@@ -17,7 +17,7 @@
 - `backend/`：FastAPI 後端與確定性試算引擎
   - `app/main.py`：API（`/api/health`、`/api/meta`、`/api/estimate`、`/api/chat`）
   - `app/calc/`：規則引擎（`engine.py`、`loader.py`、`rules/*.yaml`）
-  - `app/chat/`：法規問答管線——語料切塊與主題分包（`parse.py`，主題 rent／ltc／career）、全語料直塞模式（`fullcontext.py`）、RAG 檢索（`embed.py`、`rerank.py`、`store.py`、`retrieve.py`）、Agentic RAG（`agentic.py` tool-calling 研究迴圈＋`tools.py` 工具層：search_law／estimate_subsidy／get_meta）、前置理解 pass（`understand.py`）、LLM 生成（`generate.py`）與提示注入防護（`guard.py`）；嵌入/重排以環境變數 `RENT_EMBED_URL`／`RENT_RERANK_URL` 切換遠端 llama.cpp，未設定則用內建 mock；`RENT_CHAT_MODE=fullcontext|rag` 切換問答模式
+  - `app/chat/`：法規問答管線——語料切塊與主題分包（`parse.py`，主題 rent／ltc／career）、全語料直塞模式（`fullcontext.py`）、RAG 檢索（`embed.py`、`rerank.py`、`store.py`、`retrieve.py`）、Agentic RAG（`agentic.py` tool-calling 研究迴圈＋`tools.py` 工具層：search_law／get_meta；刻意不含試算工具，金額一律走問卷流程）、生成端數字接地強制（`verify.py`）、前置理解 pass（`understand.py`）、LLM 生成（`generate.py`）與提示注入防護（`guard.py`）；嵌入/重排以環境變數 `RENT_EMBED_URL`／`RENT_RERANK_URL` 切換遠端 llama.cpp，未設定則用內建 mock；`RENT_CHAT_MODE=fullcontext|rag` 切換問答模式
   - `app/schemas/`：Pydantic 資料結構
   - `ingest/`：`crawl.py`（抓法規到 reference）、`build_index.py`（切塊+嵌入+建 Qdrant 向量庫）
   - `tests/`：pytest 規則對帳與檢索測試

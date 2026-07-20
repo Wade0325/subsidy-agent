@@ -7,15 +7,20 @@
 難點是語料寫中文數字（「六萬一千一百三十七元」「一點三倍」），模型答案寫阿拉伯
 數字（「61,137元」「1.3倍」），直接字串比對會全部誤判，所以先做數字正規化。
 
-限制（重要）：答案是串流送出的，偵測到問題時字已經在使用者畫面上了，無法收回。
-這一層是**監控訊號**而非硬性攔截——會寫 warning 並在 done 事件回報，
-讓問題可被觀測與統計，而不是靜默發生。
+本模組同時提供兩種用法：
+- `stream_grounded`：串流時逐句攔截，含無出處金額的句子不送給使用者（硬性）
+- `log_ungrounded`：事後檢查並記錄，供監控與 done 事件回報
+
+判別的核心是「引述 vs 產生」：模型可以照抄法規裡的金額，但算術結果在定義上
+不會出現在條文中（2,400 × 1.2 = 2,880，而 2,880 不在任何條文裡），因此
+「模型自己算了」是機械可偵測的。
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 
 logger = logging.getLogger("rent.verify")
 
@@ -113,40 +118,85 @@ def normalize_numbers(text: str) -> str:
     return _CN_RUN.sub(repl, text)
 
 
-# 只驗「有單位」的數字：金額與倍數。條號、年份、人數不在此列——
-# 那些錯了不會直接造成金錢損失，且誤判率高。
-_AMOUNT = re.compile(r"([\d][\d,]*(?:\.\d+)?)\s*(元|倍)")
+# 數字後面接的「非金額」單位：這些是條號、日期、人數等，錯了不直接造成金錢損失，
+# 且誤判率高，一律不驗。
+_NON_AMOUNT_SUFFIX = "年月日時分秒條項款目點級人歲次件位個名週天倍%％度回種類"
+_NUM = r"\d[\d,]*(?:\.\d+)?"
+_SCALE = {"萬": 10**4, "億": 10**8}
+
+# 帶單位的金額／倍數。萬、億要納入，否則「3 萬元」完全不會被檢查。
+_EXPLICIT = re.compile(rf"({_NUM})\s*([萬億])?\s*(元|倍|塊)")
+# 沒接單位的數字。只收「像金額的」——有千分位逗號，或 ≥1000——且後面不是
+# 年月日條號那類單位。這是為了擋住區間與列舉寫法：「2,880 至 3,000 元」裡的
+# 2,880 沒接單位，舊版完全不檢查，而後面那個有出處的 3,000 還會讓整句放行。
+_BARE = re.compile(rf"({_NUM})\s*(?![{_NON_AMOUNT_SUFFIX}萬億元塊\d])")
+
+_FULLWIDTH = str.maketrans("０１２３４５６７８９，．", "0123456789,.")
 
 
-def _values(text: str) -> set[tuple[float, str]]:
-    found = set()
-    for raw, unit in _AMOUNT.findall(normalize_numbers(text)):
-        try:
-            found.add((float(raw.replace(",", "")), unit))
-        except ValueError:
+def _to_float(raw: str) -> float | None:
+    try:
+        return float(raw.replace(",", ""))
+    except ValueError:
+        return None
+
+
+@dataclass(frozen=True)
+class Amounts:
+    """一段文字裡的金額資訊：帶單位的配對，以及所有出現過的數值。"""
+
+    pairs: frozenset[tuple[float, str]]
+    values: frozenset[float]
+
+
+def _extract(text: str) -> Amounts:
+    text = normalize_numbers(text.translate(_FULLWIDTH))
+    pairs: set[tuple[float, str]] = set()
+    values: set[float] = set()
+    for raw, scale, unit in _EXPLICIT.findall(text):
+        value = _to_float(raw)
+        if value is None:
             continue
-    return found
+        value *= _SCALE.get(scale, 1)
+        pairs.add((value, "元" if unit == "塊" else unit))
+        values.add(value)
+    for raw in _BARE.findall(text):
+        value = _to_float(raw)
+        if value is not None and ("," in raw or value >= 1000):
+            values.add(value)
+    return Amounts(frozenset(pairs), frozenset(values))
 
 
-def _ungrounded_against(answer: str, haystack: set[tuple[float, str]]) -> list[str]:
+def _ungrounded_against(answer: str, haystack: Amounts) -> list[str]:
+    """回傳答案中找不到出處的金額；帶單位者要求單位也相符。
+
+    依據裡出現的數字，其常見換算（乘除、四捨五入）不追——只比對字面值，
+    寧可漏報也不要誤報，否則警告會被雜訊淹沒而失去價值。
+    """
     if not answer.strip():
         return []
-    # 依據裡出現的數字，其常見換算（萬元、乘除）不追——只比對字面值，
-    # 寧可漏報也不要誤報，否則警告會被雜訊淹沒而失去監控價值。
-    return [
+    found = _extract(answer)
+    bad = [
         f"{_plain(value)}{unit}"
-        for value, unit in sorted(_values(answer))
-        if (value, unit) not in haystack
+        for value, unit in sorted(found.pairs)
+        if (value, unit) not in haystack.pairs
     ]
+    # 沒接單位的數字（區間、列舉、「新臺幣 2,880」）比對數值即可，不論單位
+    bad += [
+        _plain(value)
+        for value in sorted(found.values - {v for v, _ in found.pairs})
+        if value not in haystack.values
+    ]
+    return bad
 
 
-def source_values(sources: list[str]) -> set[tuple[float, str]]:
-    """把依據文字預先解析成數值集合。
+def source_values(sources: list[str]) -> Amounts:
+    """把依據文字預先解析成金額資訊。
 
     fullcontext 模式的依據是整包語料（數萬字），逐句檢查時若每次重解析會是
     O(句數 × 語料)，故拆出來讓呼叫端算一次。
     """
-    return _values("\n".join(sources))
+    return _extract("\n".join(sources))
 
 
 def ungrounded_amounts(answer: str, sources: list[str]) -> list[str]:
@@ -163,11 +213,26 @@ def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
 
 
 _SENTENCE_END = "。！？\n"
+# 子句切點：整句被判定有問題時，退而逐子句檢查，讓正確的法規引述不會被
+# 同句裡的一個壞數字一起帶走（模型也常整段只用逗號、完全不下句號）。
+_CLAUSE_SPLIT = re.compile(r"(?<=[，；、])")
 
 SUPPRESSED_NOTE = (
     "\n\n（本回答中有部分金額無法從引用的法規條文直接佐證，已略去。"
     "精確金額請使用本站的試算問卷，它會逐題確認你的條件後以確定性規則計算。）"
 )
+NOTHING_NOTE = (
+    "這個問題的回答中，金額無法從引用的法規條文直接佐證，因此沒有顯示。"
+    "精確金額請使用本站的試算問卷，它會逐題確認你的條件後以確定性規則計算。"
+)
+
+
+def _split_at(buf: str) -> int | None:
+    """回傳可切出一句的位置（含該標點）；找不到回 None。"""
+    for i, ch in enumerate(buf):
+        if ch in _SENTENCE_END:
+            return i
+    return None
 
 
 def stream_grounded(stream, sources: list[str]):
@@ -181,6 +246,10 @@ def stream_grounded(stream, sources: list[str]):
     逐句而非逐段：中文句子短，緩衝一句對體感影響小，但足以在送出前判斷。
     句子被丟棄時不做改寫（改寫等於再讓 LLM 產生內容），只在結尾附上說明。
 
+    上游串流的例外在此吞掉並記錄，而不是往外傳：否則尾段 flush 與結尾說明
+    都不會執行，使用者會拿到一個「看起來完整、實際被刪過內容」的答案
+    ——那正是這層防護要避免的靜默失真。
+
     強度取決於 sources 的範圍：RAG 路徑只給檢索命中的幾條，判別很銳利；
     fullcontext 路徑的依據是整包語料，幾乎任何看似合理的金額都能在某處找到
     （例如 3,600 元是新北市偏遠區第一級的金額），此時只擋得住純算術結果。
@@ -189,29 +258,40 @@ def stream_grounded(stream, sources: list[str]):
     haystack = source_values(sources)
     buf = ""
     suppressed = 0
+    emitted = 0
 
-    def check(sentence: str) -> str | None:
+    def check(text: str) -> str | None:
         nonlocal suppressed
-        bad = _ungrounded_against(sentence, haystack)
-        if not bad:
-            return sentence
-        suppressed += 1
-        logger.warning("略去含無出處金額的句子（%s）：%s", "、".join(bad), sentence.strip()[:60])
-        return None
+        if not _ungrounded_against(text, haystack):
+            return text
+        # 整句有問題就逐子句retry：只丟掉真正含壞數字的那一段，
+        # 而不是讓同句裡正確的法規引述一起消失。
+        clauses = _CLAUSE_SPLIT.split(text)
+        kept = []
+        for clause in clauses:
+            bad = _ungrounded_against(clause, haystack)
+            if bad:
+                suppressed += 1
+                logger.warning("略去含無出處金額的子句（%s）：%s", "、".join(bad), clause.strip()[:60])
+            else:
+                kept.append(clause)
+        return "".join(kept) or None
 
-    for delta in stream:
-        buf += delta
-        while True:
-            idx = next((i for i, ch in enumerate(buf) if ch in _SENTENCE_END), None)
-            if idx is None:
-                break
-            sentence, buf = buf[: idx + 1], buf[idx + 1 :]
-            kept = check(sentence)
-            if kept:
-                yield kept
+    try:
+        for delta in stream:
+            buf += delta
+            while (idx := _split_at(buf)) is not None:
+                sentence, buf = buf[: idx + 1], buf[idx + 1 :]
+                kept = check(sentence)
+                if kept:
+                    emitted += 1
+                    yield kept
+    except Exception as exc:  # noqa: BLE001 — 上游中斷仍要送出尾段與說明
+        logger.warning("串流生成中斷：%s", exc)
     if buf.strip():
         kept = check(buf)
         if kept:
+            emitted += 1
             yield kept
     if suppressed:
-        yield SUPPRESSED_NOTE
+        yield SUPPRESSED_NOTE if emitted else NOTHING_NOTE

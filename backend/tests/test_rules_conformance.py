@@ -81,6 +81,24 @@ def test_附表一所得基準與規則表一致(names, normal, relaxed):
 _AMOUNT_LINE = re.compile(r"^([^（：]+)(?:（([^）]+)）)?：(\S+?)元／(\S+?)元／(\S+?)元。$")
 
 
+def _amount_lines() -> list[str]:
+    """附表四中所有「看起來是金額列」的行。
+
+    刻意用寬鬆條件（含「元／」即算）而非比對完整格式：若用嚴格格式篩選，
+    格式一變動該列就同時退出「待解析清單」與「涵蓋檢查」，等於自己把
+    偵測器也關掉——實測在原文列尾加「（註3）」即可讓兩者一起失效。
+    """
+    return [ln for ln in _lines("四") if "元／" in ln and not ln.startswith("註")]
+
+
+def test_附表四每一列金額都被解析到():
+    """回歸：原本只有 `len(out) >= 20` 這個下限當防線，而原文展開為 26 列——
+    法規原文格式一有小變動，該列就靜默退出檢查，測試卻依然全綠。
+    這與本檔宣稱的「原文更新而規則表沒跟上就必須失敗」相反。"""
+    unparsed = [ln for ln in _amount_lines() if not _AMOUNT_LINE.match(ln)]
+    assert not unparsed, f"這些金額列未被解析器涵蓋：{unparsed}"
+
+
 def _parse_amounts() -> list[tuple[str, list[str], int, int, int]]:
     out = []
     for line in _lines("四"):
@@ -93,6 +111,7 @@ def _parse_amounts() -> list[tuple[str, list[str], int, int, int]]:
         for county in counties:
             out.append((county, districts, *levels))
     assert len(out) >= 20, f"附表四只解析到 {len(out)} 列，格式可能已變動"
+    # 逐列涵蓋由 test_附表四每一列金額都被解析到 把關（下限擋不住單列漏解析）
     return out
 
 

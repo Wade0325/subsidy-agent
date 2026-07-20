@@ -98,6 +98,8 @@ def test_概數不得漂白捏造金額():
 
 # ---------- 串流逐句強制接地 ----------
 
+LAW_SOURCES = ["臺北市：八千元／五千元／三千元。", "單身青年：一點二倍。"]
+
 LAW = ["三百億元中央擴大租金補貼專案計畫作業規定 附表四\n新北市（板橋區…）：五千元／四千元／二千四百元。",
        "同規定 附表五\n單身青年：一點二倍。"]
 
@@ -134,3 +136,65 @@ def test_沒有金額的句子不受影響():
 def test_全部有據時不附加說明():
     out = _run(["上限 2,400 元。"])
     assert "略去" not in out and "試算問卷" not in out
+
+
+# ---------- 金額擷取的繞過（回歸） ----------
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "你每月可領 2,880 元。",
+        "你每月可領 2,880 至 3,000 元。",   # 區間：前項不接單位
+        "你每月可領 2,880、上限 3,000 元。",  # 列舉
+        "你每月可領新臺幣 2,880。",           # 完全不接單位
+        "你每月可領 2,880 塊。",              # 口語單位
+        "你每月可領 3 萬元。",                # 萬
+        "你每月可領２，８８０元。",            # 全形
+    ],
+)
+def test_捏造金額的各種寫法都要擋下(answer):
+    """回歸：舊版只驗「緊接元/倍」的數字，區間與列舉寫法整句放行——
+    而「X 至 Y 元」是補貼問答最常見的句式。"""
+    assert ungrounded_amounts(answer, LAW_SOURCES)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "臺北市上限為 3,000 元。",
+        "加碼 1.2 倍。",
+        "第一級 8,000 元、第二級 5,000 元、第三級 3,000 元。",
+        "114年12月31日前登記結婚為 1.2 倍。",   # 年月日不是金額
+        "依第 9 點與第 4 點辦理，家庭成員 2 人。",  # 條號與人數不驗
+    ],
+)
+def test_正確引述法規數字不得誤擋(answer):
+    assert ungrounded_amounts(answer, LAW_SOURCES) == []
+
+
+def test_整段無句號時不會全滅():
+    """回歸：整段當一句，一個壞數字會讓正確的法規引述一起消失。"""
+    from app.chat.verify import stream_grounded
+    text = "依附表四，臺北市第三級上限 3,000 元，加碼 1.2 倍後每月可領 3,600 元，實際以審核為準"
+    out = "".join(stream_grounded(iter([text]), LAW_SOURCES))
+    assert "3,000 元" in out and "3,600" not in out
+
+
+def test_串流中途例外仍送出結尾說明():
+    """回歸：例外往外傳會讓尾段與說明都不執行，使用者拿到看似完整、
+    實際被刪過內容的答案。"""
+    from app.chat.verify import stream_grounded
+
+    def boom():
+        yield "臺北市第三級上限 3,000 元。"
+        yield "你每月可領 3,600 元。"
+        raise RuntimeError("上游斷線")
+
+    out = "".join(stream_grounded(boom(), LAW_SOURCES))
+    assert "3,000 元" in out and "3,600" not in out and "試算問卷" in out
+
+
+def test_全部被攔下時文案要說清楚():
+    from app.chat.verify import NOTHING_NOTE, stream_grounded
+    out = "".join(stream_grounded(iter(["你每月可領 3,600 元。"]), LAW_SOURCES))
+    assert out == NOTHING_NOTE

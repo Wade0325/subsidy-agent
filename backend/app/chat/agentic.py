@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from app.chat.generate import chat_completion_tools
 from app.chat.models import RetrievedChunk
@@ -61,7 +61,6 @@ class AgentResult:
     groups: list[tuple[str, list[str]]]  # [(子查詢, [chunk id])]，供生成階段分組呈現
     steps: int
     calls: list[str]
-    tool_args: list[dict] = field(default_factory=list)  # 與 calls 等長，供評測檢查參數
 
 
 def agentic_enabled() -> bool:
@@ -145,7 +144,4 @@ def agentic_research(
         "agent 完成：%d 步、工具 %s、命中 %d 條（%d 個面向）",
         steps, ctx.calls or "無", len(hits), len(groups),
     )
-    return AgentResult(
-        hits=hits, groups=groups, steps=steps,
-        calls=ctx.calls, tool_args=ctx.call_args,
-    )
+    return AgentResult(hits=hits, groups=groups, steps=steps, calls=ctx.calls)

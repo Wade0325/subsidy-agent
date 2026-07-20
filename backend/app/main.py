@@ -360,7 +360,8 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
             logger.warning("LLM 串流生成失敗：%s", exc)
             if not emitted:
                 yield _ndjson({"type": "delta", "text": template})
-        # 送出的內容已逐句過濾過，這裡再驗一次作為監控訊號（理應恆為空）
+        # 送出的內容已逐句過濾過，此處僅作為 done 事件的欄位來源（恆為空；
+        # 真正的攔截與記錄發生在 stream_grounded 內）
         ungrounded = log_ungrounded(answer, sources) if answer else []
         done = {"type": "done", "generated": emitted}
         if ungrounded:
