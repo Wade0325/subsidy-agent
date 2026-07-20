@@ -128,11 +128,9 @@ def _values(text: str) -> set[tuple[float, str]]:
     return found
 
 
-def ungrounded_amounts(answer: str, sources: list[str]) -> list[str]:
-    """回傳答案中「找不到出處」的金額／倍數，全部有據則回空 list。"""
+def _ungrounded_against(answer: str, haystack: set[tuple[float, str]]) -> list[str]:
     if not answer.strip():
         return []
-    haystack = _values("\n".join(sources))
     # 依據裡出現的數字，其常見換算（萬元、乘除）不追——只比對字面值，
     # 寧可漏報也不要誤報，否則警告會被雜訊淹沒而失去監控價值。
     return [
@@ -140,6 +138,20 @@ def ungrounded_amounts(answer: str, sources: list[str]) -> list[str]:
         for value, unit in sorted(_values(answer))
         if (value, unit) not in haystack
     ]
+
+
+def source_values(sources: list[str]) -> set[tuple[float, str]]:
+    """把依據文字預先解析成數值集合。
+
+    fullcontext 模式的依據是整包語料（數萬字），逐句檢查時若每次重解析會是
+    O(句數 × 語料)，故拆出來讓呼叫端算一次。
+    """
+    return _values("\n".join(sources))
+
+
+def ungrounded_amounts(answer: str, sources: list[str]) -> list[str]:
+    """回傳答案中「找不到出處」的金額／倍數，全部有據則回空 list。"""
+    return _ungrounded_against(answer, source_values(sources))
 
 
 def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
@@ -168,13 +180,19 @@ def stream_grounded(stream, sources: list[str]):
 
     逐句而非逐段：中文句子短，緩衝一句對體感影響小，但足以在送出前判斷。
     句子被丟棄時不做改寫（改寫等於再讓 LLM 產生內容），只在結尾附上說明。
+
+    強度取決於 sources 的範圍：RAG 路徑只給檢索命中的幾條，判別很銳利；
+    fullcontext 路徑的依據是整包語料，幾乎任何看似合理的金額都能在某處找到
+    （例如 3,600 元是新北市偏遠區第一級的金額），此時只擋得住純算術結果。
+    這個不對稱是 fullcontext 模式的固有限制，不是實作缺陷。
     """
+    haystack = source_values(sources)
     buf = ""
     suppressed = 0
 
     def check(sentence: str) -> str | None:
         nonlocal suppressed
-        bad = ungrounded_amounts(sentence, sources)
+        bad = _ungrounded_against(sentence, haystack)
         if not bad:
             return sentence
         suppressed += 1

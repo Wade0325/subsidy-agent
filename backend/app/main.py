@@ -37,7 +37,9 @@ from app.calc.loader import latest_ruleset
 import os
 
 from app.chat.agentic import agentic_enabled, agentic_research
-from app.chat.fullcontext import QUOTE_DELIM, cited_chunks, locate_quote, parse_quotes, stream_fullcontext
+from app.chat.fullcontext import (
+    QUOTE_DELIM, cited_chunks, corpus_texts, locate_quote, parse_quotes, stream_fullcontext,
+)
 from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
 from app.chat.retrieve import retrieve_multi
@@ -227,32 +229,40 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
                 # 答案照常串流；===依據=== 之後是模型抄錄的支撐句區塊，
                 # 只供定位原文，不外顯。留 len(QUOTE_DELIM)-1 字尾緩衝，
                 # 避免分隔標記被拆在兩個 delta 之間而漏出前半截。
-                holdback = len(QUOTE_DELIM) - 1
-                buf = ""
-                sent = 0
-                delim_at = -1
-                try:
-                    for delta in stream:
-                        buf += delta
-                        if delim_at >= 0:
-                            continue  # 已進入依據區塊：只收集不外送
-                        d = buf.find(QUOTE_DELIM)
-                        if d >= 0:
-                            delim_at = d
-                            visible = buf[sent:d].rstrip()
-                            if visible:
-                                yield _ndjson({"type": "delta", "text": visible})
-                            sent = d
-                            continue
-                        safe = len(buf) - holdback
-                        if safe > sent:
-                            yield _ndjson({"type": "delta", "text": buf[sent:safe]})
-                            sent = safe
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("全語料生成失敗：%s", exc)
-                if delim_at < 0 and sent < len(buf):  # 模型未輸出依據區塊：補送緩衝尾段
-                    yield _ndjson({"type": "delta", "text": buf[sent:]})
-                    sent = len(buf)
+                state = {"buf": "", "delim_at": -1}
+
+                def visible_text():
+                    """只 yield 答案本體：===依據=== 之後的支撐句區塊不外送。
+                    完整緩衝寫回 state，供結束後解析引用與支撐句。"""
+                    holdback = len(QUOTE_DELIM) - 1
+                    sent = 0
+                    try:
+                        for delta in stream:
+                            state["buf"] += delta
+                            if state["delim_at"] >= 0:
+                                continue  # 已進入依據區塊：只收集不外送
+                            d = state["buf"].find(QUOTE_DELIM)
+                            if d >= 0:
+                                state["delim_at"] = d
+                                chunk = state["buf"][sent:d].rstrip()
+                                if chunk:
+                                    yield chunk
+                                sent = d
+                                continue
+                            safe = len(state["buf"]) - holdback
+                            if safe > sent:
+                                yield state["buf"][sent:safe]
+                                sent = safe
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("全語料生成失敗：%s", exc)
+                    if state["delim_at"] < 0 and sent < len(state["buf"]):
+                        yield state["buf"][sent:]  # 模型未輸出依據區塊：補送緩衝尾段
+
+                # 與 RAG 路徑一致地強制數字接地。依據是整包語料，判別力較弱
+                # （幾乎任何合理金額都能在某處找到），但仍擋得住純算術結果。
+                for text in stream_grounded(visible_text(), corpus_texts(payload.topic)):
+                    yield _ndjson({"type": "delta", "text": text})
+                buf, delim_at = state["buf"], state["delim_at"]
                 if buf:
                     quotes = parse_quotes(buf[delim_at + len(QUOTE_DELIM):]) if delim_at >= 0 else {}
                     cited = []
