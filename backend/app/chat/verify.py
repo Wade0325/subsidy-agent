@@ -40,9 +40,13 @@ def _cn_section(text: str) -> int | None:
     total = 0
     current: int | None = None
     for ch in text:
+        if ch in "零〇":
+            # 零是位值佔位符不是數字：「五萬零七百」＝50,700、「四萬三千零二十三」
+            # ＝43,023 都是合法寫法（附表一的所得基準就這樣寫），不能當成相鄰數字。
+            continue
         if ch in _CN_DIGIT:
             if current is not None:
-                return None  # 連續數字字元，非合法寫法
+                return None  # 連續數字字元（「一二三」「三五萬」），非合法寫法
             current = _CN_DIGIT[ch]
         elif ch in _CN_UNIT:
             total += (current if current is not None else 1) * _CN_UNIT[ch]
