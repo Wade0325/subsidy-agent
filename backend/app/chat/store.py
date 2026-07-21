@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from qdrant_client.models import (
 )
 
 from app.chat.models import Chunk
+
+logger = logging.getLogger("rent.store")
 
 COLLECTION = "rent_laws"
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "qdrant_data"
@@ -57,6 +60,14 @@ def build_collection(
         for i in range(len(chunks))
     ]
     client.upsert(COLLECTION, points=points)
+    # 每個點＝「一個切塊的向量」＋「該 Chunk 的全部欄位當 payload」；
+    # 檢索命中直接從 payload 還原 Chunk，不需回頭讀原始檔案
+    sample = chunks[0].model_dump()
+    sample["text"] = sample["text"][:60] + "…"
+    logger.info("Qdrant 重建 %s：%d 點，向量 %d 維（COSINE），payload 欄位=%s",
+                COLLECTION, len(points), dim, list(sample))
+    logger.info("入庫範例 point[0]：vector[:4]=%s… payload=%s",
+                [round(x, 4) for x in embeddings[0][:4]], sample)
 
 
 def scroll_by_ref(

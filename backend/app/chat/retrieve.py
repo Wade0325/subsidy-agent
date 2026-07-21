@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 import re
@@ -10,6 +11,8 @@ from app.chat.embed import get_embedder
 from app.chat.models import Chunk, RetrievedChunk
 from app.chat.rerank import get_reranker
 from app.chat.store import COLLECTION, get_client, scroll_by_ref, search
+
+logger = logging.getLogger("rent.retrieve")
 
 # 重排分數低於此值視為不相關（離題防護）。真模型下相關段 ~0.86、無關段 ~1.7e-05，
 # 差 4 個數量級，0.02 遠高於垃圾分、遠低於弱相關。
@@ -49,18 +52,25 @@ def retrieve_multi(
     for vector in vectors:
         for chunk, _ in search(client, vector, k, topic):
             candidates.setdefault(chunk.id, chunk)
+    n_vector = len(candidates)
     # 條號直取的命中補進候選池，之後照常一起交給重排評分
     for query in cleaned:
         for chunk in scroll_by_ref(client, extract_refs(query), topic):
             candidates.setdefault(chunk.id, chunk)
+    logger.info("檢索候選：%d 條查詢 %s → 向量召回 %d 塊＋條號直取補 %d 塊（topic=%s）",
+                len(cleaned), cleaned, n_vector, len(candidates) - n_vector, topic or "全部")
     if not candidates:
         return []
     chunks = list(candidates.values())
     scores = get_reranker().rerank(rerank_query or cleaned[0], [c.text for c in chunks])
     min_score = float(os.environ.get("RENT_RERANK_MIN_SCORE", str(DEFAULT_MIN_SCORE)))
     ranked = sorted(zip(chunks, scores), key=lambda pair: pair[1], reverse=True)
-    return [
+    hits = [
         RetrievedChunk(chunk=chunk, score=float(score))
         for chunk, score in ranked[:n]
         if score >= min_score
     ]
+    logger.info("重排後取 %d 塊（門檻 %g 刷掉前 %d 名中的 %d）：%s",
+                len(hits), min_score, min(n, len(ranked)), min(n, len(ranked)) - len(hits),
+                "；".join(f"{h.chunk.law_name}·{h.chunk.ref}={h.score:.3f}" for h in hits))
+    return hits

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import html as htmllib
+import logging
 import re
 from collections.abc import Callable
 from pathlib import Path
 
 from app.chat.models import Chunk
+
+logger = logging.getLogger("rent.parse")
 
 REFERENCE_DIR = Path(__file__).resolve().parents[3] / "reference"
 GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
@@ -238,22 +241,31 @@ def _merge_tiny(chunks: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return merged
 
 
-def split_chunks(text: str) -> list[tuple[str, str]]:
-    chunks = (
-        _split_by_article(text)
-        or _split_by_table(text)  # 附表優先於列點：附表內文常帶「一、二、…」列點
-        or _split_by_point(text)
-        or _split_by_window(text)
-    )
-    chunks = _merge_tiny(chunks)
+def split_chunks(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """切塊並回報採用的策略：(策略名, [(ref, body), ...])。"""
+    for strategy, splitter in (
+        ("條", _split_by_article),
+        ("附表", _split_by_table),  # 附表優先於列點：附表內文常帶「一、二、…」列點
+        ("點", _split_by_point),
+        ("滑窗", _split_by_window),
+    ):
+        raw = splitter(text)
+        if raw:
+            break
+    chunks = _merge_tiny(raw)
+    if len(chunks) < len(raw):
+        logger.debug("迷你塊合併：%d 塊（<%d字的碎片）併回前塊", len(raw) - len(chunks), MIN_CHUNK_CHARS)
     capped: list[tuple[str, str]] = []
     for ref, body in chunks:
         if len(body) <= MAX_CHUNK_CHARS:
             capped.append((ref, body))
         else:
-            for i, (_, sub) in enumerate(_split_by_window(body, size=800)):
+            subs = _split_by_window(body, size=800)
+            logger.debug("超長塊細分：《%s》%d 字（>%d）→ %d 個「%s·n」子塊",
+                         ref, len(body), MAX_CHUNK_CHARS, len(subs), ref)
+            for i, (_, sub) in enumerate(subs):
                 capped.append((f"{ref}·{i + 1}", sub))
-    return capped
+    return strategy, capped
 
 
 def build_chunks(topic: str | None = None) -> list[Chunk]:
@@ -266,13 +278,24 @@ def build_chunks(topic: str | None = None) -> list[Chunk]:
         path = REFERENCE_DIR / rel
         raw = path.read_text(encoding="utf-8", errors="ignore")
         text = clean_html(raw) if path.suffix == ".html" else raw
-        for ref, body in split_chunks(text):
+        strategy, pieces = split_chunks(text)
+        if not pieces:
+            logger.warning("切塊 %s：切出 0 塊，來源可能是空檔或格式異常", path.name)
+            continue
+        lens = [len(b) for _, b in pieces]
+        logger.info("切塊 %s：主題=%s 策略=%s → %d 塊（長度 min/avg/max = %d/%d/%d 字）",
+                    path.name, entry_topic, strategy,
+                    len(pieces), min(lens), sum(lens) // len(lens), max(lens))
+        for ref, body in pieces:
             src = url
             if rel == RENT_TABLES_FILE:
                 src = next((u for k, u in RENT_TABLE_URLS.items() if ref.startswith(k)), url)
+            logger.debug("  chunk[%d]《%s·%s》%d 字｜%s…",
+                         cid, name, ref, len(body), body[:40].replace("\n", "␤"))
             chunks.append(Chunk(
                 id=str(cid), law_name=name, ref=ref, text=body,
                 source_url=src, revised=revised, status=status, topic=entry_topic,
             ))
             cid += 1
+    logger.info("切塊完成：共 %d 塊（topic=%s）", len(chunks), topic or "全部")
     return chunks
