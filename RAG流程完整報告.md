@@ -60,7 +60,7 @@
 ```mermaid
 flowchart TD
     subgraph offline["離線階段（python -m ingest.build_index）"]
-        A[reference/laws/ 官方法規<br>HTML/TXT，26 份文件] --> B["parse.py 切塊<br>條/附表/點/滑窗，共 892 chunks"]
+        A[reference/laws/ 官方法規<br>HTML/TXT，24 份文件] --> B["parse.py 切塊<br>條/附表/點/滑窗，共 890 chunks"]
         B --> C["embed.py 嵌入<br>Qwen3-Embedding-8B（llama.cpp）"]
         C --> D[("store.py<br>Qdrant 向量庫<br>collection: rent_laws")]
     end
@@ -121,9 +121,9 @@ fullcontext 失敗（一個字都沒吐出）會自動退回 RAG（`app/main.py:
   同時擷取「修正日期」供版本核對。法務部全國法規資料庫（law.moj.gov.tw）robots 禁爬，
   民法債編等改用官方開放資料；勞動部法規改抓 laws.mol.gov.tw（合規替代）。
 - 語料清單的**單一事實來源**是 `app/chat/parse.py:19` 的 `CORPUS` 表：
-  26 份文件，每筆記錄（檔案路徑、法規名稱、來源 URL、修正日期、狀態、主題）。
-- **主題分包（topic partitioning）**：語料分三包——`rent`（租金補貼/租屋，541 chunks）、
-  `ltc`（長照3.0，186 chunks）、`career`（產業新尖兵＋失業給付，165 chunks），共 **892 chunks**。
+  24 份文件，每筆記錄（檔案路徑、法規名稱、來源 URL、修正日期、狀態、主題）。
+- **主題分包（topic partitioning）**：語料分三包——`rent`（租金補貼/租屋，539 chunks）、
+  `ltc`（長照3.0，186 chunks）、`career`（產業新尖兵＋失業給付，165 chunks），共 **890 chunks**。
   分包的目的：(a) 檢索時過濾掉不相關主題、避免「長照的『補助』撈到租補的『補助』」這類語意干擾；
   (b) fullcontext 模式每個主題獨立組 system 前綴，降低單次請求 tokens 並各自命中 context cache。
 - 語料工程的取捨都寫成註解留在 `CORPUS` 表：例如**排除**舊制《住宅補貼作業規定》
