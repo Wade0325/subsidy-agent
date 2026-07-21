@@ -1,10 +1,5 @@
-// 前後端通訊層：集中所有 API 呼叫與詳細 log。
-// 命名慣例：
-//   - 對外函式一律 apiXxx()
-//   - 線路（wire）欄位維持 snake_case，與後端 Pydantic 一致
-//   - TS 內部變數一律 camelCase
-
-// ---- 與後端一致的資料型別 ----
+// 前後端通訊層。命名慣例：對外函式 apiXxx()；線路欄位維持 snake_case（與後端
+// Pydantic 一致），TS 內部變數 camelCase。
 export interface CalcStep {
   label: string;
   detail: string;
@@ -18,8 +13,7 @@ export interface CalcResult {
   level: number | null;
   estimated_amount: number | null;
   steps: CalcStep[];
-  // 依輸入個人化的法規引用（年齡定義、所得基準該縣市列、分級與加碼列等），
-  // 與問答模式同構，直接餵左欄來源面板
+  // 依輸入個人化的法規引用（年齡定義、該縣市所得列、分級與加碼列），與問答模式同構
   citations: Citation[];
   sources: string[];
   disclaimer: string;
@@ -30,7 +24,7 @@ export interface Meta {
   rule_version: string;
   counties: string[];
   district_counties: Record<string, string[]>;
-  // 各縣市所得門檻（附表一，元/人/月）：所得題據此當場算出全家門檻供快選
+  // 各縣市所得門檻（附表一，元/人/月）：前端據此算出全家門檻供所得題快選
   income_thresholds: Record<string, { normal: number; married_or_child: number }>;
 }
 
@@ -57,7 +51,7 @@ export interface ChatStreamHandlers {
   onUnderstanding?: (understanding: ChatUnderstanding) => void;
 }
 
-// 送往 /api/estimate 的酬載（snake_case，對齊後端 CalcInput）
+// 對齊後端 CalcInput
 export interface EstimatePayload {
   county: string;
   district: string | null;
@@ -69,7 +63,7 @@ export interface EstimatePayload {
   has_post_115_newborn: boolean;
   owns_home: boolean;
   monthly_income_total: number | null;
-  // 官方試算同款自評：全家月所得是否低於門檻；與 monthly_income_total 擇一
+  // 自評「全家月所得是否低於門檻」；與 monthly_income_total 擇一
   income_below_threshold?: boolean | null;
   household_size: number | null;
   housing_legal: boolean;
@@ -105,53 +99,42 @@ function logError(method: string, path: string, error: unknown): void {
   console.error(`[api ✗] ${method} ${path} 連線失敗`, error);
 }
 
-async function apiGet<T>(path: string): Promise<T> {
+async function apiJson<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const started = performance.now();
-  logRequest("GET", path);
+  logRequest(method, path, body);
   try {
-    const response = await fetch(API_BASE + path);
+    const response = await fetch(
+      API_BASE + path,
+      body === undefined
+        ? undefined
+        : {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          },
+    );
     const data = (await response.json()) as T;
-    logResponse("GET", path, response.status, performance.now() - started, data);
+    logResponse(method, path, response.status, performance.now() - started, data);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return data;
   } catch (error) {
-    logError("GET", path, error);
-    throw error;
-  }
-}
-
-async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  const started = performance.now();
-  logRequest("POST", path, body);
-  try {
-    const response = await fetch(API_BASE + path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = (await response.json()) as T;
-    logResponse("POST", path, response.status, performance.now() - started, data);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return data;
-  } catch (error) {
-    logError("POST", path, error);
+    logError(method, path, error);
     throw error;
   }
 }
 
 export function apiGetMeta(): Promise<Meta> {
-  return apiGet<Meta>("/api/meta");
+  return apiJson<Meta>("GET", "/api/meta");
 }
 
 export function apiPostEstimate(payload: EstimatePayload): Promise<CalcResult> {
-  return apiPost<CalcResult>("/api/estimate", payload);
+  return apiJson<CalcResult>("POST", "/api/estimate", payload);
 }
 
 // 後端語料分包代號的單一型別來源（backend ChatIn.topic 同步維護）
 export type CorpusTopic = "rent" | "ltc" | "career";
 
-// 串流問答：邊收邊回呼；resolve 回傳 done 事件的 generated（是否為 LLM 生成，
-// false = 罐頭/模板訊息）
+// 串流問答；回傳 done 事件的 generated：true=LLM 生成，false=罐頭/模板訊息
 export async function apiPostChatStream(
   message: string,
   topic: CorpusTopic,

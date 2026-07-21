@@ -10,19 +10,13 @@ import {
   type Meta,
 } from "./api";
 
-// ============================================================
-// 命名慣例
-//   - DOM 參照：el 前綴（elChat / elQuick / elFreeText …）
-//   - UI 建構：render 前綴；事件提交：commit 前綴
-//   - 表單狀態 form 之 key 為 snake_case（對齊後端），其餘 camelCase
-//   - log 分類：[flow] 流程、[api] 通訊（於 api.ts）
-// ============================================================
+// 命名慣例：DOM 參照 el 前綴、UI 建構 render 前綴、事件提交 commit 前綴；
+// form 的 key 為 snake_case（對齊後端），其餘 camelCase。
 
 function logFlow(message: string, ...rest: unknown[]): void {
   console.info(`%c[flow] ${message}`, "color:#7c5cff", ...rest);
 }
 
-// ---------- 狀態 ----------
 const form: Partial<EstimatePayload> = {
   newlywed: false,
   marriage_after_115: false,
@@ -37,7 +31,6 @@ let meta: Meta | null = null;
 let questionIndex = 0;
 let lastResultEl: HTMLElement | null = null;
 
-// ---------- 問題定義 ----------
 interface Choice {
   label: string;
   set: Partial<EstimatePayload>;
@@ -47,7 +40,7 @@ interface Question {
   id: string;
   panelLabel?: string;
   prompt: string;
-  // 依已收集答案動態產生題目文字（如所得題帶入該縣市門檻）；無法計算時回退 prompt
+  // 依已收集答案動態產生題目文字（如所得題帶入門檻）；無法計算時回退 prompt
   promptFn?: () => string;
   kind: "county" | "district" | "choice" | "number";
   choices?: Choice[];
@@ -161,7 +154,7 @@ const QUESTIONS: Question[] = [
     id: "monthly_income_total",
     panelLabel: "家庭月所得",
     prompt: "家庭每月總所得大約多少元？（全家合計）",
-    // 官方試算同款：算得出該縣市全家門檻時改問是/否（快選鈕），仍可直接輸入金額
+    // 算得出全家門檻時改問是/否，仍可直接輸入金額
     promptFn: () => {
       const total = incomeThresholdTotal();
       if (total == null) return "家庭每月總所得大約多少元？（全家合計）";
@@ -171,7 +164,7 @@ const QUESTIONS: Question[] = [
     placeholder: "例如 30000",
     applyNumber: (value) => {
       form.monthly_income_total = value;
-      delete form.income_below_threshold; // 精確金額優先，清掉先前的自評
+      delete form.income_below_threshold; // 金額與自評擇一
     },
     panelValue: () =>
       form.monthly_income_total != null
@@ -208,7 +201,6 @@ const QUESTIONS: Question[] = [
 
 const PANEL_QUESTIONS = QUESTIONS.filter((q) => q.panelLabel);
 
-// ---------- DOM 參照與工具 ----------
 let elChat: HTMLDivElement;
 let elQuick: HTMLDivElement;
 let elFreeText: HTMLInputElement;
@@ -218,7 +210,7 @@ let elCount: HTMLSpanElement;
 let elSources: HTMLDivElement;
 let elQProgress: HTMLDivElement;
 
-// 問答串流進行中：鎖輸入避免重複送出，結束後解鎖並還焦點
+// 問答串流進行中：鎖輸入避免重複送出
 let chatBusy = false;
 
 function setChatBusy(busy: boolean): void {
@@ -250,12 +242,40 @@ function createPill(label: string, onClick: () => void): HTMLButtonElement {
   return button;
 }
 
+function createSelect(
+  className: string,
+  placeholderText: string,
+  options: string[],
+  onPick: (value: string) => void,
+): HTMLSelectElement {
+  const select = createEl("select", className);
+  const placeholder = createEl("option", "", placeholderText);
+  placeholder.value = "";
+  select.appendChild(placeholder);
+  for (const name of options) {
+    const option = createEl("option", "", name);
+    option.value = name;
+    select.appendChild(option);
+  }
+  select.onchange = () => {
+    if (select.value) onPick(select.value);
+  };
+  return select;
+}
+
+function createLink(className: string, text: string, href: string): HTMLAnchorElement {
+  const link = createEl("a", className, text);
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener";
+  return link;
+}
+
 let chatScrollPending = false;
 
 function scrollChat(): void {
-  // 立即捲一次，下一幀（版面/字型/換行都定案後）再補捲到底——
-  // 單次同步捲動會停在「捲動當下的高度」，之後內容長高就差一小截。
-  // rAF 以旗標合併：串流中每個 delta 都會呼叫，逐次排 rAF 會造成 layout thrashing
+  // 需捲兩次：同步這次會停在當下高度，下一幀（版面/字型/換行定案後）才真正到底。
+  // rAF 以旗標合併：串流每個 delta 都會呼叫，逐次排 rAF 會 layout thrashing。
   elChat.scrollTop = elChat.scrollHeight;
   if (chatScrollPending) return;
   chatScrollPending = true;
@@ -284,7 +304,6 @@ function appendBotBubble(text: string): HTMLDivElement {
   return bubble;
 }
 
-// 等待回覆的狀態氣泡：可更新文字（如「查找法規中」→「整理回答中」）＋ 跳動點
 function appendThinkingBubble(label: string): { bubble: HTMLDivElement; setLabel: (t: string) => void } {
   const bubble = appendBotBubble("");
   const text = createEl("span", "", label);
@@ -307,11 +326,9 @@ function appendUserBubble(text: string): void {
   scrollChat();
 }
 
-// ---------- 右側面板（含每項「修改」）----------
 function renderPanel(): void {
   elPanel.replaceChildren();
   const visibleQuestions = PANEL_QUESTIONS.filter((q) => !q.when || q.when());
-  // 切到其他主題時：進度保留提示＋一鍵回到租補問卷
   if (qaMode && topicChosen) {
     const kept = visibleQuestions.filter((q) => displayValues[q.id] !== undefined).length;
     const bar = createEl(
@@ -329,6 +346,12 @@ function renderPanel(): void {
       qaMode = false;
       chatTopic = "rent";
       appendUserBubble("回到租補試算");
+      // 問卷已答完時 resumeQuestionnaire 什麼都不做（它靠 lastResultEl 擋掉重複發卡），
+      // 按鈕於是變成死點擊。這裡是使用者明確要求回到試算，比照「重新試算」補一張最新結果。
+      if (seekFirstUnanswered() >= QUESTIONS.length) {
+        void submitEstimate();
+        return;
+      }
       resumeQuestionnaire();
     };
     bar.appendChild(backButton);
@@ -369,7 +392,6 @@ function renderPanel(): void {
     row.appendChild(right);
     elPanel.appendChild(row);
   }
-  // 重新試算：資料齊全才可按，按下即在聊天室送出最新結果
   const complete = visibleQuestions.length > 0 && filledCount >= visibleQuestions.length;
   const rerunRow = createEl("div", "pt-3");
   const rerunButton = createEl(
@@ -388,7 +410,6 @@ function renderPanel(): void {
   rerunRow.appendChild(rerunButton);
   elPanel.appendChild(rerunRow);
   elCount.textContent = `${filledCount} / ${visibleQuestions.length} 項`;
-  // 中欄進度導引：細進度條＋剩餘題數
   const percent = visibleQuestions.length ? Math.round((filledCount / visibleQuestions.length) * 100) : 0;
   elQProgress.style.width = `${percent}%`;
   const progressText = document.getElementById("qprogress-text");
@@ -402,15 +423,19 @@ function renderPanel(): void {
   }
 }
 
-// ---------- 所得門檻快選（官方試算同款是/否題） ----------
-// 全家門檻 = 每人門檻（縣市附表一，婚育適用 3.5 倍那組）× 家庭人數
+// 尚未回答人數題時的推定值：本人＋配偶＋子女
+function defaultHouseholdSize(): number {
+  return 1 + (form.married ? 1 : 0) + (form.num_children ?? 0);
+}
+
+// 全家門檻 = 每人門檻（附表一；新婚或有子女適用放寬的 3.5 倍那組）× 家庭人數
 function incomeThresholdTotal(): number | null {
   if (!meta?.income_thresholds || !form.county) return null;
   const thresholds = meta.income_thresholds[form.county];
   if (!thresholds) return null;
   const relaxed = form.newlywed || (form.num_children ?? 0) > 0;
   const perPerson = relaxed ? thresholds.married_or_child : thresholds.normal;
-  const size = form.household_size ?? 1 + (form.married ? 1 : 0) + (form.num_children ?? 0);
+  const size = form.household_size ?? defaultHouseholdSize();
   return perPerson * size;
 }
 
@@ -432,9 +457,8 @@ function incomeChoices(): Choice[] | null {
   ];
 }
 
-// ---------- 流程 ----------
 function currentQuestion(): Question | null {
-  // 選單階段或切到純問答主題時沒有進行中的題目（打字走理解 pass，不誤觸問卷作答）
+  // 選單階段與純問答主題沒有進行中的題目：打字走理解 pass，不誤觸問卷作答
   if (!topicChosen || qaMode) return null;
   let index = questionIndex;
   while (index < QUESTIONS.length) {
@@ -457,18 +481,19 @@ function currentQuestionId(): string | null {
   return question.id;
 }
 
+// 回傳第一個「條件成立且尚未作答」的題目索引（全部答完回 QUESTIONS.length），
+// 並一併把 questionIndex 移到該處。
+function seekFirstUnanswered(): number {
+  questionIndex = QUESTIONS.findIndex(
+    (question) => (!question.when || question.when()) && !answeredIds.has(question.id),
+  );
+  if (questionIndex < 0) questionIndex = QUESTIONS.length;
+  return questionIndex;
+}
+
 function goToNextUnanswered(): void {
-  for (let i = 0; i < QUESTIONS.length; i++) {
-    const question = QUESTIONS[i];
-    if (question.when && !question.when()) continue;
-    if (!answeredIds.has(question.id)) {
-      questionIndex = i;
-      askNextQuestion();
-      return;
-    }
-  }
-  questionIndex = QUESTIONS.length;
-  void submitEstimate();
+  if (seekFirstUnanswered() < QUESTIONS.length) askNextQuestion();
+  else void submitEstimate();
 }
 
 function proceed(): void {
@@ -480,15 +505,10 @@ function renderQuickControls(question: Question): void {
   else if (question.kind === "county") renderCountyPicker();
   else if (question.kind === "district") renderDistrictPicker();
   else if (question.id === "monthly_income_total") {
-    // 所得題：門檻算得出來就給官方式是/否快選（打字輸入金額照常可用）
-    const choices = incomeChoices();
-    if (choices) {
-      for (const choice of choices) {
-        elQuick.appendChild(createPill(choice.label, () => commitChoice(question, choice)));
-      }
-    }
+    // 所得題：門檻算得出來才有是/否快選（打字輸入金額照常可用）
+    renderChoiceButtons(question, incomeChoices() ?? []);
   }
-  elQuick.appendChild(createTopicSwitchPill()); // 常駐切換入口：問卷中隨時可跳其他主題
+  elQuick.appendChild(createTopicSwitchPill());
 }
 
 function presentQuestion(question: Question): void {
@@ -509,11 +529,10 @@ function askNextQuestion(): void {
   presentQuestion(question);
 }
 
-// ---------- 主題選單：先選補助項目，再進入該主題的問卷 ----------
-// mode：questionnaire=進入試算問卷；qa=純法規問答（語料已備、試算待開發）；soon=開發中
+// 主題定義的單一資料來源（選單標題與編號由此衍生，增減主題只改這裡）。
+// mode：questionnaire=進試算問卷；qa=純法規問答；soon=開發中
 // corpusTopic：後端語料分包代號（決定問答用哪包語料與 cache 前綴）
-// qaHint：qa 主題開場的示例問題文案；menuDetail：開場選單中該主題的補充說明
-//（選單標題與編號由本陣列衍生，增減主題只改這裡）
+// qaHint：qa 主題開場的示例問題；menuDetail：開場選單的補充說明
 const TOPICS: {
   label: string;
   mode: "questionnaire" | "qa" | "soon";
@@ -555,17 +574,15 @@ const TOPICS: {
 ];
 
 let topicChosen = false;
-let qaMode = false; // 長照等純問答主題：不進問卷，插話回覆後只重掛選項
-// 問答用的語料主題（後端按主題分包、各自獨立 context cache）；
-// 選單階段與租補問卷都用 rent，選了長照3.0/職涯補助才切換
+let qaMode = false; // 純問答主題：不進問卷，插話回覆後只重掛選項
+// 問答語料主題（後端按主題分包、各自獨立 context cache）；選單階段與租補問卷都用 rent
 let chatTopic: CorpusTopic = "rent";
-// LLM 思考模式：開＝回答前先深入推理（更準但較慢、耗更多 tokens）；記憶於 localStorage
+// 思考模式：回答前先深入推理，更準但較慢、耗更多 tokens
 let thinkingMode = localStorage.getItem("thinking") === "1";
 
 function renderTopicPills(): void {
   elQuick.replaceChildren();
   for (const topic of TOPICS) {
-    // 問卷已開始時，回租補的選項標示「繼續試算」，強調進度還在
     const label =
       topic.mode === "questionnaire" && topicChosen ? `${topic.label}（繼續試算）` : topic.label;
     elQuick.appendChild(
@@ -578,9 +595,9 @@ function renderTopicPills(): void {
           qaMode = false;
           chatTopic = topic.corpusTopic ?? "rent";
           if (returning) {
-            resumeQuestionnaire(); // 從中斷處續問（直接重問中斷的題目）
+            resumeQuestionnaire(); // 重問中斷的那一題
           } else {
-            proceed(); // 跳到第一個未回答的題目（選單階段打字自動填過的欄位不重問）
+            proceed(); // 跳到第一個未回答的題目：選單階段已自動填過的欄位不重問
           }
         } else if (topic.mode === "qa") {
           qaMode = true;
@@ -592,7 +609,7 @@ function renderTopicPills(): void {
               (topicChosen ? "你的租補試算進度已保留，右欄可隨時回去繼續。" : ""),
           );
           renderTopicPills();
-          renderPanel(); // 右欄顯示「進度已保留」提示條
+          renderPanel(); // 讓右欄長出「進度已保留」提示條
         } else {
           appendBotBubble(
             `「${topic.label}」功能開發中，敬請期待！目前可先查詢「300億租金補貼」。`,
@@ -604,18 +621,16 @@ function renderTopicPills(): void {
   }
 }
 
-// 開場選單文案：編號與標題自 TOPICS 衍生（單一資料來源），補充說明取各主題 menuDetail
 const TOPIC_MENU_TEXT =
   "請選擇你想了解的補助項目：\n" +
   TOPICS.map((t, i) => `${i + 1}. ${t.label}${t.menuDetail ?? ""}`).join("\n");
 
 function presentTopicMenu(): void {
   const bubble = appendBotBubble(TOPIC_MENU_TEXT);
-  bubble.classList.add("whitespace-pre-wrap"); // pre-wrap：保留子項目的縮排空格
+  bubble.classList.add("whitespace-pre-wrap"); // 保留 menuDetail 子項目的縮排空格
   renderTopicPills();
 }
 
-// 問卷/問答進行中的切換入口：先確認、再切換（進度一律保留）
 function presentTopicSwitchMenu(): void {
   appendBotBubble(
     topicChosen ? "要切換到哪個主題？你的租補試算進度會保留。" : "要切換到哪個主題？",
@@ -623,7 +638,7 @@ function presentTopicSwitchMenu(): void {
   renderTopicPills();
 }
 
-// 低調樣式的常駐切換鈕（虛線框），掛在每題選項列與結果畫面的尾端
+// 常駐切換入口，掛在每題選項列與結果畫面尾端
 function createTopicSwitchPill(): HTMLButtonElement {
   const button = createEl(
     "button",
@@ -634,7 +649,6 @@ function createTopicSwitchPill(): HTMLButtonElement {
   return button;
 }
 
-// ---------- 提交答案 ----------
 function commitChoice(question: Question, choice: Choice, echo = true): void {
   Object.assign(form, choice.set);
   if (question.panelLabel) displayValues[question.id] = choice.display;
@@ -676,8 +690,7 @@ function editField(questionId: string): void {
     lastResultEl.remove();
     lastResultEl = null;
   }
-  // 在其他主題（qaMode）按「修改」＝想回租補問卷改資料：先切回，避免
-  // currentQuestion 因 qaMode 回 null 而誤觸 submitEstimate
+  // 必須先離開 qaMode，否則 currentQuestion 會回 null 而誤觸 submitEstimate
   if (qaMode) {
     qaMode = false;
     chatTopic = "rent";
@@ -687,14 +700,14 @@ function editField(questionId: string): void {
   askNextQuestion();
 }
 
-// ---------- 「新增」彈窗：未填項目由右欄直接補資料，不打斷問卷 ----------
+// 「新增」彈窗：未填項目由右欄直接補資料，不打斷問卷
 let fieldModalEl: HTMLDivElement | null = null;
 
 function closeFieldModal(): void {
   if (!fieldModalEl) return;
   fieldModalEl.remove();
   fieldModalEl = null;
-  elFreeText.focus(); // 關閉後把焦點還給輸入框，鍵盤流程不中斷
+  elFreeText.focus(); // 焦點還給輸入框，鍵盤流程不中斷
 }
 
 function openFieldModal(question: Question): void {
@@ -708,8 +721,8 @@ function openFieldModal(question: Question): void {
   box.appendChild(createEl("div", "mb-1 text-sm text-gray-500 dark:text-gray-400", `新增「${question.panelLabel}」`));
   box.appendChild(createEl("div", "mb-4 font-medium text-gray-900 dark:text-gray-100", promptText(question)));
 
-  // 套用答案後：只有「新增的正是目前詢問中的題目」才推進問卷，其餘不打斷。
-  // display 省略時於 apply 後取面板顯示值（數字題的 panelValue 需先套用才有效）。
+  // 只有「新增的正是目前詢問中的題目」才推進問卷，其餘不打斷。
+  // display 省略時於 apply 後才取面板顯示值：數字題的 panelValue 需先套用才有效。
   const save = (apply: () => void, display?: string) => {
     const wasCurrent = currentQuestion()?.id === question.id;
     apply();
@@ -725,8 +738,8 @@ function openFieldModal(question: Question): void {
   };
 
   const body = createEl("div", "flex flex-wrap items-center gap-2");
-  if (question.kind === "choice") {
-    for (const choice of question.choices!) {
+  const addChoicePills = (choices: Choice[]) => {
+    for (const choice of choices) {
       body.appendChild(
         createPill(choice.label, () =>
           save(() => {
@@ -736,47 +749,30 @@ function openFieldModal(question: Question): void {
         ),
       );
     }
+  };
+  if (question.kind === "choice") {
+    addChoicePills(question.choices!);
   } else if (question.kind === "county" || question.kind === "district") {
-    const options =
-      question.kind === "county"
-        ? meta!.counties
-        : (meta!.district_counties[form.county as string] ?? []);
-    const select = createEl(
-      "select",
-      "w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200",
+    const isCounty = question.kind === "county";
+    const options = isCounty
+      ? meta!.counties
+      : (meta!.district_counties[form.county as string] ?? []);
+    body.appendChild(
+      createSelect(
+        "w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200",
+        isCounty ? "請選擇縣市…" : "請選擇行政區…",
+        options,
+        (value) =>
+          save(() => {
+            if (isCounty) resetDistrict();
+            (form as Record<string, unknown>)[question.id] = value;
+            markAnswered(question.id, value);
+          }, value),
+      ),
     );
-    const placeholder = createEl("option", "", question.kind === "county" ? "請選擇縣市…" : "請選擇行政區…");
-    placeholder.value = "";
-    select.appendChild(placeholder);
-    for (const name of options) {
-      const option = createEl("option", "", name);
-      option.value = name;
-      select.appendChild(option);
-    }
-    select.onchange = () => {
-      const value = select.value;
-      if (!value) return;
-      save(() => {
-        if (question.kind === "county") resetDistrict();
-        (form as Record<string, unknown>)[question.id] = value;
-        markAnswered(question.id, value);
-      }, value);
-    };
-    body.appendChild(select);
   } else {
-    if (question.id === "monthly_income_total") {
-      // 官方式是/否快選（門檻算得出來才有）；下方數字輸入照常可用
-      for (const choice of incomeChoices() ?? []) {
-        body.appendChild(
-          createPill(choice.label, () =>
-            save(() => {
-              Object.assign(form, choice.set);
-              markAnswered(question.id, choice.display);
-            }, choice.display),
-          ),
-        );
-      }
-    }
+    // 所得題：是/否快選（門檻算得出來才有）；下方數字輸入照常可用
+    if (question.id === "monthly_income_total") addChoicePills(incomeChoices() ?? []);
     const input = createEl("input", "flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100");
     input.type = "text";
     input.placeholder = question.placeholder ?? "請輸入數字";
@@ -793,7 +789,7 @@ function openFieldModal(question: Question): void {
       });
     };
     input.onkeydown = (event) => {
-      // isComposing：注音/拼音選字的 Enter 不可誤送出
+      // isComposing：擋掉注音/拼音選字時的 Enter
       if (event.key === "Enter" && !event.isComposing) submit();
     };
     const confirmButton = createEl(
@@ -818,64 +814,43 @@ function openFieldModal(question: Question): void {
   fieldModalEl = overlay;
 }
 
-// ---------- 選項元件（顯示於輸入框上方）----------
-function renderChoiceButtons(question: Question): void {
-  for (const choice of question.choices!) {
+function renderChoiceButtons(question: Question, choices = question.choices!): void {
+  for (const choice of choices) {
     elQuick.appendChild(createPill(choice.label, () => commitChoice(question, choice)));
   }
 }
+
+const QUICK_SELECT_CLASS =
+  "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200";
 
 function renderCountyPicker(): void {
   for (const name of ["臺北市", "新北市", "桃園市"]) {
     elQuick.appendChild(createPill(name, () => commitSelection("county", name)));
   }
-  const select = createEl(
-    "select",
-    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200",
+  elQuick.appendChild(
+    createSelect(QUICK_SELECT_CLASS, "其他縣市…", meta!.counties, (value) =>
+      commitSelection("county", value),
+    ),
   );
-  const placeholder = createEl("option", "", "其他縣市…");
-  placeholder.value = "";
-  select.appendChild(placeholder);
-  for (const name of meta!.counties) {
-    const option = createEl("option", "", name);
-    option.value = name;
-    select.appendChild(option);
-  }
-  select.onchange = () => {
-    if (select.value) commitSelection("county", select.value);
-  };
-  elQuick.appendChild(select);
 }
 
 function renderDistrictPicker(): void {
   const districts = meta!.district_counties[form.county as string] ?? [];
-  const select = createEl(
-    "select",
-    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200",
+  elQuick.appendChild(
+    createSelect(QUICK_SELECT_CLASS, "請選擇行政區…", districts, (value) =>
+      commitSelection("district", value),
+    ),
   );
-  const placeholder = createEl("option", "", "請選擇行政區…");
-  placeholder.value = "";
-  select.appendChild(placeholder);
-  for (const district of districts) {
-    const option = createEl("option", "", district);
-    option.value = district;
-    select.appendChild(option);
-  }
-  select.onchange = () => {
-    if (select.value) commitSelection("district", select.value);
-  };
-  elQuick.appendChild(select);
 }
 
-// ---------- 常駐輸入框（一律顯示於對話框底部）----------
 function configureInputBar(question: Question): void {
-  // 一律 text：數字題也要能打中文插話問問題（type=number 會擋中文）
+  // 一律 text：type=number 會擋中文，數字題也要能打字插話問問題
   elFreeText.type = "text";
   elFreeText.value = "";
   if (question.kind === "number") {
     elFreeText.placeholder = `${question.placeholder ?? "請輸入數字"}（也可以打字問我問題）`;
     if (question.id === "household_size") {
-      elFreeText.value = String(1 + (form.married ? 1 : 0) + (form.num_children ?? 0));
+      elFreeText.value = String(defaultHouseholdSize());
     }
   } else {
     elFreeText.placeholder = "點上方選項回答，或隨時打字問我問題…";
@@ -895,23 +870,21 @@ function normalizeCountyText(text: string): string {
   return text.replace(/台/g, "臺");
 }
 
-function resolveCounty(text: string): string | null {
-  const target = normalizeCountyText(text);
-  const list = meta!.counties;
+// 先全等、再雙向包含（「北市」→臺北市、「臺北市中正區」→臺北市）
+function fuzzyFind(list: string[], text: string): string | null {
   return (
-    list.find((c) => c === target) ??
-    list.find((c) => c.includes(target) || target.includes(c)) ??
+    list.find((item) => item === text) ??
+    list.find((item) => item.includes(text) || text.includes(item)) ??
     null
   );
 }
 
+function resolveCounty(text: string): string | null {
+  return fuzzyFind(meta!.counties, normalizeCountyText(text));
+}
+
 function resolveDistrict(text: string): string | null {
-  const districts = meta!.district_counties[form.county as string] ?? [];
-  return (
-    districts.find((d) => d === text) ??
-    districts.find((d) => d.includes(text) || text.includes(d)) ??
-    null
-  );
+  return fuzzyFind(meta!.district_counties[form.county as string] ?? [], text);
 }
 
 function parseNumber(text: string): number | null {
@@ -920,8 +893,7 @@ function parseNumber(text: string): number | null {
   return Number.isNaN(value) || value < 0 ? null : value;
 }
 
-// 嘗試把輸入視為「目前題目的答案」；成功提交回傳 true，否則 false。
-// 解析直接作答但「不提交」：回傳預覽文字與提交動作，交由確認流程定奪
+// 把輸入解析成「目前題目的答案」但不提交：回傳預覽文字與提交動作，交由呼叫端定奪
 function resolvePendingAnswer(
   question: Question,
   raw: string,
@@ -929,7 +901,7 @@ function resolvePendingAnswer(
   if (question.kind === "number") {
     const value = parseNumber(raw);
     if (value === null) return null;
-    // 借 panelValue 產生帶單位的預覽（如「30 歲」）：暫套用取值後還原，不留副作用
+    // 借 panelValue 產生帶單位的預覽（如「30 歲」）：暫套用後必須還原，不得留副作用
     const snapshot = { ...form };
     question.applyNumber!(value);
     const preview = question.panelValue!();
@@ -952,7 +924,7 @@ function resolvePendingAnswer(
   return { preview: choice.display, commit: () => commitChoice(question, choice, false) };
 }
 
-// 理解 pass 抽出欄位的確認流程：單筆問「您要填入OOO嗎？」，多筆列清單一次確認
+// 擷取欄位的確認流程：單筆直接問，多筆列成清單一次確認
 function presentFillsConfirmation(fills: Extracted[]): void {
   const summary =
     fills.length === 1
@@ -976,10 +948,8 @@ function presentFillsConfirmation(fills: Extracted[]): void {
   scrollChat();
 }
 
-// ---------- 自由輸入的欄位擷取 ----------
-// 使用者常一句話帶多個資訊（如「台北市 單身 28歲」）。逐欄位掃描句中可
-// 確定的答案並自動填入，避免當成插話送 RAG 後又重問一次。只填「尚未回答」
-// 且「句意明確」的欄位；模稜兩可（如僅說「已婚」分不出是否新婚）就留給問卷。
+// 自由輸入的欄位擷取：一句話常帶多個資訊（如「台北市 單身 28歲」）。只收
+// 「尚未回答」且「句意明確」的欄位；模稜兩可（如僅說「已婚」分不出是否新婚）留給問卷。
 interface Extracted {
   id: string;
   label: string;
@@ -992,15 +962,111 @@ function markAnswered(id: string, display: string): void {
   answeredIds.add(id);
 }
 
+// 每個可自動填入的欄位「怎麼寫進 form、怎麼顯示」的單一定義。兩條擷取路徑
+//（extractFromFreeText 的 regex 掃描、collectLlmFills 的理解 pass）只負責解析出值，
+// 寫入與顯示一律走這裡，否則面板顯示會與 form 內容不一致。
+interface FillSpec<T> {
+  label: string;
+  describe: (value: T) => string;
+  set: (value: T) => void;
+}
+
+const FILL_SPECS = {
+  county: {
+    label: "租屋縣市",
+    describe: (v) => v,
+    set: (v) => {
+      resetDistrict(); // 換縣市必須清掉舊行政區，否則留下不屬於該縣市的區
+      form.county = v;
+    },
+  } as FillSpec<string>,
+  district: {
+    label: "行政區",
+    describe: (v) => v,
+    set: (v) => void (form.district = v),
+  } as FillSpec<string>,
+  age: {
+    label: "年齡",
+    describe: (v) => `${v} 歲`,
+    set: (v) => void (form.age = v),
+  } as FillSpec<number>,
+  // 只收「未婚」：已婚還需分新婚與登記時點（影響加碼倍數），留給問卷精準詢問
+  marital: {
+    label: "婚姻狀態",
+    describe: () => "未婚",
+    set: () => {
+      form.married = false;
+      form.newlywed = false;
+      form.marriage_after_115 = false;
+    },
+  } as FillSpec<false>,
+  num_children: {
+    label: "未成年子女",
+    describe: (v) => `${v} 名`,
+    set: (v) => void (form.num_children = v),
+  } as FillSpec<number>,
+  disadvantage: {
+    label: "經濟弱勢身分",
+    describe: (v) => (v === "none" ? "無" : v === "mid_low_income" ? "中低收入戶" : "低收入戶"),
+    set: (v) => void (form.disadvantage = v),
+  } as FillSpec<"none" | "mid_low_income" | "low_income">,
+  social_disadvantage: {
+    label: "社會弱勢",
+    describe: (v) => (v ? "是" : "否"),
+    set: (v) => void (form.social_disadvantage = v),
+  } as FillSpec<boolean>,
+  household_size: {
+    label: "家庭人數",
+    describe: (v) => `${v} 人`,
+    set: (v) => void (form.household_size = v),
+  } as FillSpec<number>,
+  monthly_income_total: {
+    label: "家庭月所得",
+    describe: (v) => `${v.toLocaleString()} 元`,
+    set: (v) => {
+      form.monthly_income_total = v;
+      delete form.income_below_threshold; // 金額與自評擇一
+    },
+  } as FillSpec<number>,
+  owns_home: {
+    label: "自有住宅",
+    describe: (v) => (v ? "有" : "沒有"),
+    set: (v) => void (form.owns_home = v),
+  } as FillSpec<boolean>,
+  housing_legal: {
+    label: "房屋合法性",
+    describe: (v) => (v ? "合法" : "非合法/不確定"),
+    set: (v) => void (form.housing_legal = v),
+  } as FillSpec<boolean>,
+};
+
+type FillId = keyof typeof FILL_SPECS;
+type FillValue<K extends FillId> = (typeof FILL_SPECS)[K] extends FillSpec<infer T> ? T : never;
+
+// 包成待確認的擷取結果：一律先經使用者確認才 apply
+function fill<K extends FillId>(id: K, value: FillValue<K>): Extracted {
+  const spec = FILL_SPECS[id] as FillSpec<FillValue<K>>;
+  const summary = spec.describe(value);
+  return {
+    id,
+    label: spec.label,
+    summary,
+    apply: () => {
+      spec.set(value);
+      markAnswered(id, summary);
+    },
+  };
+}
+
 function extractFromFreeText(raw: string): Extracted[] {
   const text = normalizeCountyText(raw);
-  // 問句且無第一人稱 → 是在「詢問制度」（如「有65歲以上的租金補貼嗎?」），
-  // 句中的數字/身分是問題的主題而非使用者自述，一律不收割。
+  // 問句且無第一人稱＝在詢問制度（如「有65歲以上的租金補貼嗎?」），
+  // 句中的數字/身分是問題主題而非自述，一律不擷取。
   if (looksLikeQuestion(text) && !/我|本人/.test(text)) return [];
   const out: Extracted[] = [];
   const pending = (id: string) => !answeredIds.has(id);
 
-  // 縣市：全名優先；退而求其次比對去掉「縣/市」的簡稱，但有歧義（新竹、嘉義）就不填
+  // 縣市：全名優先，再比對去掉「縣/市」的簡稱；有歧義（新竹、嘉義）就不填
   let county = form.county as string | undefined;
   if (pending("county") && meta) {
     let hits = meta.counties.filter((c) => text.includes(c));
@@ -1010,23 +1076,17 @@ function extractFromFreeText(raw: string): Extracted[] {
     if (hits.length === 1) {
       const hit = hits[0];
       county = hit;
-      out.push({
-        id: "county", label: "租屋縣市", summary: hit,
-        apply: () => { resetDistrict(); form.county = hit; markAnswered("county", hit); },
-      });
+      out.push(fill("county", hit));
     }
   }
-  // 行政區：需縣市已知（原本已填或本句剛擷取到）
+  // 行政區：需縣市已知（已填或本句剛擷取到）
   if (meta && county && (pending("district") || out.some((e) => e.id === "county"))) {
     const district = (meta.district_counties[county] ?? []).find((d) => text.includes(d));
     if (district) {
-      out.push({
-        id: "district", label: "行政區", summary: district,
-        apply: () => { form.district = district; markAnswered("district", district); },
-      });
+      out.push(fill("district", district));
     }
   }
-  // 年齡（排除範圍/條件語境：「65歲以上」「年滿20歲」是制度描述，非本人年齡）
+  // 年齡：排除範圍語境，「65歲以上」「年滿20歲」是制度描述而非本人年齡
   if (pending("age")) {
     const m = text.match(/(\d{1,2})\s*歲/);
     if (m) {
@@ -1035,122 +1095,79 @@ function extractFromFreeText(raw: string): Extracted[] {
       const before = text.slice(Math.max(0, idx - 2), idx);
       const isRange = /^[以之]?[上下內]/.test(after) || /年?滿$|未滿$/.test(before);
       if (!isRange) {
-        const age = Number(m[1]);
-        out.push({
-          id: "age", label: "年齡", summary: `${age} 歲`,
-          apply: () => { form.age = age; markAnswered("age", `${age} 歲`); },
-        });
+        out.push(fill("age", Number(m[1])));
       }
     }
   }
-  // 婚姻：只填無歧義的「未婚/單身」；「已婚/新婚」需再分登記時點，留給問卷
+  // 只填無歧義的「未婚/單身」；「已婚/新婚」需再分登記時點，留給問卷
   if (pending("marital") && /未婚|單身/.test(text) && !/已婚|新婚/.test(text)) {
-    out.push({
-      id: "marital", label: "婚姻狀態", summary: "未婚",
-      apply: () => { form.married = false; form.newlywed = false; form.marriage_after_115 = false; markAnswered("marital", "未婚"); },
-    });
+    out.push(fill("marital", false));
   }
-  // 未成年子女數
   if (pending("num_children")) {
     const none = /(?:沒有|無)\s*(?:未成年)?(?:子女|小孩|孩子|兒女)/.test(text);
     const m = text.match(/(\d+)\s*(?:個|名|位)\s*(?:未成年)?(?:子女|小孩|孩子|兒女)/);
     const n = none ? 0 : m ? Number(m[1]) : null;
     if (n !== null) {
-      out.push({
-        id: "num_children", label: "未成年子女", summary: `${n} 名`,
-        apply: () => { form.num_children = n; markAnswered("num_children", `${n} 名`); },
-      });
+      out.push(fill("num_children", n));
     }
   }
-  // 經濟弱勢：中低收要先於低收比對（子字串）
+  // 「中低收」是「低收」的超字串，必須先比對，順序不可調換
   if (pending("disadvantage")) {
     if (/(?:不是|非|沒有|無)中?低收/.test(text)) {
-      out.push({
-        id: "disadvantage", label: "經濟弱勢身分", summary: "無",
-        apply: () => { form.disadvantage = "none"; markAnswered("disadvantage", "無"); },
-      });
+      out.push(fill("disadvantage", "none"));
     } else if (/中低收入?戶?/.test(text)) {
-      out.push({
-        id: "disadvantage", label: "經濟弱勢身分", summary: "中低收入戶",
-        apply: () => { form.disadvantage = "mid_low_income"; markAnswered("disadvantage", "中低收入戶"); },
-      });
+      out.push(fill("disadvantage", "mid_low_income"));
     } else if (/低收入?戶?/.test(text)) {
-      out.push({
-        id: "disadvantage", label: "經濟弱勢身分", summary: "低收入戶",
-        apply: () => { form.disadvantage = "low_income"; markAnswered("disadvantage", "低收入戶"); },
-      });
+      out.push(fill("disadvantage", "low_income"));
     }
   }
-  // 社會弱勢
   if (pending("social_disadvantage") && /身心障礙|身障|原住民|特殊境遇/.test(text)) {
-    out.push({
-      id: "social_disadvantage", label: "社會弱勢", summary: "是",
-      apply: () => { form.social_disadvantage = true; markAnswered("social_disadvantage", "是"); },
-    });
+    out.push(fill("social_disadvantage", true));
   }
-  // 家庭人數（需有「全家/家庭…X人」語境，避免誤抓其他數字）
+  // 家庭人數：需有「全家/家庭…X人」語境，避免誤抓其他數字
   if (pending("household_size")) {
     const m = text.match(/(?:全家|家庭|一家|家裡)\s*(?:共|有)?\s*(\d+)\s*[人口]/);
     if (m) {
-      const n = Number(m[1]);
-      out.push({
-        id: "household_size", label: "家庭人數", summary: `${n} 人`,
-        apply: () => { form.household_size = n; markAnswered("household_size", `${n} 人`); },
-      });
+      out.push(fill("household_size", Number(m[1])));
     }
   }
-  // 家庭月所得（需有「收入/所得/薪」字眼，避免把租金等數字當所得）
+  // 家庭月所得：需有「收入/所得/薪」字眼，避免把租金等數字當所得
   if (pending("monthly_income_total")) {
     const m = text.match(/(?:月收入|月所得|月薪|收入|所得|薪水|薪資)\s*(?:約|大約|大概)?\s*([\d,]+(?:\.\d+)?)\s*(萬)?/);
     if (m) {
       let value = Number(m[1].replace(/,/g, ""));
       if (m[2]) value *= 10000;
       if (value > 0) {
-        out.push({
-          id: "monthly_income_total", label: "家庭月所得", summary: `${value.toLocaleString()} 元`,
-          apply: () => { form.monthly_income_total = value; delete form.income_below_threshold; markAnswered("monthly_income_total", `${value.toLocaleString()} 元`); },
-        });
+        out.push(fill("monthly_income_total", value));
       }
     }
   }
-  // 自有住宅
   if (pending("owns_home")) {
     if (/(?:名下|家人|家庭成員)?\s*(?:沒有|無)\s*(?:自有)?(?:住宅|房產|房子|自宅|不動產)/.test(text)) {
-      out.push({
-        id: "owns_home", label: "自有住宅", summary: "沒有",
-        apply: () => { form.owns_home = false; markAnswered("owns_home", "沒有"); },
-      });
+      out.push(fill("owns_home", false));
     } else if (/名下有(?:房|住宅|自宅)|有自有住宅/.test(text)) {
-      out.push({
-        id: "owns_home", label: "自有住宅", summary: "有",
-        apply: () => { form.owns_home = true; markAnswered("owns_home", "有"); },
-      });
+      out.push(fill("owns_home", true));
     }
   }
-  // 房屋合法性（僅明確提到頂加/違建時填「非合法」）
+  // 房屋合法性：僅明確提到頂加/違建時填「非合法」
   if (pending("housing_legal") && /頂樓加蓋|頂加|違建/.test(text)) {
-    out.push({
-      id: "housing_legal", label: "房屋合法性", summary: "非合法/不確定",
-      apply: () => { form.housing_legal = false; markAnswered("housing_legal", "非合法/不確定"); },
-    });
+    out.push(fill("housing_legal", false));
   }
   return out;
 }
 
-// 句中是否帶著想問的問題（自動填入後仍需回答）
 function looksLikeQuestion(text: string): boolean {
   return /[?？]/.test(text) || /嗎|如何|怎麼|什麼|哪些|多少/.test(text);
 }
 
-// ---------- 引用來源（NotebookLM 風格：句尾標記 + 懸停彈窗 + 左欄原文）----------
+// 引用來源：行內標記 + 懸停彈窗 + 左欄原文
 let popupEl: HTMLDivElement | null = null;
 let hidePopupTimer: number | undefined;
 let lastChatQuery = ""; // 產生本批引用的提問，用於在原文中定位關鍵字
 
-// 螢光標記樣式（來源卡片與彈窗共用）
 const HIGHLIGHT_CLASS = "rounded-sm bg-amber-200 px-0.5 text-gray-900 dark:bg-amber-400/30 dark:text-amber-100";
 
-// 純虛詞/問句詞/方位功能詞不值得標記
+// 純虛詞/問句詞/方位功能詞不標記
 const STOP_TOKENS = new Set([
   "可以", "最多", "多少", "什麼", "怎麼", "如何", "請問", "是否", "有沒有", "需要", "應該", "還是",
   "以上", "以下", "以內", "未滿", "超過", "規定", "其中", "之一", "依據", "相關", "其他", "如下", "以及", "例如",
@@ -1171,10 +1188,8 @@ function isStopKeyword(s: string): boolean {
   return STOP_TOKENS.has(s) || [...s].every((ch) => STOP_CHARS.includes(ch));
 }
 
-// 先以停用詞/虛字把提問切成語意片段，關鍵字比對不跨片段。
-// 若直接拿整句比對，句中停用詞的尾字可能與後面的詞黏成跨詞邊界的垃圾
-// 字串（如「可以申請」在原文找不到「可以」時，會滑成匹配「以申請人」
-// 的「以申請」），先切段就從根本上排除這種組合。
+// 以停用詞/虛字把提問切成語意片段，關鍵字比對不得跨片段：整句比對時停用詞尾字
+// 會與後字黏成跨詞邊界的垃圾串（「可以申請」滑成匹配「以申請人」的「以申請」）。
 function querySegments(query: string): string[] {
   let q = query;
   for (const t of [...STOP_TOKENS].sort((a, b) => b.length - a.length)) {
@@ -1194,11 +1209,10 @@ function querySegments(query: string): string[] {
   return segments;
 }
 
-// 找出「提問與該段原文共有」的關鍵字：對提問每個片段內的每個位置，貪婪
-// 延伸出現在原文中的最長子字串（≥2 字），過濾純虛詞後由長到短排序
-//（比對時長詞優先）。
-// 頻率上限：在該段出現 >3 次的關鍵字是該段「主題詞」（如租補語料裡的
-// 「租金補貼」），整片標黃反而失去定位意義，不標；全被濾掉時保留最長者。
+// 找出「提問與該段原文共有」的關鍵字：逐位置貪婪延伸出原文中的最長子字串（≥2 字），
+// 濾掉虛詞後由長到短排序（比對時長詞優先）。
+// 頻率上限：出現 >3 次者是該段主題詞（如「租金補貼」），整片標黃失去定位意義故不標；
+// 全被濾掉時保留最長者。
 function extractKeywords(query: string, text: string): string[] {
   const found = new Set<string>();
   for (const segment of querySegments(query)) {
@@ -1220,7 +1234,6 @@ function extractKeywords(query: string, text: string): string[] {
   return informative.length ? informative : all.slice(0, 1);
 }
 
-// 原文轉為含 <mark> 螢光標記的節點
 function renderHighlighted(text: string, keywords: string[]): DocumentFragment {
   const frag = document.createDocumentFragment();
   if (!keywords.length) {
@@ -1244,8 +1257,7 @@ function renderHighlighted(text: string, keywords: string[]): DocumentFragment {
   return frag;
 }
 
-// 引用原文的高亮節點：優先用模型抄錄、後端逐字驗證過的支撐句（LongCite
-// 式句級定位），整句標亮；無支撐句或比對不到時退回關鍵字啟發式。
+// 優先整句標亮模型抄錄、後端逐字驗證過的支撐句；無支撐句或比對不到才退回關鍵字啟發式
 function renderCitationBody(c: Citation): DocumentFragment {
   if (c.quote) {
     const at = c.text.indexOf(c.quote);
@@ -1260,7 +1272,17 @@ function renderCitationBody(c: Citation): DocumentFragment {
   return renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text));
 }
 
-// 捲到「最長（最具體）關鍵字」的第一次出現處（置中）；容器需為 relative 定位
+// relative 不可拿掉：mark.offsetTop 需以此容器為基準才能捲到關鍵字那一行
+function createCitationBody(c: Citation, maxHeightClass: string): HTMLDivElement {
+  const body = createEl(
+    "div",
+    `relative ${maxHeightClass} overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300`,
+  );
+  body.appendChild(renderCitationBody(c));
+  return body;
+}
+
+// 捲到最長（最具體）關鍵字的第一次出現處；容器需為 relative 定位
 function scrollToFirstMark(container: HTMLElement): void {
   const marks = [...container.querySelectorAll("mark")] as HTMLElement[];
   if (!marks.length) return;
@@ -1286,19 +1308,13 @@ function renderSourcesPanel(citations: Citation[]): void {
     );
     head.appendChild(createEl("span", "text-sm font-medium text-gray-800 dark:text-gray-100", `${c.law_name} ${c.ref}`));
     card.appendChild(head);
-    // relative：讓 mark.offsetTop 以此容器為基準，才能捲到關鍵字那一行
-    const body = createEl(
-      "div",
-      "relative max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300",
-    );
-    body.appendChild(renderCitationBody(c));
+    const body = createCitationBody(c, "max-h-40");
     card.appendChild(body);
     const foot = createEl("div", "mt-1.5 flex items-center justify-between");
     foot.appendChild(createEl("span", "text-[11px] text-gray-400 dark:text-gray-500", c.revised));
-    const link = createEl("a", "text-xs text-brand underline dark:text-brand-light", "官方來源");
-    link.href = c.url;
-    link.target = "_blank";
-    foot.appendChild(link);
+    foot.appendChild(
+      createLink("text-xs text-brand underline dark:text-brand-light", "官方來源", c.url),
+    );
     card.appendChild(foot);
     elSources.appendChild(card);
     scrollToFirstMark(body); // 需已掛進 DOM 才有版面資訊
@@ -1320,17 +1336,16 @@ function showCitationPopup(anchor: HTMLElement, c: Citation): void {
   const popup = getPopup();
   popup.replaceChildren();
   popup.appendChild(createEl("div", "mb-1 text-sm font-medium text-gray-800 dark:text-gray-100", `${c.law_name} ${c.ref}`));
-  // 完整原文＋關鍵字螢光（截斷會把關鍵段落切掉；容器可捲動所以長度不是問題）
-  const body = createEl(
-    "div",
-    "relative max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300",
-  );
-  body.appendChild(renderCitationBody(c));
+  // 不截斷原文：會切掉關鍵段落，且容器本身可捲動
+  const body = createCitationBody(c, "max-h-48");
   popup.appendChild(body);
-  const link = createEl("a", "mt-2 inline-block text-xs text-brand underline dark:text-brand-light", "查看官方來源");
-  link.href = c.url;
-  link.target = "_blank";
-  popup.appendChild(link);
+  popup.appendChild(
+    createLink(
+      "mt-2 inline-block text-xs text-brand underline dark:text-brand-light",
+      "查看官方來源",
+      c.url,
+    ),
+  );
   popup.classList.remove("hidden");
 
   const rect = anchor.getBoundingClientRect();
@@ -1363,9 +1378,12 @@ function createCitationChip(c: Citation): HTMLElement {
   return chip;
 }
 
-// AI 回覆：LLM 行文中的 [n]／【n】標記轉為行內引用 chip。
-// 無標記時：模板回覆（chipFallback=true）把全部 chip 接在句尾；
-// LLM 生成的婉拒／查無依據回覆（chipFallback=false）不掛不相干的 chip。
+// 行文中的引用標記（[3]／【來源 3】；全語料模式編號可達三位數）。
+// 必須每次產生新實例：帶 g 旗標的 regex 有 lastIndex 狀態，共用會互相干擾。
+const citationMarker = (): RegExp => /[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g;
+
+// 把行文中的 [n]／【n】標記轉為行內引用 chip。無標記時：chipFallback=true（模板回覆）
+// 把全部 chip 接在句尾；false（LLM 婉拒／查無依據）不掛不相干的 chip。
 function appendBotAnswer(answer: string, citations: Citation[], chipFallback = true): void {
   const bubble = createEl(
     "div",
@@ -1373,8 +1391,8 @@ function appendBotAnswer(answer: string, citations: Citation[], chipFallback = t
   );
   const byN = new Map(citations.map((c) => [c.n, c]));
   let inlined = false;
-  // split 捕獲組：偶數索引為一般文字、奇數索引為引用編號（全語料模式編號可達三位數）
-  const parts = answer.split(/[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g);
+  // split 捕獲組：偶數索引為一般文字、奇數索引為引用編號
+  const parts = answer.split(citationMarker());
   for (let i = 0; i < parts.length; i++) {
     if (i % 2 === 0) {
       if (parts[i]) bubble.append(document.createTextNode(parts[i]));
@@ -1384,7 +1402,7 @@ function appendBotAnswer(answer: string, citations: Citation[], chipFallback = t
         bubble.append(createCitationChip(c));
         inlined = true;
       } else {
-        bubble.append(document.createTextNode(`[${parts[i]}]`)); // 未知編號原樣呈現
+        bubble.append(document.createTextNode(`[${parts[i]}]`));
       }
     }
   }
@@ -1397,112 +1415,50 @@ function appendBotAnswer(answer: string, citations: Citation[], chipFallback = t
   scrollChat();
 }
 
-// 套用理解 pass 回傳的欄位（LLM 輸出不受信任：逐欄驗證型別/範圍，僅填未回答者）
-// 收集理解 pass 抽出的欄位（不直接套用）：一律先經使用者確認才填入
+// 收集理解 pass 抽出的欄位（不直接套用，僅收未回答者）。
+// LLM 輸出不受信任，必須逐欄驗證型別與範圍；通過後的寫入與顯示一律走 FILL_SPECS。
 function collectLlmFills(fills: Record<string, unknown>): Extracted[] {
   const collected: Extracted[] = [];
-  const pending = (id: string) => !answeredIds.has(id);
-  const add = (id: string, label: string, summary: string, apply: () => void) =>
-    collected.push({ id, label, summary, apply });
+  const pending = (id: FillId) => !answeredIds.has(id);
+  const isInt = (v: unknown, min: number, max: number): v is number =>
+    typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+  const add = <K extends FillId>(id: K, value: FillValue<K>) => {
+    if (pending(id)) collected.push(fill(id, value));
+  };
 
-  if (typeof fills.county === "string" && pending("county") && meta) {
+  if (typeof fills.county === "string" && meta) {
     const county = resolveCounty(fills.county);
-    if (county) {
-      add("county", "租屋縣市", county, () => {
-        resetDistrict();
-        form.county = county;
-        markAnswered("county", county);
-      });
-    }
+    if (county) add("county", county);
   }
-  if (typeof fills.district === "string" && form.county && pending("district") && meta) {
+  if (typeof fills.district === "string" && form.county && meta) {
     const district = resolveDistrict(fills.district);
-    if (district) {
-      add("district", "行政區", district, () => {
-        form.district = district;
-        markAnswered("district", district);
-      });
-    }
+    if (district) add("district", district);
   }
-  if (typeof fills.age === "number" && Number.isInteger(fills.age) && fills.age > 0 && fills.age < 120 && pending("age")) {
-    const age = fills.age;
-    add("age", "年齡", `${age} 歲`, () => {
-      form.age = age;
-      markAnswered("age", `${age} 歲`);
-    });
+  if (isInt(fills.age, 1, 119)) add("age", fills.age);
+  if (fills.married === false) add("marital", false);
+  if (isInt(fills.num_children, 0, 20)) add("num_children", fills.num_children);
+  if (
+    fills.disadvantage === "none" ||
+    fills.disadvantage === "mid_low_income" ||
+    fills.disadvantage === "low_income"
+  ) {
+    add("disadvantage", fills.disadvantage);
   }
-  // married=true 還需分新婚/登記時點（影響加碼），留給問卷精準詢問
-  if (fills.married === false && pending("marital")) {
-    add("marital", "婚姻狀態", "未婚", () => {
-      form.married = false;
-      form.newlywed = false;
-      form.marriage_after_115 = false;
-      markAnswered("marital", "未婚");
-    });
+  if (typeof fills.social_disadvantage === "boolean") {
+    add("social_disadvantage", fills.social_disadvantage);
   }
-  if (typeof fills.num_children === "number" && Number.isInteger(fills.num_children) && fills.num_children >= 0 && fills.num_children <= 20 && pending("num_children")) {
-    const count = fills.num_children;
-    add("num_children", "未成年子女", `${count} 名`, () => {
-      form.num_children = count;
-      markAnswered("num_children", `${count} 名`);
-    });
+  if (isInt(fills.household_size, 1, 30)) add("household_size", fills.household_size);
+  if (isInt(fills.monthly_income_total, 0, Number.MAX_SAFE_INTEGER)) {
+    add("monthly_income_total", fills.monthly_income_total);
   }
-  if ((fills.disadvantage === "none" || fills.disadvantage === "mid_low_income" || fills.disadvantage === "low_income") && pending("disadvantage")) {
-    const value = fills.disadvantage;
-    const label = value === "none" ? "無" : value === "mid_low_income" ? "中低收入戶" : "低收入戶";
-    add("disadvantage", "經濟弱勢身分", label, () => {
-      form.disadvantage = value;
-      markAnswered("disadvantage", label);
-    });
-  }
-  if (typeof fills.social_disadvantage === "boolean" && pending("social_disadvantage")) {
-    const value = fills.social_disadvantage;
-    const label = value ? "是" : "否";
-    add("social_disadvantage", "社會弱勢", label, () => {
-      form.social_disadvantage = value;
-      markAnswered("social_disadvantage", label);
-    });
-  }
-  if (typeof fills.household_size === "number" && Number.isInteger(fills.household_size) && fills.household_size >= 1 && fills.household_size <= 30 && pending("household_size")) {
-    const size = fills.household_size;
-    add("household_size", "家庭人數", `${size} 人`, () => {
-      form.household_size = size;
-      markAnswered("household_size", `${size} 人`);
-    });
-  }
-  if (typeof fills.monthly_income_total === "number" && Number.isInteger(fills.monthly_income_total) && fills.monthly_income_total >= 0 && pending("monthly_income_total")) {
-    const income = fills.monthly_income_total;
-    const label = `${income.toLocaleString()} 元`;
-    add("monthly_income_total", "家庭月所得", label, () => {
-      form.monthly_income_total = income;
-      delete form.income_below_threshold;
-      markAnswered("monthly_income_total", label);
-    });
-  }
-  if (typeof fills.owns_home === "boolean" && pending("owns_home")) {
-    const value = fills.owns_home;
-    const label = value ? "有" : "沒有";
-    add("owns_home", "自有住宅", label, () => {
-      form.owns_home = value;
-      markAnswered("owns_home", label);
-    });
-  }
-  if (typeof fills.housing_legal === "boolean" && pending("housing_legal")) {
-    const value = fills.housing_legal;
-    const label = value ? "合法" : "非合法/不確定";
-    add("housing_legal", "房屋合法性", label, () => {
-      form.housing_legal = value;
-      markAnswered("housing_legal", label);
-    });
-  }
+  if (typeof fills.owns_home === "boolean") add("owns_home", fills.owns_home);
+  if (typeof fills.housing_legal === "boolean") add("housing_legal", fills.housing_legal);
   return collected;
 }
 
-// 回到問卷：跳到第一個未回答的可見題（插話/自動填入後皆用此路徑）；
-// 全數完成且尚未出結果 → 直接送出試算。
+// 回到問卷：跳到第一個未回答的可見題；全數完成且尚未出結果則直接送出試算。
 function resumeQuestionnaire(): void {
-  // 純問答主題（如長照3.0）：回覆後只重掛主題選項，不重複選單訊息、不進問卷
-  //（qaMode 可與 topicChosen 並存：問卷中切到長照，進度保留、暫不續問）
+  // qaMode 可與 topicChosen 並存（問卷中切到純問答主題，進度保留、暫不續問）
   if (qaMode) {
     renderTopicPills();
     return;
@@ -1511,26 +1467,18 @@ function resumeQuestionnaire(): void {
     presentTopicMenu();
     return;
   }
-  for (let i = 0; i < QUESTIONS.length; i++) {
-    const question = QUESTIONS[i];
-    if (question.when && !question.when()) continue;
-    if (!answeredIds.has(question.id)) {
-      questionIndex = i;
-      presentQuestion(question);
-      return;
-    }
-  }
-  questionIndex = QUESTIONS.length;
-  if (!lastResultEl) void submitEstimate();
+  const index = seekFirstUnanswered();
+  if (index < QUESTIONS.length) presentQuestion(QUESTIONS[index]);
+  else if (!lastResultEl) void submitEstimate();
 }
 
-// 依「答案中首次出現順序」把引用重編號為 1..k（全語料模式的來源編號可達三位數，
-// 重編後 chip 與左欄一致且乾淨）；answer 中的 [原編號] 同步改寫。
+// 依答案中首次出現順序把引用重編號為 1..k（answer 內的 [原編號] 同步改寫），
+// 讓全語料模式的三位數來源編號在 chip 與左欄都收斂成連號。
 function renumberCitations(
   answerText: string,
   citations: Citation[],
 ): { answer: string; citations: Citation[] } {
-  const marker = /[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g;
+  const marker = citationMarker();
   const order: number[] = [];
   for (const m of answerText.matchAll(marker)) {
     const n = Number(m[1]);
@@ -1546,15 +1494,15 @@ function renumberCitations(
   return { answer: newAnswer, citations: newCitations };
 }
 
-// 呼叫 RAG 問答並渲染回覆（不含使用者泡泡與回題邏輯）。
-// 串流：來源先到先渲染左欄；文字逐段追加；結束後整段重渲染成含 [n] 引用 chip 的版本。
-// 回傳值：refusal＝這次回覆是否為離題/婉拒；pendingFills＝抽出但「尚未套用」
-// 的欄位（一律交由呼叫端先向使用者確認再填入）
+// 呼叫問答並渲染回覆（不含使用者泡泡與回題邏輯）：來源先到先渲染左欄，文字逐段追加，
+// 結束後整段重渲染成含 [n] chip 的版本。
+// 回傳 refusal＝本次是否為離題/婉拒；pendingFills＝抽出但尚未套用的欄位，
+// 一律交由呼叫端先向使用者確認再填入。
 async function answerQuestionInline(
   text: string,
 ): Promise<{ refusal: boolean; pendingFills: Extracted[] }> {
   lastChatQuery = text; // 供引用原文做關鍵字定位
-  setChatBusy(true); // 串流期間鎖輸入，避免重複送出
+  setChatBusy(true);
   const thinking = appendThinkingBubble("思考中");
   let citations: Citation[] = [];
   let answer = "";
@@ -1565,7 +1513,7 @@ async function answerQuestionInline(
   let streamBubble: HTMLDivElement | null = null;
 
   const collectLocalFallbackFills = () => {
-    // 理解 pass 未啟用/失敗時的備援：本地 regex 擷取（同樣待確認，不直接套用）
+    // 理解 pass 未啟用/失敗時的備援：本地 regex 擷取，同樣待確認不直接套用
     if (!pendingFills.length) pendingFills = extractFromFreeText(text);
   };
 
@@ -1583,7 +1531,6 @@ async function answerQuestionInline(
         citations = received;
         if (citations.length) {
           renderSourcesPanel(citations);
-          // 導引：來源已出現在左欄，讓使用者知道進度
           thinking.setLabel(`找到 ${citations.length} 條相關依據，整理回答中`);
         }
       },
@@ -1602,20 +1549,18 @@ async function answerQuestionInline(
     else thinking.bubble.remove();
     if (!gotUnderstanding) collectLocalFallbackFills();
     if (answer) {
-      // 依首次出現順序重編號（全語料模式的 [412] → [1]；RAG 模式編號不變或補齊空號）
       let finalAnswer = answer;
       let finalCitations = citations;
       if (generated) {
         ({ answer: finalAnswer, citations: finalCitations } = renumberCitations(answer, citations));
       }
-      // LLM 生成卻沒寫 [n] 引用（婉拒/查無依據）→ 不在句尾硬掛 chip
+      // LLM 生成卻沒寫 [n] 引用（婉拒/查無依據）時不在句尾硬掛 chip
       appendBotAnswer(finalAnswer, finalCitations, !generated);
-      // 來源收斂：檢索/引用到的只是候選，左欄最終只留答案實際用到的來源。
-      // 判斷順序：[n] 標記 → 文字列出的法規名稱（如「參考來源：《住宅法》…」）
-      // → 兩者皆無（純婉拒）才恢復空狀態，不擺無關法條充數。
+      // 來源收斂：檢索到的只是候選，左欄只留答案實際用到的來源。判斷順序為
+      // [n] 標記 → 文字列出的法規名稱 → 兩者皆無才清空，不擺無關法條充數。
       if (generated && finalCitations.length) {
         const citedNs = new Set(
-          [...finalAnswer.matchAll(/[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g)].map((m) => Number(m[1])),
+          [...finalAnswer.matchAll(citationMarker())].map((m) => Number(m[1])),
         );
         let used = finalCitations.filter((c) => citedNs.has(c.n));
         if (!used.length) {
@@ -1628,7 +1573,6 @@ async function answerQuestionInline(
         refusal = true; // 主題範圍婉拒或查無依據
       }
     } else if (!pendingFills.length) {
-      // 沒有回答也沒有可記錄的資料
       appendBotBubble(
         gotUnderstanding
           ? "這則訊息我看過了，沒有需要記錄的資料。想試算請繼續回答問題，也可以直接問我補貼法規。"
@@ -1643,44 +1587,42 @@ async function answerQuestionInline(
   } finally {
     setChatBusy(false);
   }
-  // 零命中罐頭婉拒（如在租補主題問長照且救援仍無果）也附切換提示
+  // 零命中的罐頭婉拒（如在租補主題問長照）也視為婉拒，才會附上切換提示
   if (answer && !refusal && citations.length === 0 && (intentSeen === "question" || intentSeen === "mixed")) {
     refusal = true;
   }
   return { refusal, pendingFills };
 }
 
-// 插話/自由輸入：交給後端理解 pass（意圖分類、欄位擷取、必要時檢索生成），
-// 完成後回到第一個未回答的題目。
+// 插話/自由輸入：交給後端理解 pass（意圖分類、欄位擷取、必要時檢索生成），完成後回題。
 async function handleInterruption(text: string): Promise<void> {
   appendUserBubble(text);
   elFreeText.value = "";
   logFlow("自由輸入（交由理解 pass）", text);
   const { refusal, pendingFills } = await answerQuestionInline(text);
-  // 婉拒轉化：在租補問卷中問了別的主題 → 把死路變岔路，附上切換入口
+  // 在租補問卷中問了別的主題：婉拒時附上切換入口，不讓對話走進死路
   if (refusal && topicChosen && !qaMode) {
     appendBotBubble("如果你想問的是其他主題（例如長照3.0），點下方「⇄ 切換主題」就能切換，試算進度會保留。");
   }
   if (pendingFills.length) {
-    presentFillsConfirmation(pendingFills); // 確認後（是/否）才回到問卷
+    presentFillsConfirmation(pendingFills); // 確認後才回到問卷
     return;
   }
   resumeQuestionnaire();
 }
 
 function onFreeTextSubmit(): void {
-  if (chatBusy) return; // 回覆進行中不受理新輸入
+  if (chatBusy) return;
   const raw = elFreeText.value.trim();
   if (!raw) return;
   const question = currentQuestion();
-  // 短輸入（直接作答如「台北」「28」「未婚」）走本地精準比對，即時免 LLM；
-  // 長句交給理解 pass——避免部分比對把「我在台北市租屋，28歲單身」整句吃掉只填縣市。
+  // 短輸入（如「台北」「28」「未婚」）走本地精準比對，即時免 LLM；長句一律交給
+  // 理解 pass，否則部分比對會把「我在台北市租屋，28歲單身」整句吃掉只填縣市。
   const terse = raw.replace(/\s/g, "").length <= 8;
   if (question && terse) {
     const pending = resolvePendingAnswer(question, raw);
     if (pending) {
-      // 回覆的就是系統當前的提問 → 直接填入，不需確認
-      //（確認機制只用於「非提問內容」：理解 pass 抽出的其他欄位資訊）
+      // 回覆的就是當前提問 → 直接填入；確認機制只用於理解 pass 抽出的其他欄位
       appendUserBubble(raw);
       elFreeText.value = "";
       pending.commit();
@@ -1690,8 +1632,11 @@ function onFreeTextSubmit(): void {
   void handleInterruption(raw);
 }
 
-// ---------- 送出試算 ----------
 async function submitEstimate(): Promise<void> {
+  // 右欄只在「提出下一題」時重繪；修改已答欄位而問卷已完成時不會再有下一題，
+  // 右欄會停在舊值、與結果卡的金額互相矛盾。試算前重繪一次，確保畫面上的
+  // 輸入與這次算出來的結果是同一組。
+  renderPanel();
   appendBotBubble("好的，我幫你估算中…");
   const payload: EstimatePayload = {
     county: form.county!,
@@ -1755,10 +1700,10 @@ function renderResult(result: CalcResult): void {
     );
     const detail = createEl("span", "", step.detail);
     if (step.source_url) {
-      const link = createEl("a", "ml-1 text-xs text-brand underline dark:text-brand-light", "來源");
-      link.href = step.source_url;
-      link.target = "_blank";
-      detail.append(" ", link);
+      detail.append(
+        " ",
+        createLink("ml-1 text-xs text-brand underline dark:text-brand-light", "來源", step.source_url),
+      );
     }
     row.appendChild(detail);
     stepsBox.appendChild(row);
@@ -1770,19 +1715,17 @@ function renderResult(result: CalcResult): void {
     for (const warning of result.warnings) warnList.appendChild(createEl("li", "", warning));
     card.appendChild(warnList);
   }
-  // 試算完成 → 導向官方線上申請（302 專案由國土署 has.nlma.gov.tw 受理）
+  // 導向官方線上申請：本專案由國土署 has.nlma.gov.tw 受理
   const applyBox = createEl("div", "mt-3 flex flex-wrap items-center gap-2");
-  const applyLink = createEl(
-    "a",
-    result.eligible
-      ? "rounded-full bg-brand px-5 py-2 text-sm font-medium text-white transition hover:bg-brand-dark"
-      : "text-xs text-brand underline dark:text-brand-light",
-    result.eligible ? "前往官方網站線上申請" : "到官方網站確認申請資格",
+  applyBox.appendChild(
+    createLink(
+      result.eligible
+        ? "rounded-full bg-brand px-5 py-2 text-sm font-medium text-white transition hover:bg-brand-dark"
+        : "text-xs text-brand underline dark:text-brand-light",
+      result.eligible ? "前往官方網站線上申請" : "到官方網站確認申請資格",
+      "https://has.nlma.gov.tw/house300e/",
+    ),
   );
-  applyLink.href = "https://has.nlma.gov.tw/house300e/";
-  applyLink.target = "_blank";
-  applyLink.rel = "noopener";
-  applyBox.appendChild(applyLink);
   if (result.eligible) {
     applyBox.appendChild(
       createEl("span", "text-xs text-gray-400 dark:text-gray-500", "受理期間與應備文件依官方公告為準"),
@@ -1804,14 +1747,12 @@ function renderResult(result: CalcResult): void {
   lastResultEl = wrap;
   scrollChat();
 
-  // 左欄來源面板：顯示這次判定實際引用的法規原文（年齡定義、該縣市所得列、
-  // 分級與加碼列），支撐句由後端逐字挑選、整句標亮
+  // 左欄顯示本次判定實際引用的法規原文；支撐句由後端逐字挑選，整句標亮
   if (result.citations?.length) renderSourcesPanel(result.citations);
 
   elQuick.replaceChildren(createPill("全部重新試算", () => location.reload()), createTopicSwitchPill());
 }
 
-// ---------- 版面 ----------
 function buildLayout(): void {
   const app = document.getElementById("app")!;
   app.innerHTML = `
@@ -1892,11 +1833,11 @@ function buildLayout(): void {
   elSend = document.getElementById("send") as HTMLButtonElement;
   elSend.onclick = onFreeTextSubmit;
   elFreeText.onkeydown = (event) => {
-    // isComposing：注音/拼音選字的 Enter 不可誤送出
+    // isComposing：擋掉注音/拼音選字時的 Enter
     if (event.key === "Enter" && !event.isComposing) onFreeTextSubmit();
   };
 
-  // 主題 switch：切換 html.dark 並記憶（index.html 於首繪前套用）
+  // 深淺色：切換 html.dark 並記憶；index.html 於首繪前套用以免閃爍
   const themeToggle = document.getElementById("theme-toggle") as HTMLButtonElement;
   const themeKnob = document.getElementById("theme-knob") as HTMLSpanElement;
   const syncThemeKnob = () => {
@@ -1909,7 +1850,6 @@ function buildLayout(): void {
   };
   syncThemeKnob();
 
-  // LLM 思考模式切換（記憶於 localStorage；影響之後的問答請求）
   const thinkingToggle = document.getElementById("thinking-toggle") as HTMLButtonElement;
   const syncThinkingToggle = () => {
     thinkingToggle.textContent = thinkingMode ? "💭 思考：開" : "💭 思考：關";
@@ -1926,7 +1866,7 @@ function buildLayout(): void {
   syncThinkingToggle();
 }
 
-// ---------- 錯誤處理（避免白畫面）----------
+// 錯誤處理：避免出現白畫面
 function showFatalError(message: string): void {
   const app = document.getElementById("app");
   if (app) {
@@ -1952,7 +1892,6 @@ window.addEventListener("unhandledrejection", (event) => {
   console.error("[fatal] 未處理的 Promise 拒絕", event.reason);
 });
 
-// ---------- 啟動 ----------
 async function boot(): Promise<void> {
   buildLayout();
   logFlow("版面已建立");
@@ -1965,7 +1904,7 @@ async function boot(): Promise<void> {
     return;
   }
   presentTopicMenu();
-  scrollChatTop(); // 開場訊息較長：一進站從頂部開始閱讀，而非停在選單底部
+  scrollChatTop(); // 開場訊息較長，一進站要從頂部開始閱讀
 }
 
 try {
