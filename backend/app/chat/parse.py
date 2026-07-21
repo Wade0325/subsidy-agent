@@ -109,6 +109,37 @@ ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")
 POINT = re.compile(r"^[一二三四五六七八九十百]{1,4}、")
 TABLE = re.compile(r"^附表[一二三四五]")
 
+# glrs 網頁殼的導覽與頁尾殘渣（「您的瀏覽器不支援JavaScript…」那批）：
+# 不濾掉會整包留在「點」策略的前言塊、以及每檔最後一塊的尾端進入語料。
+# 只做「整行」比對——法條內文的完整句子不會剛好等於選單詞，誤殺風險可控。
+_CHROME_LINES = {
+    "跳到主要內容區塊", "主管法規查詢系統", ":::", "網站導覽", "使用手冊", "回首頁",
+    "English", "請輸入關鍵字", "整合查詢", "最新訊息", "法規體系", "法規檢索",
+    "草案預告", "相關網站", "現在位置：", "法規內容", "友善列印",
+    "法規功能按鈕區", "條文檢索", "法規沿革", "歷史法規", "回上方",
+    "電話總機：", "1996",
+}
+_CHROME_PREFIXES = (
+    "您的瀏覽器不支援JavaScript",
+    "內政部主管法規共用系統-",
+    "跳到主要內容區塊",  # 「跳到主要內容區塊 -->」變體
+    "內政部：",  # 頁尾地址
+    "傳真電話：",
+    "系統版本：",
+    "系統更新日期：",
+    "瀏覽人數：",
+)
+
+
+def _is_chrome(line: str) -> bool:
+    """網頁殼殘渣行；行尾 .pdf 是附件連結檔名（曾把「第1條之1修正總說明及條文.pdf」
+    誤當成第 1 條的起點，切出一個假條文塊）。"""
+    return (
+        line in _CHROME_LINES
+        or line.startswith(_CHROME_PREFIXES)
+        or line.endswith(".pdf")
+    )
+
 
 def clean_html(raw: str) -> str:
     raw = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.S | re.I)
@@ -116,7 +147,7 @@ def clean_html(raw: str) -> str:
     raw = re.sub(r"<[^>]+>", " ", raw)
     raw = htmllib.unescape(raw)
     lines = [re.sub(r"[ \t　]+", " ", ln).strip() for ln in raw.split("\n")]
-    return "\n".join(ln for ln in lines if ln)
+    return "\n".join(ln for ln in lines if ln and not _is_chrome(ln))
 
 
 def _split_by_article(text: str) -> list[tuple[str, str]]:
