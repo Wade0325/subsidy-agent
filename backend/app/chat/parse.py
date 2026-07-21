@@ -18,7 +18,9 @@ MOL = "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id="
 CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.html",
      "三百億元中央擴大租金補貼專案計畫作業規定", GLRS + "GL001395", "民國115年01月09日", "current", "rent"),
-    # 附表一/四/五（所得基準、金額分級、加碼倍數）：精算與問答的權威數字來源
+    # 附表一/四/五（所得基準、金額分級、加碼倍數）：精算與問答的權威數字來源。
+    # 文字轉錄自 glrs 附表 PDF；顯示用 source_url 依 ref 覆寫成官方網頁（RENT_TABLE_URLS），
+    # 引用連結點開要能直接看到數字、不觸發下載
     ("laws/GL001395_作業規定附表_115.txt",
      "三百億元中央擴大租金補貼專案計畫作業規定",
      "https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW",
@@ -45,9 +47,11 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "長照十年計畫3.0 政策總覽", "https://1966.gov.tw/LTC/cp-6572-85008-207.html",
      "民國115年03月09日", "current", "ltc"),
     # 核定本 182 頁僅節選「計畫目標＋執行策略」，節選原因見檔頭
+    # 核定本全文無網頁版（182頁 PDF），來源指政策總覽頁：頁面本身有八大面向摘要，
+    # 核定本 PDF 掛為頁面附件（點來源不觸發下載）
     ("laws/MOHW_長照十年計畫3.0_核定本節選.txt",
      "長期照顧十年計畫3.0核定本",
-     "https://www.mohw.gov.tw/dl-98526-31ea7422-1b07-414b-a2a4-51e38c070ee4.html",
+     "https://1966.gov.tw/LTC/cp-6572-85008-207.html",
      "民國114年12月31日核定", "current", "ltc"),
     ("laws/L0070040_長期照顧服務法.txt",
      "長期照顧服務法", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070040",
@@ -68,9 +72,10 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     # 學習獎勵金（月8,000/3,000）不在計畫本文內，法源是這部要點
     ("laws/FL094124_失業青年職前訓練獎勵要點.txt",
      "失業青年職前訓練獎勵要點", MOL + "FL094124", "民國112年06月07日", "current", "career"),
+    # 問答集無網頁版，來源指下載專區明細頁（網頁，列出常見問題 PDF，點來源不觸發下載）
     ("laws/WDA_產業新尖兵計畫問答集.txt",
      "產業新尖兵計畫問答集",
-     "https://elite.taiwanjobs.gov.tw/eDownload/Download?EDF_ID=47",
+     "https://elite.taiwanjobs.gov.tw/eDownload/Detail?ED_ID=5",
      "民國113年05月08日", "current", "career"),
     ("laws/FL023221_就業保險法.txt",
      "就業保險法", MOL + "FL023221", "民國111年01月12日", "current", "career"),
@@ -90,6 +95,15 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "勞工保險投保薪資分級表（115年適用）",
      "https://www.bli.gov.tw/0005475.html", "民國114年11月21日修正發布", "current", "career"),
 ]
+
+# 租金補貼附表 chunk 的顯示來源：附表一在不動產資訊平台「申請條件」頁（表2），
+# 附表四/五在官方申請網站「分級制度說明」頁。key 用 startswith 比對，涵蓋「附表四·1」子塊
+RENT_TABLES_FILE = "laws/GL001395_作業規定附表_115.txt"
+RENT_TABLE_URLS = {
+    "附表一": "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6",
+    "附表四": "https://has.nlma.gov.tw/house300e/front/infoExtend",
+    "附表五": "https://has.nlma.gov.tw/house300e/front/infoExtend",
+}
 
 ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")
 POINT = re.compile(r"^[一二三四五六七八九十百]{1,4}、")
@@ -222,9 +236,12 @@ def build_chunks(topic: str | None = None) -> list[Chunk]:
         raw = path.read_text(encoding="utf-8", errors="ignore")
         text = clean_html(raw) if path.suffix == ".html" else raw
         for ref, body in split_chunks(text):
+            src = url
+            if rel == RENT_TABLES_FILE:
+                src = next((u for k, u in RENT_TABLE_URLS.items() if ref.startswith(k)), url)
             chunks.append(Chunk(
                 id=str(cid), law_name=name, ref=ref, text=body,
-                source_url=url, revised=revised, status=status, topic=entry_topic,
+                source_url=src, revised=revised, status=status, topic=entry_topic,
             ))
             cid += 1
     return chunks
