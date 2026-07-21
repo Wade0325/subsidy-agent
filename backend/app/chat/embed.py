@@ -1,17 +1,15 @@
-"""嵌入 client：可切換「遠端 llama.cpp server」與「本地 mock」。
-
-遠端模型（Qwen3-Embedding-8B on llama.cpp）尚未就緒，故預設用 mock；
-設環境變數 RENT_EMBED_URL 指向 llama.cpp server 即自動切換為真模型。
+"""嵌入 client：設 RENT_EMBED_URL 指向 llama.cpp server 即用真模型，
+未設則退回本地 mock（語意能力有限，但可讓檢索管線在無 GPU 時照常運作）。
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import os
-import urllib.request
 from typing import Protocol
+
+from app.chat.http import post_json
 
 
 class Embedder(Protocol):
@@ -26,10 +24,7 @@ def _l2_normalize(vec: list[float]) -> list[float]:
 
 
 class HashingEmbedder:
-    """Mock：中文字 unigram+bigram 雜湊成固定維度 TF 向量（提供詞彙相似度）。
-
-    僅供遠端模型未就緒前開發／測試；語意能力有限但可讓檢索管線真的運作。
-    """
+    """Mock：中文字 unigram+bigram 雜湊成固定維度 TF 向量（只有詞彙相似度）。"""
 
     name = "mock-hashing"
 
@@ -61,14 +56,7 @@ class LlamaCppEmbedder:
         self.base_url = base_url.rstrip("/")
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        body = json.dumps({"input": texts}).encode("utf-8")
-        req = urllib.request.Request(
-            self.base_url + "/v1/embeddings",
-            data=body,
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310
-            data = json.load(resp)
+        data = post_json(self.base_url + "/v1/embeddings", {"input": texts})
         return [item["embedding"] for item in data["data"]]
 
 

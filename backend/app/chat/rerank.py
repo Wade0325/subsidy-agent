@@ -1,14 +1,13 @@
-"""重排 client：可切換「遠端 llama.cpp reranker」與「本地 mock」。
-
-設環境變數 RENT_RERANK_URL 指向 llama.cpp server（--reranking）即切換為真模型。
+"""重排 client：設 RENT_RERANK_URL 指向 llama.cpp server（--reranking）
+即用真模型，未設則退回本地 mock。
 """
 
 from __future__ import annotations
 
-import json
 import os
-import urllib.request
 from typing import Protocol
+
+from app.chat.http import post_json
 
 
 class Reranker(Protocol):
@@ -42,14 +41,7 @@ class LlamaCppReranker:
         self.base_url = base_url.rstrip("/")
 
     def rerank(self, query: str, docs: list[str]) -> list[float]:
-        body = json.dumps({"query": query, "documents": docs}).encode("utf-8")
-        req = urllib.request.Request(
-            self.base_url + "/rerank",
-            data=body,
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310
-            data = json.load(resp)
+        data = post_json(self.base_url + "/rerank", {"query": query, "documents": docs})
         results = data.get("results", data)
         scores = [0.0] * len(docs)
         for item in results:

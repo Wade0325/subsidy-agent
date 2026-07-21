@@ -8,6 +8,9 @@
 - RENT_LLM_MODEL：模型 id，預設 qwen3.7-plus
 - RENT_LLM_ENABLE_THINKING：設 1 開啟深度思考（qwen3.7-plus 官方預設開啟，
   但思考內容不會串流給使用者、只拖慢首字 30 秒以上，故本專案預設關閉）
+
+對外入口：generate_answer（回 content）、chat_completion（回 content）、
+chat_completion_tools（回整個 message，含 tool_calls）、stream_answer（串流）。
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import urllib.request
 from collections.abc import Iterator
 
 from app.chat.guard import build_generation_messages
+from app.chat.http import build_request, post_json
 from app.chat.models import Chunk
 
 logger = logging.getLogger("rent.generate")
@@ -33,6 +37,10 @@ def _thinking_enabled() -> bool:
     return os.environ.get("RENT_LLM_ENABLE_THINKING", "0") == "1"
 
 
+def _contexts(chunks: list[Chunk]) -> list[str]:
+    return [f"{c.law_name} {c.ref}（{c.revised}）\n{c.text}" for c in chunks]
+
+
 class OpenAICompatGenerator:
     """呼叫 OpenAI 相容 /chat/completions 產生附引用的白話回答。"""
 
@@ -41,29 +49,27 @@ class OpenAICompatGenerator:
         self.api_key = api_key
         self.model = model
 
-    def _request(self, question: str, chunks: list[Chunk], stream: bool) -> urllib.request.Request:
-        contexts = [f"{c.law_name} {c.ref}（{c.revised}）\n{c.text}" for c in chunks]
-        payload: dict = {
+    @property
+    def endpoint(self) -> str:
+        return self.base_url + "/chat/completions"
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key}"}
+
+    def _payload(self, messages: list[dict], **extra) -> dict:
+        """共同欄位；extra 覆寫（model、temperature、tools、stream…）。"""
+        return {
             "model": self.model,
-            "messages": build_generation_messages(question, contexts),
+            "messages": messages,
             "temperature": 0.2,  # 法規問答求穩定，不求發散
             "enable_thinking": _thinking_enabled(),
+            **extra,
         }
-        if stream:
-            payload["stream"] = True
-        return urllib.request.Request(
-            self.base_url + "/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            },
-        )
 
-    def generate(self, question: str, chunks: list[Chunk]) -> str:
-        req = self._request(question, chunks, stream=False)
-        with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310
-            data = json.load(resp)
+    def complete(self, messages: list[dict], timeout: int = 60, **extra) -> dict:
+        """非串流呼叫，回傳 choices[0].message（含 content 與可能的 tool_calls）。"""
+        data = post_json(self.endpoint, self._payload(messages, **extra), self.headers, timeout)
         usage = data.get("usage", {})
         logger.info(
             "LLM 生成完成：model=%s tokens(in/out)=%s/%s",
@@ -71,7 +77,7 @@ class OpenAICompatGenerator:
             usage.get("prompt_tokens", "?"),
             usage.get("completion_tokens", "?"),
         )
-        return data["choices"][0]["message"]["content"].strip()
+        return data["choices"][0]["message"]
 
     def generate_stream(
         self,
@@ -80,8 +86,9 @@ class OpenAICompatGenerator:
         groups: list[tuple[str, list[int]]] | None = None,
         rule_facts: list[str] | None = None,
     ) -> Iterator[str]:
-        contexts = [f"{c.law_name} {c.ref}（{c.revised}）\n{c.text}" for c in chunks]
-        return self.stream_messages(build_generation_messages(question, contexts, groups, rule_facts))
+        return self.stream_messages(
+            build_generation_messages(question, _contexts(chunks), groups, rule_facts)
+        )
 
     def stream_messages(
         self,
@@ -90,27 +97,16 @@ class OpenAICompatGenerator:
         thinking: bool | None = None,
     ) -> Iterator[str]:
         """SSE 串流任意 messages：逐段 yield 生成文字（data: {...} 行，[DONE] 結束）。
-        尾段 usage 會記錄 cached_tokens（百煉隱式 context cache 命中數）。
-        thinking：每次請求覆蓋思考模式；None 時用環境變數預設。"""
-        body = json.dumps(
-            {
-                "model": self.model,
-                "messages": messages,
-                "temperature": 0.2,
-                "stream": True,
-                "stream_options": {"include_usage": True},
-                "enable_thinking": _thinking_enabled() if thinking is None else thinking,
-            }
-        ).encode("utf-8")
-        req = urllib.request.Request(
-            self.base_url + "/chat/completions",
-            data=body,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            },
+        thinking 覆蓋該次請求的思考模式；None 時用環境變數預設。"""
+        payload = self._payload(
+            messages,
+            stream=True,
+            stream_options={"include_usage": True},
+            enable_thinking=_thinking_enabled() if thinking is None else thinking,
         )
-        resp = urllib.request.urlopen(req, timeout=timeout)  # noqa: S310
+        resp = urllib.request.urlopen(  # noqa: S310
+            build_request(self.endpoint, payload, self.headers), timeout=timeout
+        )
         try:
             for raw in resp:
                 line = raw.decode("utf-8", errors="ignore").strip()
@@ -150,6 +146,33 @@ def get_generator() -> OpenAICompatGenerator | None:
     )
 
 
+def _complete(messages: list[dict], timeout: int, model: str | None = None, **extra) -> dict | None:
+    """所有非串流呼叫的共同入口：未設 key 或呼叫失敗一律回 None，不讓問答掛掉。"""
+    generator = get_generator()
+    if generator is None:
+        return None
+    if model:
+        extra["model"] = model
+    try:
+        return generator.complete(messages, timeout=timeout, **extra)
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", errors="ignore")[:300]
+        except Exception:  # noqa: BLE001
+            pass
+        logger.warning("LLM 呼叫失敗 HTTP %s：%s", exc.code, detail)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("LLM 呼叫失敗：%s", exc)
+    return None
+
+
+def _content(message: dict | None) -> str | None:
+    """取出 message 的文字內容；缺漏或非字串回 None（呼叫端負責 fallback）。"""
+    text = (message or {}).get("content")
+    return text.strip() if isinstance(text, str) else None
+
+
 def stream_answer(
     question: str,
     chunks: list[Chunk],
@@ -166,6 +189,11 @@ def stream_answer(
     return generator.generate_stream(question, chunks, groups, rule_facts)
 
 
+def generate_answer(question: str, chunks: list[Chunk]) -> str | None:
+    """產生白話回答；未設定或呼叫失敗回 None（呼叫端負責 fallback，不讓問答整個掛掉）。"""
+    return _content(_complete(build_generation_messages(question, _contexts(chunks)), timeout=60))
+
+
 def chat_completion(
     messages: list[dict[str, str]],
     model: str | None = None,
@@ -173,32 +201,7 @@ def chat_completion(
     timeout: int = 30,
 ) -> str | None:
     """單次非串流呼叫（供理解 pass 等輕量任務）；未設 key 或失敗回 None。"""
-    generator = get_generator()
-    if generator is None:
-        return None
-    body = json.dumps(
-        {
-            "model": model or generator.model,
-            "messages": messages,
-            "temperature": temperature,
-            "enable_thinking": _thinking_enabled(),
-        }
-    ).encode("utf-8")
-    req = urllib.request.Request(
-        generator.base_url + "/chat/completions",
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {generator.api_key}",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
-            data = json.load(resp)
-        return data["choices"][0]["message"]["content"].strip()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("chat_completion 失敗：%s", exc)
-        return None
+    return _content(_complete(messages, timeout=timeout, model=model, temperature=temperature))
 
 
 def chat_completion_tools(
@@ -208,72 +211,28 @@ def chat_completion_tools(
     temperature: float = 0.0,
     timeout: int = 60,
 ) -> dict | None:
-    """帶工具定義的單次呼叫，回傳 assistant 訊息物件（可能含 tool_calls）。
+    """帶工具定義的單次呼叫，回傳整個 assistant 訊息（agent 迴圈需要 tool_calls
+    與 content 兩者）。未設 key 或失敗回 None。
 
-    與 chat_completion 的差別：回的是整個 message dict 而非 content 字串，
-    因為 agent 迴圈需要 tool_calls 與 content 兩者。未設 key 或失敗回 None。
-
-    parallel_tool_calls=True 是必要的：百煉預設每次回應只回「一個」tool call，
-    多面向問題會被迫拆成多輪往返。本專案三個工具都是唯讀、無副作用、彼此無依賴，
-    適合一次要求多個。
+    parallel_tool_calls=True 是必要的：百煉預設每次回應只回一個 tool call，
+    多面向問題會被迫拆成多輪往返。
     （https://help.aliyun.com/zh/model-studio/qwen-function-calling）
 
-    注意 tool_choice 一律不指定（等同 auto）：qwen3.7-plus 預設開思考模式，
-    而思考模式下只支援 tool_choice 為 auto/none，指定特定工具會直接報錯。
+    tool_choice 一律不指定（等同 auto）：思考模式下只支援 auto/none，
+    指定特定工具會直接報錯。
     """
-    generator = get_generator()
-    if generator is None:
-        return None
-    body = json.dumps(
-        {
-            "model": model or generator.model,
-            "messages": messages,
-            "tools": tools,
-            "parallel_tool_calls": True,
-            "temperature": temperature,
-            "enable_thinking": _thinking_enabled(),
-        }
-    ).encode("utf-8")
-    req = urllib.request.Request(
-        generator.base_url + "/chat/completions",
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {generator.api_key}",
-        },
+    return _complete(
+        messages,
+        timeout=timeout,
+        model=model,
+        temperature=temperature,
+        tools=tools,
+        parallel_tool_calls=True,
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
-            data = json.load(resp)
-        return data["choices"][0]["message"]
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("chat_completion_tools 失敗：%s", exc)
-        return None
 
 
 def strip_fences(text: str) -> str:
-    """剝除 LLM 回覆外層的 markdown code fence（```json … ```）；無則原樣返回。
-    供所有「LLM 回 JSON」的呼叫點（understand、agentic）共用。"""
+    """剝除 LLM 回覆外層的 markdown code fence（```json … ```）；無則原樣返回。"""
     text = text.strip()
     m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
     return m.group(1) if m else text
-
-
-def generate_answer(question: str, chunks: list[Chunk]) -> str | None:
-    """產生白話回答；未設定或呼叫失敗回 None（呼叫端負責 fallback，不讓問答整個掛掉）。"""
-    generator = get_generator()
-    if generator is None:
-        return None
-    try:
-        return generator.generate(question, chunks)
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            detail = exc.read().decode("utf-8", errors="ignore")[:300]
-        except Exception:  # noqa: BLE001
-            pass
-        logger.warning("LLM 生成失敗 HTTP %s：%s", exc.code, detail)
-        return None
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("LLM 生成失敗：%s", exc)
-        return None
