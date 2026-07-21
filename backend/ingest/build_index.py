@@ -1,7 +1,7 @@
 """建庫：解析 reference/ 法規 → 切塊 → 嵌入 → 存入 Qdrant。
 
 離線執行；請於後端 server 未啟動時執行（本地 Qdrant 為檔案鎖單例）。
-遠端 llama.cpp 嵌入模型未就緒時，會自動使用 mock 嵌入。
+未設 RENT_EMBED_URL 時會用 mock 嵌入，建出來的庫只有詞彙相似度。
 """
 
 from __future__ import annotations

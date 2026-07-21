@@ -1,21 +1,15 @@
-"""Agentic RAG：LLM 以 tool-calling 自主規劃檢索與試算的研究迴圈。
+"""Agentic RAG：LLM 以 tool-calling 自主規劃檢索的研究迴圈。
+以 RENT_RAG_AGENTIC=1 啟用，預設關閉。
 
-與先前的 CRAG 實作的差別——CRAG 是「固定管線＋檢索評估器」：流程寫死在 Python
-迴圈裡，LLM 只被允許回答「夠不夠」與補充查詢。這裡改為讓模型握有工具，
-自己決定：要不要查、查哪個主題分包、要不要拆成多個子問題分次查、
-以及什麼時候研究完了可以收工。
+模型自己決定要不要查、查哪個主題分包、要不要拆成子問題分次查、何時收工：
+1. 給模型 tools（見 tools.py）與原始問題
+2. 模型回 tool_calls → 執行 → 結果以 role=tool 訊息回填 → 再問模型
+3. 模型不再要求工具即視為研究結束
+4. 回傳累積的檢索命中，交由生成階段串流作答並標註引用
 
-注意：這裡沒有試算工具——金額一律走問卷流程，理由見 tools.py 模組說明。
-
-流程：
-1. 給模型 tools（search_law／get_meta）與原始問題
-2. 模型回 tool_calls → 執行 → 把結果以 role=tool 訊息回填 → 再問模型
-3. 模型不再要求工具即視為研究結束（自主停止）
-4. 回傳累積的檢索命中，交由既有生成階段串流作答並標註引用
-
-安全上限（防呆，非流程控制）：MAX_STEPS 步、MAX_TOOL_CALLS 次工具呼叫。
-任何一步失敗（未設 LLM／呼叫錯誤）都會退回已累積的結果，最差等同一次性檢索。
-以 RENT_RAG_AGENTIC=1 啟用；預設關閉。
+沒有試算工具——金額一律走問卷流程，理由見 tools.py 模組說明。
+MAX_STEPS／MAX_TOOL_CALLS 是防呆而非流程控制；任何一步失敗都退回已累積的結果，
+最差等同一次性檢索。
 """
 
 from __future__ import annotations
@@ -33,10 +27,9 @@ from app.chat.tools import TOOL_SPECS, ToolContext, dispatch
 logger = logging.getLogger("rent.agentic")
 
 MAX_STEPS = 6  # 模型回合上限（含最後一次不帶工具的回合）
-# 兩種工具的成本差三個數量級：search_law 要打遠端嵌入＋重排（實測 8–13 秒），
-# 規則查詢只是本地讀 yaml（毫秒）。共用一個額度會讓便宜的呼叫吃掉檢索能力，
-# 實測 agent 因此撞上限而完全沒檢索，故分開計。
-MAX_SEARCHES = 6  # search_law 次數上限（真正的 over-search 防線）
+# search_law 與規則查詢的成本差三個數量級（遠端嵌入＋重排 8–13 秒 vs 本地讀 yaml），
+# 故分開計額度；共用會讓便宜的規則查詢吃光檢索能力。
+MAX_SEARCHES = 6  # search_law 次數上限（over-search 防線）
 MAX_TOOL_CALLS = 20  # 總呼叫上限，純粹防無窮迴圈
 
 _AGENT_PROMPT = (
@@ -92,9 +85,7 @@ def agentic_research(
 ) -> AgentResult:
     """執行 agent 研究迴圈，回傳蒐集到的依據。
 
-    queries 為理解 pass 改寫的查詢，僅在 agent 完全沒能檢索到東西時當保底用，
-    確保最差情況不比一次性檢索差。
-
+    queries 為理解 pass 改寫的查詢，僅在 agent 完全沒能檢索到東西時當保底用。
     """
     ctx = ToolContext(default_topic=topic)
     hint = f"（前端目前的主題情境：{topic}，僅供參考，你仍可自行判斷）" if topic else ""
@@ -147,9 +138,8 @@ def agentic_research(
     hits = ctx.ranked_hits(n)
     groups = ctx.groups_for(hits)
     if not hits:
-        # agent 一條都沒查到（未設 LLM／全程沒呼叫 search_law／檢索皆落空）：
-        # 退回一次性檢索，保證不劣於非 agentic 路徑。這條路徑沒有子查詢結構，
-        # groups 留空，生成階段自動退回平鋪呈現。
+        # 未設 LLM／全程沒呼叫 search_law／檢索皆落空：退回一次性檢索，保證不劣於
+        # 非 agentic 路徑。這條路徑沒有子查詢結構，groups 留空即平鋪呈現。
         logger.info("agent 未取得依據，退回一次性檢索")
         hits = retrieve_multi(queries, rerank_query=message, topic=topic, n=n)
         groups = []

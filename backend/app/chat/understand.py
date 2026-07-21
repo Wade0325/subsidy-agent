@@ -1,13 +1,12 @@
-"""前置理解 pass：檢索之前先讓 LLM 理解輸入。
+"""前置理解 pass：檢索之前先讓 LLM 理解輸入，輸出四件事（JSON）：
 
-輸出四件事（JSON）：
 - intent：statement（自述）/ question（提問）/ mixed（兩者皆有）/ offtopic（離題）
 - fills：使用者「明確自述」的問卷欄位（詢問制度句中的數字/身分絕不擷取）
 - need_retrieval：是否需要查法規回答
 - queries：改寫成法規用語的檢索查詢（最多 3 條）
 
 模型沿用生成模型，可用 RENT_LLM_UNDERSTAND_MODEL 覆寫。
-未設 API key 或呼叫失敗回 None，呼叫端退回原有規則（regex 擷取＋單一查詢）。
+未設 API key 或呼叫失敗回 None，呼叫端退回 regex 擷取＋單一查詢。
 """
 
 from __future__ import annotations
@@ -36,9 +35,8 @@ _FIELD_VALIDATORS = {
     "monthly_income_total": lambda v: isinstance(v, int) and 0 <= v <= 10_000_000,
     "owns_home": lambda v: isinstance(v, bool),
     "housing_legal": lambda v: isinstance(v, bool),
-    # 以下欄位前端問卷不從 fills 取用（其 collectLlmFills 是白名單），但 agentic
-    # 的試算工具以本 pass 的輸出作為「使用者確實說過什麼」的唯一權威來源，
-    # 故必須涵蓋所有會影響資格與金額的欄位，否則合法的自述會被誤判為未提供。
+    # 以下欄位前端 collectLlmFills 目前不取用，但仍在此驗證：它們會影響資格與
+    # 金額，前端要開放時直接加進白名單即可，不必再回頭改這裡。
     "newlywed": lambda v: isinstance(v, bool),
     "marriage_after_115": lambda v: isinstance(v, bool),
     "has_post_115_newborn": lambda v: isinstance(v, bool),

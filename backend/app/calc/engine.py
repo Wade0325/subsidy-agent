@@ -20,9 +20,8 @@ def _determine_level(inp: CalcInput) -> tuple[int, str]:
     if inp.disadvantage == "mid_low_income" and hh >= 3:
         return 1, f"家庭 {hh} 人且具中低收入戶身分 → 第 1 級"
     # 附表四原文：「第三級：家庭成員一人且未滿四十歲，且未具有經濟或社會弱勢身分者。」
-    # 條件是「家庭成員一人」，不是「未婚且無子女」——先前用後者當代理條件，
-    # 未婚無子女但與家人同戶（household_size ≥ 2）者會被誤判為第 3 級而少算：
-    # 臺北市基礎 3,000 而非 5,000，加碼後每月差 2,400 元。
+    # 條件是「家庭成員一人」，不是「未婚且無子女」——未婚無子女但與家人同戶者
+    # 屬第 2 級，用婚姻狀態當代理條件會少算（臺北市基礎差 2,000 元）。
     if (
         hh == 1
         and inp.age < 40
@@ -37,24 +36,22 @@ def _pick_multiplier(inp: CalcInput, level: int, bonus: BonusRules) -> tuple[flo
     """依附表五計算加碼倍數與理由。多重身分擇高（或依設定相乘）。"""
     candidates: list[tuple[float, str]] = []
 
-    # 單身青年（等同第 3 級：單身、未滿 40、無弱勢）
+    # 單身青年＝第 3 級的條件（家庭一人、未滿 40、無弱勢）
     if level == 3:
         candidates.append((bonus.single_youth, f"單身青年 ×{bonus.single_youth}"))
 
-    # 新婚（依登記日期）
     if inp.newlywed:
         m = bonus.newlywed.after_115 if inp.marriage_after_115 else bonus.newlywed.before_115
         when = "115/1/1 後登記" if inp.marriage_after_115 else "114/12/31 前登記"
         candidates.append((m, f"新婚（{when}）×{m}"))
 
-    # 育有未成年子女（依是否有 115 後新生兒選用高/低倍數那套）
+    # 育兒加碼有高低兩套倍數，依是否有 115 後新生兒選用
     if inp.num_children >= 1:
         scale = bonus.child_after_115 if inp.has_post_115_newborn else bonus.child_before_115
         m = scale.multiplier(inp.num_children)
         which = "含 115 後新生兒" if inp.has_post_115_newborn else "114 前育有"
         candidates.append((m, f"育有 {inp.num_children} 名未成年子女（{which}）×{m}"))
 
-    # 弱勢
     if inp.disadvantage in ("low_income", "mid_low_income"):
         candidates.append(
             (bonus.economically_disadvantaged, f"經濟弱勢 ×{bonus.economically_disadvantaged}")
@@ -91,10 +88,8 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
 
     sources = [county.source_url, rules.bonus.source_url]
 
-    # ---- 行政區 → 基礎金額 ----
     amounts = county.resolve_amounts(inp.district)
-    if amounts is None:
-        # 需要行政區但未提供或不相符
+    if amounts is None:  # 需要行政區但未提供或不相符
         result.eligible = False
         result.ineligible_reasons.append(
             f"{inp.county} 的補貼金額依行政區而定，請提供正確的行政區"
@@ -102,7 +97,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
         result.sources = sources
         return result
 
-    # ---- 排除條件（硬性）----
+    # 硬性排除條件
     if inp.owns_home:
         result.ineligible_reasons.append("家庭成員有自有住宅，不符申請資格")
     if not inp.housing_legal:
@@ -110,7 +105,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
             "租屋非合法住宅（須具房屋稅籍且已保存登記或有合法證明）"
         )
 
-    # ---- 所得門檻（附表一）----
+    # 所得門檻（附表一）
     hh = inp.effective_household_size()
     use_relaxed = inp.newlywed or inp.num_children > 0
     threshold = (
@@ -137,7 +132,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
                 f"家庭每人每月所得 {per_capita:,.0f} 元 已達／超過門檻 {threshold:,} 元"
             )
     else:
-        # 官方試算同款自評模式：使用者只回答全家總所得是否低於門檻
+        # 自評模式：使用者只回答全家總所得是否低於門檻（官方試算同款）
         total_threshold = threshold * hh
         verdict = "低於" if inp.income_below_threshold else "已達／超過"
         steps.append(
@@ -155,7 +150,6 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
                 f"自評家庭所得已達／超過門檻（全家每月 {total_threshold:,} 元）"
             )
 
-    # ---- 軟性提醒 ----
     if inp.other_housing_subsidy:
         result.warnings.append(
             "你目前有領其他住宅補助；本專案不得重複領取，須擇一放棄後始可改領。"
@@ -167,7 +161,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
         result.sources = sources
         return result
 
-    # ---- 級距 → 基礎金額 ----
+    # 級距（附表四）→ 基礎金額
     level, level_reason = _determine_level(inp)
     base = getattr(amounts, f"level_{level}")
     result.level = level
@@ -182,13 +176,12 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
         )
     )
 
-    # ---- 加碼倍數（附表五）----
+    # 加碼倍數（附表五）
     mult, mult_reason = _pick_multiplier(inp, level, rules.bonus)
     result.multiplier = mult
     result.multiplier_reason = mult_reason
     steps.append(CalcStep(label="加碼倍數", detail=mult_reason, source_url=rules.bonus.source_url))
 
-    # ---- 金額 ----
     amount = round(base * mult)
     result.estimated_amount = amount
     steps.append(
