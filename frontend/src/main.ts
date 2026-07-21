@@ -1464,7 +1464,7 @@ function resumeQuestionnaire(): void {
     return;
   }
   if (!topicChosen) {
-    presentTopicMenu();
+    renderTopicPills(); // 選單文字只在開場貼一次，之後只重掛主題選項
     return;
   }
   const index = seekFirstUnanswered();

@@ -285,7 +285,7 @@ test("一句話帶多個資訊：列出清單一次確認，填入後不重問�
   expect(errors).toEqual([]);
 });
 
-test("開場（選單階段）一句話帶縣市+年齡+婚姻：確認後填入、回到選單，選題後不重問", async ({ page }) => {
+test("開場（選單階段）一句話帶縣市+年齡+婚姻：確認後填入、不重貼選單，選題後不重問", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await page.locator("#freetext").fill("我在台北市租屋，28歲單身");
@@ -296,9 +296,11 @@ test("開場（選單階段）一句話帶縣市+年齡+婚姻：確認後填入
   await expect(page.locator("#panel")).toContainText("臺北市");
   await expect(page.locator("#panel")).toContainText("28 歲");
   await expect(page.locator("#panel")).toContainText("未婚");
-  // 尚未選主題：重新顯示主題選單（無「回到剛才的選單」前綴）而非直接進問卷
-  await expectReasked(page, "請選擇你想了解的補助項目");
-  await expect(page.locator("#chat")).not.toContainText("回到剛才的選單");
+  // 尚未選主題：選單文字只在開場出現一次，插話後只重掛主題選項而非重貼選單
+  await expect(page.locator("#chat").getByText("請選擇你想了解的補助項目")).toHaveCount(1);
+  await expect(
+    page.locator("#quick").getByRole("button", { name: "300億租金補貼", exact: true }),
+  ).toBeVisible();
   // 選 300 億後跳過已填欄位，直接問下一個未回答的題目
   await clickPill(page, "300億租金補貼");
   await expect(page.locator("#chat")).toContainText("未成年子女");
