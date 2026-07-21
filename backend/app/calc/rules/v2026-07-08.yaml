@@ -7,6 +7,10 @@
 # 附表一=所得門檻、附表四=各縣市各行政區各級距金額、附表五=加碼倍數。
 # 數字由該附表 PDF（有文字層）逐字轉錄；verified: true。
 # 附表二（租金上限）尚未納入（rent_cap: null），待補。
+#
+# 對外顯示的來源連結一律用「數字可直接檢視的官方網頁」，不用會觸發下載的檔案連結：
+#   income_source_url＝不動產資訊平台 B1020「申請條件」頁（表2 所得基準，n= 為 URL 編碼）
+#   amount_source_url／bonus.source_url＝官方申請網站「分級制度說明」頁（金額表＋加碼表）
 
 rule_version: "2026-07-08"
 
@@ -26,7 +30,7 @@ bonus:
   economically_disadvantaged: 1.4  # 經濟弱勢
   socially_disadvantaged: 1.2      # 社會弱勢
   stacking_take_max: true          # 附表五註1：同時符合二種以上，擇高補貼
-  source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+  source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
   verified: true
   note: "逐字轉錄附表五（修正後，115年）"
 
@@ -39,7 +43,8 @@ counties:
     amount_groups:
       - amounts: {level_1: 8000, level_2: 5000, level_3: 3000}   # 全市單一
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   新北市:
@@ -55,7 +60,8 @@ counties:
                     瑞芳區, 萬里區, 雙溪區]
         amounts: {level_1: 3600, level_2: 3200, level_3: 2000}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   桃園市:
@@ -65,7 +71,8 @@ counties:
     amount_groups:
       - amounts: {level_1: 5000, level_2: 4000, level_3: 2400}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   新竹縣:
@@ -75,7 +82,8 @@ counties:
     amount_groups:
       - amounts: {level_1: 5000, level_2: 4000, level_3: 2400}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   新竹市:
@@ -85,7 +93,8 @@ counties:
     amount_groups:
       - amounts: {level_1: 5000, level_2: 4000, level_3: 2400}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   臺中市:
@@ -100,7 +109,8 @@ counties:
                     梧棲區, 清水區, 新社區, 霧峰區]
         amounts: {level_1: 3600, level_2: 3200, level_3: 2000}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   臺南市:
@@ -117,7 +127,8 @@ counties:
                     楠西區, 龍崎區]
         amounts: {level_1: 3600, level_2: 3200, level_3: 2000}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   高雄市:
@@ -133,7 +144,8 @@ counties:
       - districts: [內門區, 六龜區, 田寮區, 甲仙區, 杉林區, 那瑪夏區, 茂林區, 桃源區]
         amounts: {level_1: 3600, level_2: 3200, level_3: 2000}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   金門縣:
@@ -143,7 +155,8 @@ counties:
     amount_groups:
       - amounts: {level_1: 3600, level_2: 3200, level_3: 2000}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   連江縣:
@@ -153,7 +166,8 @@ counties:
     amount_groups:
       - amounts: {level_1: 3600, level_2: 3200, level_3: 2000}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
 
   # 其餘縣（市）：宜蘭、嘉義市、基隆、臺東、花蓮、澎湖、苗栗、彰化、雲林、南投、嘉義縣、屏東
@@ -164,6 +178,7 @@ counties:
     amount_groups:
       - amounts: {level_1: 3600, level_2: 3200, level_3: 2000}
     rent_cap: null
-    source_url: "https://glrs.moi.gov.tw/LawContent.aspx?id=GL001395"
+    income_source_url: "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6"
+    amount_source_url: "https://has.nlma.gov.tw/house300e/front/infoExtend"
     verified: true
     note: "未列名之縣市套用此預設（附表四最後一列）"

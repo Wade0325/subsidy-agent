@@ -86,7 +86,9 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
         result.ineligible_reasons.append(f"無法對應「{inp.county}」之規則")
         return result
 
-    sources = [county.source_url, rules.bonus.source_url]
+    sources = list(dict.fromkeys(
+        [county.income_source_url, county.amount_source_url, rules.bonus.source_url]
+    ))
 
     amounts = county.resolve_amounts(inp.district)
     if amounts is None:  # 需要行政區但未提供或不相符
@@ -124,7 +126,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
                     f"每人 {per_capita:,.0f} 元；門檻 {threshold:,} 元"
                     f"（{relaxed_note}）"
                 ),
-                source_url=county.source_url,
+                source_url=county.income_source_url,
             )
         )
         if per_capita >= threshold:
@@ -142,7 +144,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
                     f"自評：全家每月總所得{verdict}門檻 {total_threshold:,} 元"
                     f"（每人 {threshold:,} 元 × {hh} 人，{relaxed_note}）"
                 ),
-                source_url=county.source_url,
+                source_url=county.income_source_url,
             )
         )
         if not inp.income_below_threshold:
@@ -167,12 +169,12 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
     result.level = level
     result.base_amount = base
     where = f"{inp.county}{inp.district or ''}"
-    steps.append(CalcStep(label="級距判定", detail=level_reason, source_url=county.source_url))
+    steps.append(CalcStep(label="級距判定", detail=level_reason, source_url=county.amount_source_url))
     steps.append(
         CalcStep(
             label="基礎金額",
             detail=f"{where} 第 {level} 級每月最高基礎補貼 = {base:,} 元",
-            source_url=county.source_url,
+            source_url=county.amount_source_url,
         )
     )
 
@@ -188,7 +190,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
         CalcStep(
             label="估算金額",
             detail=f"{base:,} × {mult} = 每月約 {amount:,} 元",
-            source_url=county.source_url,
+            source_url=county.amount_source_url,
         )
     )
     if county.rent_cap is not None and amount > county.rent_cap:

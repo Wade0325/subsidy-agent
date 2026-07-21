@@ -48,7 +48,8 @@ class CountyRule(BaseModel):
     income_threshold: IncomeThreshold
     amount_groups: list[AmountGroup]
     rent_cap: int | None = Field(None, description="附表二租金上限，待補")
-    source_url: str
+    income_source_url: str = Field(..., description="附表一門檻數字的官方網頁（點開即可檢視，非下載連結）")
+    amount_source_url: str = Field(..., description="附表四級距金額的官方網頁（點開即可檢視，非下載連結）")
     verified: bool = False
     note: str | None = None
 
