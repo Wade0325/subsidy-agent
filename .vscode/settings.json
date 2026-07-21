@@ -1,6 +1,6 @@
 {
   "remote.portsAttributes": {
-    "5173": { "label": "frontend (Vite)", "onAutoForward": "silent" },
+    "5174": { "label": "frontend (Vite)", "onAutoForward": "silent" },
     "8000": { "label": "backend (FastAPI)", "onAutoForward": "silent" }
   },
   "remote.otherPortsAttributes": {

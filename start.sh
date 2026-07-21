@@ -2,7 +2,7 @@
 # 熱啟動開發環境：
 #   ./start.sh        前後端一起（後端背景＋前端前景，log 交錯）
 #   ./start.sh back   只開後端 uvicorn --reload（8000），log 獨立
-#   ./start.sh front  只開前端 vite HMR（5173），log 獨立
+#   ./start.sh front  只開前端 vite HMR（5174），log 獨立
 set -e
 cd "$(dirname "$0")"
 

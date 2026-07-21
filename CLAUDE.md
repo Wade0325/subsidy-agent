@@ -44,5 +44,5 @@
 
 ### 啟動與埠
 - 後端：`uvicorn app.main:app --port 8000`
-- 前端：`npm run dev`，http://127.0.0.1:5173 ，`/api` 轉發至 8000
+- 前端：`npm run dev`，http://127.0.0.1:5174 ，`/api` 轉發至 8000
 - 測試：後端 `pytest`；前端 `npm run test:e2e`

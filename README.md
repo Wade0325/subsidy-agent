@@ -25,13 +25,13 @@ cd backend
 uvicorn app.main:app --reload --port 8000
 ```
 
-**前端**（port 5173，已設定 /api 轉發到後端）：
+**前端**（port 5174，已設定 /api 轉發到後端）：
 ```bash
 cd frontend
 npm install        # 首次
 npm run dev
 ```
-打開 http://127.0.0.1:5173
+打開 http://127.0.0.1:5174
 
 ## 測試
 
@@ -45,7 +45,7 @@ cd frontend && npm run test:e2e        # Playwright 端到端測試（自動起�
 
 前端需要**後端一起啟動**才能取得縣市資料。若只開前端而後端沒跑，畫面會顯示「無法連線到試算服務（後端未啟動）」並提供重試，不會是白畫面（已加全域錯誤邊界）。請確認：
 1. 後端 `uvicorn app.main:app --port 8000` 有在跑（`curl localhost:8000/api/health` 應回 `{"ok":true}`）。
-2. 前端用 `npm run dev` 開啟 http://127.0.0.1:5173 （非直接以檔案開啟 index.html）。
+2. 前端用 `npm run dev` 開啟 http://127.0.0.1:5174 （非直接以檔案開啟 index.html）。
 3. 打開瀏覽器 Console 可看到 `[api →]/[api ←]` 通訊 log 與 `[flow]` 流程 log 協助除錯。
 
 ## 現況
