@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html as htmllib
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from app.chat.models import Chunk
@@ -13,14 +14,11 @@ GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
 MOL = "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id="
 
 # (相對 reference 路徑, 法規名稱, source_url, 修正日期, 狀態, 主題)
-# 主題語料分包：rent＝租金補貼/租屋；ltc＝長照3.0；career＝職涯補助
-# （產業新尖兵計畫＋失業給付）。fullcontext 依主題各自組裝
-# system 前綴（獨立 context cache），避免跨主題干擾並降低單次請求 tokens。
+# 主題分包：rent＝租金補貼/租屋；ltc＝長照3.0；career＝職涯補助
 CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.html",
      "三百億元中央擴大租金補貼專案計畫作業規定", GLRS + "GL001395", "民國115年01月09日", "current", "rent"),
-    # 附表一/四/五（所得基準、金額分級、加碼倍數）——精算與問答的權威數字來源；
-    # 缺了它，「弱勢加碼」「各縣市補多少」這類問題會因語料不含答案而答錯
+    # 附表一/四/五（所得基準、金額分級、加碼倍數）：精算與問答的權威數字來源
     ("laws/GL001395_作業規定附表_115.txt",
      "三百億元中央擴大租金補貼專案計畫作業規定",
      "https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW",
@@ -34,12 +32,11 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/GL000907_住宅租賃定型化契約應記載及不得記載事項.html",
      "住宅租賃定型化契約應記載及不得記載事項", GLRS + "GL000907", "民國114年04月18日", "current", "rent"),
     ("laws/FL003034_土地法.html", "土地法", GLRS + "FL003034", "民國113年08月07日", "current", "rent"),
-    # 《住宅補貼作業規定》（FL042799，102年）已排除：屬被 300 億專案取代的
-    # 舊制一般住宅補貼，與現行租金補貼語意高度相近，留在語料只會干擾模型
+    # 《住宅補貼作業規定》（FL042799）刻意不收：舊制一般住宅補貼與現行租金補貼
+    # 語意高度相近，留在語料只會干擾模型
     ("laws/B0000001_民法_債編租賃_421-463.txt",
      "民法（債編·租賃）", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=B0000001", "現行", "current", "rent"),
-    # 社會弱勢身分的名詞定義來源：住宅法第4條列舉「特殊境遇家庭」等身分但未定義，
-    # 認定標準在此條例第4條；缺了它，「怎樣算特殊境遇家庭」只能答查無相關規定
+    # 住宅法第4條列舉「特殊境遇家庭」等身分但未定義，認定標準在此條例第4條
     ("laws/D0050075_特殊境遇家庭扶助條例.txt",
      "特殊境遇家庭扶助條例", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0050075",
      "民國110年01月20日", "current", "rent"),
@@ -47,7 +44,7 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/MOHW_長照十年計畫3.0_政策總覽.txt",
      "長照十年計畫3.0 政策總覽", "https://1966.gov.tw/LTC/cp-6572-85008-207.html",
      "民國115年03月09日", "current", "ltc"),
-    # 核定本 182 頁僅節選「計畫目標＋執行策略」（民眾問答最需要的部分），節選原因見檔頭
+    # 核定本 182 頁僅節選「計畫目標＋執行策略」，節選原因見檔頭
     ("laws/MOHW_長照十年計畫3.0_核定本節選.txt",
      "長期照顧十年計畫3.0核定本",
      "https://www.mohw.gov.tw/dl-98526-31ea7422-1b07-414b-a2a4-51e38c070ee4.html",
@@ -55,23 +52,20 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/L0070040_長期照顧服務法.txt",
      "長期照顧服務法", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070040",
      "民國110年06月09日", "current", "ltc"),
-    # 具體給付項目與額度（長照四包錢、住宿機構補助）——「有什麼補助」類問題的答案來源；
-    # 缺了它只能答到策略層，講不出金額與服務內容
+    # 具體給付項目與額度（長照四包錢、住宿機構補助）：「有什麼補助」類問題的答案來源
     ("laws/MOHW_長照服務項目與給付_1966.txt",
      "長照服務項目與給付", "https://1966.gov.tw/LTC/np-6450-207.html",
      "民國115年07月09日更新", "current", "ltc"),
-    # 給付辦法附表：各長照等級額度、各照顧組合單價（含輔具 E 碼租賃/購置金額）、
-    # 部分負擔比率——「電動輪椅補助多少」這類單項金額問題的權威來源
+    # 各長照等級額度、照顧組合單價（含輔具 E 碼）、部分負擔比率：單項金額問題的來源
     ("laws/L0070059_長照給付辦法附表.txt",
      "長期照顧服務申請及給付辦法附表",
      "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059",
      "民國114年06月19日修正", "current", "ltc"),
     # ---- 職涯補助主題（產業新尖兵計畫＋失業給付）----
-    # 行政規則（無 pcode）與勞動部主管法規全文取自 laws.mol.gov.tw（law.moj 禁爬的合規替代）
+    # 行政規則（無 pcode）取自 laws.mol.gov.tw（law.moj 禁爬，此為合規替代）
     ("laws/FL092538_產業新尖兵計畫.txt",
      "產業新尖兵計畫", MOL + "FL092538", "民國112年06月07日修正", "current", "career"),
-    # 學習獎勵金（月8,000/3,000）不在計畫本文內，法源是這部要點；缺了它
-    # 「參加產業新尖兵每月領多少」只能答訓練費補助、講不出獎勵金
+    # 學習獎勵金（月8,000/3,000）不在計畫本文內，法源是這部要點
     ("laws/FL094124_失業青年職前訓練獎勵要點.txt",
      "失業青年職前訓練獎勵要點", MOL + "FL094124", "民國112年06月07日", "current", "career"),
     ("laws/WDA_產業新尖兵計畫問答集.txt",
@@ -86,12 +80,12 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "就業保險延長失業給付實施辦法", MOL + "FL055770", "民國99年09月10日", "current", "career"),
     ("laws/FL022803_就業促進津貼實施辦法.txt",
      "就業促進津貼實施辦法", MOL + "FL022803", "民國114年09月01日", "current", "career"),
-    # 失業給付申請實務（金額/期間/眷屬加給/等待期/再認定/提早就業獎助）——勞保局官方說明；
-    # 法條用語較生硬，這包是「怎麼領、領多少」口語問題的答案來源
+    # 失業給付申請實務（金額/期間/眷屬加給/等待期/再認定/提早就業獎助）：
+    # 法條用語生硬，這包勞保局說明才是「怎麼領、領多少」口語問題的答案來源
     ("laws/BLI_失業給付與就保給付_彙整.txt",
      "失業給付與就保給付（勞保局彙整）",
      "https://www.bli.gov.tw/0006445.html", "民國115年01月28日更新", "current", "career"),
-    # 投保薪資上下限（115年11級：29,500~45,800）——「失業給付最多能領多少」的計算依據
+    # 投保薪資上下限（115年11級：29,500~45,800）：「失業給付最多能領多少」的計算依據
     ("laws/BLI_勞保投保薪資分級表_115.txt",
      "勞工保險投保薪資分級表（115年適用）",
      "https://www.bli.gov.tw/0005475.html", "民國114年11月21日修正發布", "current", "career"),
@@ -124,22 +118,37 @@ def _split_by_article(text: str) -> list[tuple[str, str]]:
     return chunks
 
 
+MIN_BODY_CHARS = 6  # 比這更短的段落是空標題或殘渣，不成塊
+
+
+def _split_at_lines(
+    lines: list[str],
+    idxs: list[int],
+    ref_of: Callable[[str], str],
+    keep_preamble: bool = False,
+) -> list[tuple[str, str]]:
+    """以「起始行索引」把行切成段：第 i 段是 idxs[i] 到下一個起始行之前。"""
+    chunks: list[tuple[str, str]] = []
+    if keep_preamble:
+        preamble = "\n".join(lines[: idxs[0]]).strip()  # 首個列點前的導語不可丟（如章節目標說明）
+        if len(preamble) >= MIN_BODY_CHARS:
+            chunks.append(("前言", preamble))
+    for j, i in enumerate(idxs):
+        end = idxs[j + 1] if j + 1 < len(idxs) else len(lines)
+        body = "\n".join(lines[i:end]).strip()
+        if len(body) >= MIN_BODY_CHARS:
+            chunks.append((ref_of(lines[i]), body))
+    return chunks
+
+
 def _split_by_point(text: str) -> list[tuple[str, str]]:
     lines = text.split("\n")
     idxs = [i for i, ln in enumerate(lines) if POINT.match(ln)]
     if len(idxs) < 5:
         return []
-    chunks: list[tuple[str, str]] = []
-    preamble = "\n".join(lines[: idxs[0]]).strip()  # 首個列點前的導語不可丟（如章節目標說明）
-    if len(preamble) >= 6:
-        chunks.append(("前言", preamble))
-    for j, i in enumerate(idxs):
-        end = idxs[j + 1] if j + 1 < len(idxs) else len(lines)
-        body = "\n".join(lines[i:end]).strip()
-        ref = "第" + POINT.match(lines[i]).group().rstrip("、") + "點"
-        if len(body) >= 6:
-            chunks.append((ref, body))
-    return chunks
+    return _split_at_lines(
+        lines, idxs, lambda ln: "第" + POINT.match(ln).group().rstrip("、") + "點", True
+    )
 
 
 def _split_by_window(text: str, size: int = 400) -> list[tuple[str, str]]:
@@ -162,21 +171,14 @@ def _split_by_table(text: str) -> list[tuple[str, str]]:
     idxs = [i for i, ln in enumerate(lines) if TABLE.match(ln)]
     if len(idxs) < 2:
         return []
-    chunks: list[tuple[str, str]] = []
-    for j, i in enumerate(idxs):
-        end = idxs[j + 1] if j + 1 < len(idxs) else len(lines)
-        body = "\n".join(lines[i:end]).strip()
-        if len(body) >= 6:
-            chunks.append((lines[i].split()[0][:5], body))  # 取完整標題 token：附表四之一≠附表四
-    return chunks
+    # 取完整標題 token：附表四之一≠附表四
+    return _split_at_lines(lines, idxs, lambda ln: ln.split()[0][:5])
 
 
-# 單一 chunk 長度上限：遠端重排/嵌入模型的安全長度（實測 5K 字 chunk 會讓
-# llama.cpp rerank 500）。超過者以滑窗細分為「原ref·n」子塊；全文內容不變
+# chunk 長度上限：超過會讓 llama.cpp rerank 回 500。超過者以滑窗細分為「原ref·n」子塊
 MAX_CHUNK_CHARS = 1200
-# 迷你塊下限：十幾字的列點碎片（如「一、申請書。」）單獨成塊對檢索是雜訊，
-# 且會把清單拆散（八大策略各自一塊誰也撈不全）；併回前一塊保持清單完整。
-# 「條」ref 不併——法條再短也是獨立引用單位
+# 迷你塊下限：十幾字的列點碎片（「一、申請書。」）單獨成塊對檢索是雜訊，且會把清單
+# 拆散得誰也撈不全，故併回前一塊。「條」ref 不併——法條再短也是獨立引用單位
 MIN_CHUNK_CHARS = 60
 
 
@@ -194,7 +196,7 @@ def _merge_tiny(chunks: list[tuple[str, str]]) -> list[tuple[str, str]]:
 def split_chunks(text: str) -> list[tuple[str, str]]:
     chunks = (
         _split_by_article(text)
-        or _split_by_table(text)  # 附表檔優先於列點：附表內文常帶「一、二、…」規範列點
+        or _split_by_table(text)  # 附表優先於列點：附表內文常帶「一、二、…」列點
         or _split_by_point(text)
         or _split_by_window(text)
     )
