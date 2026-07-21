@@ -51,13 +51,20 @@ class LlamaCppEmbedder:
     """呼叫遠端 llama.cpp server 的 OpenAI 相容 /v1/embeddings。"""
 
     name = "llama.cpp"
+    # server 對整包 input 算完才回應，全語料（近千塊）單一請求會超過 120 秒逾時
+    BATCH = 32
 
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        data = post_json(self.base_url + "/v1/embeddings", {"input": texts})
-        return [item["embedding"] for item in data["data"]]
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self.BATCH):
+            data = post_json(
+                self.base_url + "/v1/embeddings", {"input": texts[i : i + self.BATCH]}
+            )
+            out.extend(item["embedding"] for item in data["data"])
+        return out
 
 
 def get_embedder() -> Embedder:
