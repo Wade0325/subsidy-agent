@@ -1,6 +1,6 @@
 """Agentic RAG 的工具層：把法規檢索與規則表查詢包成 LLM 可自主呼叫的工具。
 
-界線：工具參數只能是「法規座標」（縣市、行政區、級距、加碼類別），不能是
+界線：工具參數只能是「查表條件」（縣市、行政區、級距、加碼類別），不能是
 使用者屬性。「板橋區第三級的上限是多少」是規則問題，工具回答；「你能領多少」
 是個案問題，只走問卷。因此模型結構上無法捏造使用者事實，所有算術也都在
 確定性程式碼裡完成，模型只負責引述。
@@ -112,13 +112,19 @@ TOOL_SPECS = [
     ),
     _spec(
         "get_amount_limit",
-        "查詢「某縣市某行政區某級距」的每月補貼金額上限，可一併帶入加碼類別"
-        "取得加碼後的上限。這是規則查詢，不是個案試算——參數是法規座標"
+        "查詢某縣市（行政區）的每月補貼金額上限，可一併帶入加碼類別"
+        "取得加碼後的上限。這是規則查詢，不是個案試算——參數是查表條件"
         "（縣市、行政區、級距、加碼類別），不是使用者的個人資料。"
-        "回答金額相關問題時用它取值，不要自己從條文裡讀數字或自己做乘法。",
+        "回答金額相關問題時用它取值，不要自己從條文裡讀數字或自己做乘法。"
+        "回答「可以補多少」「最高多少」這類還不知道級距的問題時，"
+        "請省略 level 取得全部三級的上限，不要只挑其中一級。",
         {
             "county": _COUNTY_PROP,
-            "level": {"type": "integer", "enum": [1, 2, 3], "description": "附表四的級距"},
+            "level": {
+                "type": "integer",
+                "enum": [1, 2, 3],
+                "description": "附表四的級距；省略則一次回傳全部三級的上限",
+            },
             "district": {
                 "type": "string",
                 "description": "行政區；部分縣市金額依行政區而定，此時必填",
@@ -133,7 +139,7 @@ TOOL_SPECS = [
                 "description": "育兒加碼的子女數（bonus_category 為 child_* 時使用）",
             },
         },
-        ["county", "level"],
+        ["county"],
     ),
     _spec(
         "get_bonus_multiplier",
@@ -176,7 +182,7 @@ class ToolContext:
     calls: list[str] = field(default_factory=list)
     call_args: list[dict] = field(default_factory=list)  # 與 calls 等長；供評測與重複偵測
     seen_chunks: set[str] = field(default_factory=set)  # 已回給模型看過的 chunk
-    rule_facts: list[str] = field(default_factory=list)  # 規則座標工具查得的事實（非個案試算）
+    rule_facts: list[str] = field(default_factory=list)  # 規則查詢工具查得的事實（非個案試算）
 
     def ranked_hits(self, n: int = 6) -> list[RetrievedChunk]:
         """跨子查詢融合成單一有序清單（給使用者的引用編號）。
@@ -201,7 +207,7 @@ class ToolContext:
         """把最終命中按「當初撈到它的子查詢」分組，回傳 [(子查詢, [chunk id])]。
 
         多面向問題（怎麼算／要什麼文件／能領多少）攤平成單一排序會丟失「哪份文件
-        回答哪個面向」的結構訊號。同一 chunk 歸屬到它名次最前的那個子查詢。
+        回答哪個面向」的對應關係。同一 chunk 歸屬到它名次最前的那個子查詢。
         """
         best: dict[str, tuple[str, int]] = {}
         for query, qhits in self.results:
@@ -261,8 +267,8 @@ def _tool_get_amount_limit(args: dict, ctx: ToolContext) -> str:
     county_name = str(args.get("county") or "")
     rule = latest_ruleset().county(county_name)
     level = args.get("level")
-    if level not in (1, 2, 3):
-        return _error("level 必須是 1、2 或 3")
+    if level is not None and level not in (1, 2, 3):
+        return _error("level 必須是 1、2 或 3；省略則回傳全部三級")
     district = args.get("district") if isinstance(args.get("district"), str) else None
     if rule.requires_district() and not district:
         return _error(
@@ -273,10 +279,18 @@ def _tool_get_amount_limit(args: dict, ctx: ToolContext) -> str:
     amounts = rule.resolve_amounts(district)
     if amounts is None:
         return _error(f"{county_name}{district or ''} 查無對應金額；行政區可能不屬於該縣市")
-    base = getattr(amounts, f"level_{level}")
+    # 省略 level＝查整張級距表：只回單級會誘使模型把該級講成「上限」
+    levels = [level] if level else [1, 2, 3]
+    bases = {lv: getattr(amounts, f"level_{lv}") for lv in levels}
     where = f"{rule.county}{district or ''}"
-    result: dict = {"county": rule.county, "district": district, "level": level, "base_amount": base}
-    fact = f"{where} 第 {level} 級每月補貼金額上限 {base:,} 元（附表四）"
+    result: dict = {"county": rule.county, "district": district}
+    if level:
+        result |= {"level": level, "base_amount": bases[level]}
+        fact = f"{where} 第 {level} 級每月補貼金額上限 {bases[level]:,} 元（附表四）"
+    else:
+        result["base_amounts"] = {f"level_{lv}": v for lv, v in bases.items()}
+        joined = "／".join(f"{bases[lv]:,}" for lv in levels)
+        fact = f"{where} 第 1／2／3 級每月補貼金額上限分別為 {joined} 元（附表四）"
 
     category = args.get("bonus_category")
     if category:
@@ -284,10 +298,17 @@ def _tool_get_amount_limit(args: dict, ctx: ToolContext) -> str:
         if isinstance(got, dict):
             return _json(got)
         mult, label = got
-        # 乘法在這裡做完，模型只負責引述——它自己算的數字會被生成端接地檢查擋下
-        total = round(base * mult)
-        result |= {"bonus_category": category, "multiplier": mult, "amount_with_bonus": total}
-        fact += f"；套用「{label}」加碼 {mult} 倍後為 {total:,} 元（附表五）"
+        # 乘法在這裡做完，模型只負責引述——它自己算的數字會被生成端出處核對擋下
+        totals = {lv: round(bases[lv] * mult) for lv in levels}
+        if level:
+            result |= {"bonus_category": category, "multiplier": mult,
+                       "amount_with_bonus": totals[level]}
+            fact += f"；套用「{label}」加碼 {mult} 倍後為 {totals[level]:,} 元（附表五）"
+        else:
+            result |= {"bonus_category": category, "multiplier": mult,
+                       "amounts_with_bonus": {f"level_{lv}": v for lv, v in totals.items()}}
+            joined = "／".join(f"{totals[lv]:,}" for lv in levels)
+            fact += f"；套用「{label}」加碼 {mult} 倍後分別為 {joined} 元（附表五）"
 
     ctx.rule_facts.append(fact)
     return _json(result)

@@ -1,4 +1,4 @@
-"""Agentic RAG：LLM 以 tool-calling 自主規劃檢索的研究迴圈。
+"""Agentic RAG：LLM 以 tool-calling 自主規劃檢索的agent 迴圈。
 以 RENT_RAG_AGENTIC=1 啟用，預設關閉。
 
 模型自己決定要不要查、查哪個主題分包、要不要拆成子問題分次查、何時收工：
@@ -38,14 +38,16 @@ _AGENT_PROMPT = (
     "可用工具：\n"
     "- search_law：檢索法規條文（規則與依據）。問題含多個面向（資格、加碼、應備文件、"
     "期限…）時，請針對每個面向分別呼叫一次，不要把所有面向塞進同一條查詢。\n"
-    "- get_amount_limit：查某縣市／行政區／級距的每月上限，可帶加碼類別取得加碼後金額。\n"
+    "- get_amount_limit：查某縣市／行政區的每月上限，可帶加碼類別取得加碼後金額。"
+    "不知道該查哪一級（如「可以補多少」「最高多少」）時省略 level 一次取得全部三級，"
+    "不要只挑一級。\n"
     "- get_bonus_multiplier：查附表五的加碼倍數。\n"
     "- get_income_threshold：查附表一的所得基準。\n"
     "- get_meta：查可用主題、規則版本與縣市清單。不確定問題屬於哪個補助主題時先呼叫它。\n\n"
     "工具使用規則（重要）：\n"
     "1. 需要具體數字（金額上限、加碼倍數、所得基準）時，**一律用上面的規則查詢工具取值**，"
     "不要自己從條文裡讀、更不要自己做乘法——這些工具讀的是已與法規原文對帳過的規則表。\n"
-    "2. 這些工具的參數是「法規座標」（縣市、行政區、級距、加碼類別），"
+    "2. 這些工具的參數是「查表條件」（縣市、行政區、級距、加碼類別），"
     "不是使用者的個人資料。你**不能**判定使用者屬於哪一級、符合哪種加碼、是否具備資格"
     "——那是個案判定，由問卷流程逐題確認後以確定性引擎處理。你只回答「規則是什麼」。\n"
     "3. 同一個面向查過一次就夠了；換句話重查同一件事只會浪費預算。\n\n"
@@ -60,7 +62,7 @@ _AGENT_PROMPT = (
 class AgentResult:
     hits: list[RetrievedChunk]  # RRF 融合後的單一有序清單，供引用編號
     groups: list[tuple[str, list[str]]]  # [(子查詢, [chunk id])]，供生成階段分組呈現
-    rule_facts: list[str]  # 規則座標工具查得的事實（法規層級，非個案試算）
+    rule_facts: list[str]  # 規則查詢工具查得的事實（法規層級，非個案試算）
     steps: int
     calls: list[str]
 
@@ -83,9 +85,9 @@ def agentic_research(
     topic: str | None = None,
     n: int = 6,
 ) -> AgentResult:
-    """執行 agent 研究迴圈，回傳蒐集到的依據。
+    """執行 agent 迴圈，回傳蒐集到的依據。
 
-    queries 為理解 pass 改寫的查詢，僅在 agent 完全沒能檢索到東西時當保底用。
+    queries 為前置理解改寫的查詢，僅在 agent 完全沒能檢索到東西時當保底用。
     """
     ctx = ToolContext(default_topic=topic)
     hint = f"（前端目前的主題情境：{topic}，僅供參考，你仍可自行判斷）" if topic else ""

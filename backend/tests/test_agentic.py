@@ -167,9 +167,9 @@ def test_無效topic型別退回全語料而非整次失敗(monkeypatch):
     assert "error" not in out and seen == [None]  # 退回全語料
 
 
-# ---------- 規則座標工具（參數不得是使用者屬性） ----------
+# ---------- 規則查詢工具（參數不得是使用者屬性） ----------
 
-def test_規則工具參數皆為法規座標():
+def test_規則工具參數皆為查表條件():
     """介面層的保證：工具 schema 裡不能出現任何使用者屬性欄位，
     否則模型又會為了湊必填參數而捏造使用者事實。"""
     user_attributes = {
@@ -184,7 +184,7 @@ def test_規則工具參數皆為法規座標():
 
 
 def test_金額上限查詢的乘法由工具完成():
-    """模型不得自己做乘法——它自己算的數字會被生成端接地檢查擋下。"""
+    """模型不得自己做乘法——它自己算的數字會被生成端出處核對擋下。"""
     ctx = tools.ToolContext()
     out = json.loads(tools.dispatch(
         "get_amount_limit",
@@ -194,6 +194,17 @@ def test_金額上限查詢的乘法由工具完成():
     assert out["base_amount"] == 2400 and out["multiplier"] == 1.2
     assert out["amount_with_bonus"] == 2880
     assert ctx.rule_facts and "2,880" in ctx.rule_facts[0]
+
+
+def test_省略級距時回傳全部三級():
+    """只回單級會誘使模型把該級講成「上限」，省略 level 應回整張級距表。"""
+    ctx = tools.ToolContext()
+    out = json.loads(tools.dispatch(
+        "get_amount_limit", {"county": "臺北市", "bonus_category": "single_youth"}, ctx))
+    assert out["base_amounts"] == {"level_1": 8000, "level_2": 5000, "level_3": 3000}
+    assert out["amounts_with_bonus"] == {"level_1": 9600, "level_2": 6000, "level_3": 3600}
+    assert ctx.rule_facts and "8,000／5,000／3,000" in ctx.rule_facts[0]
+    assert "9,600／6,000／3,600" in ctx.rule_facts[0]
 
 
 def test_分區縣市未指定行政區時要求補齊():
