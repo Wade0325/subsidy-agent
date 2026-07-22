@@ -458,7 +458,7 @@ function incomeChoices(): Choice[] | null {
 }
 
 function currentQuestion(): Question | null {
-  // 選單階段與純問答主題沒有進行中的題目：打字走理解 pass，不誤觸問卷作答
+  // 選單階段與純問答主題沒有進行中的題目：打字走前置理解，不誤觸問卷作答
   if (!topicChosen || qaMode) return null;
   let index = questionIndex;
   while (index < QUESTIONS.length) {
@@ -950,7 +950,7 @@ function markAnswered(id: string, display: string): void {
 }
 
 // 每個可自動填入的欄位「怎麼寫進 form、怎麼顯示」的單一定義。兩條擷取路徑
-//（extractFromFreeText 的 regex 掃描、collectLlmFills 的理解 pass）只負責解析出值，
+//（extractFromFreeText 的 regex 掃描、collectLlmFills 的前置理解）只負責解析出值，
 // 寫入與顯示一律走這裡，否則面板顯示會與 form 內容不一致。
 interface FillSpec<T> {
   label: string;
@@ -1244,7 +1244,7 @@ function renderHighlighted(text: string, keywords: string[]): DocumentFragment {
   return frag;
 }
 
-// 優先整句標亮模型抄錄、後端逐字驗證過的支撐句；無支撐句或比對不到才退回關鍵字啟發式
+// 優先整句標亮模型抄錄、後端逐字驗證過的引句；無引句或比對不到才退回關鍵字啟發式
 function renderCitationBody(c: Citation): DocumentFragment {
   if (c.quote) {
     const at = c.text.indexOf(c.quote);
@@ -1369,7 +1369,87 @@ function createCitationChip(c: Citation): HTMLElement {
 // 必須每次產生新實例：帶 g 旗標的 regex 有 lastIndex 狀態，共用會互相干擾。
 const citationMarker = (): RegExp => /[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g;
 
-// 把行文中的 [n]／【n】標記轉為行內引用 chip。無標記時：chipFallback=true（模板回覆）
+// 極簡 markdown 渲染：只支援「### 標題」「- 條列」「**粗體**」「| 表格 |」四種語法
+//（與後端生成規則對齊），其餘照純文字；行內同時把 [n]／【n】標記轉成引用 chip。
+// 全程用 DOM API 建節點、不經 innerHTML。回傳是否有轉出行內 chip。
+function renderMarkdown(el: HTMLElement, answer: string, byN: Map<number, Citation>): boolean {
+  // 提示詞已禁止，但模型仍偶爾給規則查詢結果自創「[規則查詢結果]」「[RULES]」
+  // 這類非數字方括號標註；chip 只認數字編號，這些一律濾掉不顯示
+  answer = answer.replace(/\s*[\[【](?:RULES|規則[^\]】]{0,8})[\]】]/g, "");
+  el.replaceChildren();
+  let inlined = false;
+  const inline = (parent: HTMLElement, text: string) => {
+    // split 捕獲組：偶數索引為一般文字、奇數索引為引用編號
+    const parts = text.split(citationMarker());
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2 === 1) {
+        const c = byN.get(Number(parts[i]));
+        if (c) {
+          parent.append(createCitationChip(c));
+          inlined = true;
+        } else {
+          parent.append(document.createTextNode(`[${parts[i]}]`));
+        }
+        continue;
+      }
+      const bold = parts[i].split(/\*\*([^*]+)\*\*/g);
+      for (let j = 0; j < bold.length; j++) {
+        if (!bold[j]) continue;
+        if (j % 2 === 1) parent.append(createEl("strong", "font-semibold", bold[j]));
+        else parent.append(document.createTextNode(bold[j]));
+      }
+    }
+  };
+  let list: HTMLUListElement | null = null;
+  let table: HTMLTableElement | null = null;
+  for (const line of answer.split("\n")) {
+    const row = /^\s*\|(.+)\|\s*$/.exec(line);
+    if (row) {
+      list = null;
+      const cells = row[1].split("|").map((s) => s.trim());
+      if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue; // 表頭下的分隔線
+      const head = !table;
+      if (!table) {
+        const wrap = createEl("div", "overflow-x-auto my-1");
+        wrap.append((table = createEl("table", "border-collapse text-sm")));
+        el.append(wrap);
+      }
+      const tr = createEl("tr");
+      for (const c of cells) {
+        const cell = createEl(
+          head ? "th" : "td",
+          "border border-gray-300 px-2 py-1 text-left align-top dark:border-gray-500" +
+            (head ? " font-semibold" : ""),
+        );
+        inline(cell, c);
+        tr.append(cell);
+      }
+      table.append(tr);
+      continue;
+    }
+    table = null;
+    const item = /^\s*[-*]\s+(.*)/.exec(line);
+    if (item) {
+      if (!list) el.append((list = createEl("ul", "list-disc pl-5 my-1 space-y-0.5")));
+      const li = createEl("li");
+      inline(li, item[1]);
+      list.append(li);
+      continue;
+    }
+    list = null;
+    if (!line.trim()) {
+      el.append(createEl("div", "h-2")); // 空行＝段落間距（行都拆成 div 後 \n 已失效）
+      continue;
+    }
+    const heading = /^\s*#{1,6}\s+(.*)/.exec(line);
+    const block = createEl("div", heading ? "font-bold mt-2" : "");
+    inline(block, heading ? heading[1] : line);
+    el.append(block);
+  }
+  return inlined;
+}
+
+// 渲染回答（markdown＋行內 chip）。無 [n] 標記時：chipFallback=true（模板回覆）
 // 把全部 chip 接在句尾；false（LLM 婉拒／查無依據）不掛不相干的 chip。
 function appendBotAnswer(answer: string, citations: Citation[], chipFallback = true): void {
   const bubble = createEl(
@@ -1377,22 +1457,7 @@ function appendBotAnswer(answer: string, citations: Citation[], chipFallback = t
     "bubble max-w-[90%] rounded-2xl rounded-tl-sm bg-brand-soft px-4 py-3 text-[15px] leading-relaxed text-gray-800 whitespace-pre-wrap dark:bg-brand-soft-dark dark:text-gray-100",
   );
   const byN = new Map(citations.map((c) => [c.n, c]));
-  let inlined = false;
-  // split 捕獲組：偶數索引為一般文字、奇數索引為引用編號
-  const parts = answer.split(citationMarker());
-  for (let i = 0; i < parts.length; i++) {
-    if (i % 2 === 0) {
-      if (parts[i]) bubble.append(document.createTextNode(parts[i]));
-    } else {
-      const c = byN.get(Number(parts[i]));
-      if (c) {
-        bubble.append(createCitationChip(c));
-        inlined = true;
-      } else {
-        bubble.append(document.createTextNode(`[${parts[i]}]`));
-      }
-    }
-  }
+  const inlined = renderMarkdown(bubble, answer, byN);
   if (!inlined && chipFallback) {
     for (const c of citations) {
       bubble.append(document.createTextNode(" "), createCitationChip(c));
@@ -1402,7 +1467,7 @@ function appendBotAnswer(answer: string, citations: Citation[], chipFallback = t
   scrollChat();
 }
 
-// 收集理解 pass 抽出的欄位（不直接套用，僅收未回答者）。
+// 收集前置理解抽出的欄位（不直接套用，僅收未回答者）。
 // LLM 輸出不受信任，必須逐欄驗證型別與範圍；通過後的寫入與顯示一律走 FILL_SPECS。
 function collectLlmFills(fills: Record<string, unknown>): Extracted[] {
   const collected: Extracted[] = [];
@@ -1500,7 +1565,7 @@ async function answerQuestionInline(
   let streamBubble: HTMLDivElement | null = null;
 
   const collectLocalFallbackFills = () => {
-    // 理解 pass 未啟用/失敗時的備援：本地 regex 擷取，同樣待確認不直接套用
+    // 前置理解未啟用/失敗時的備援：本地 regex 擷取，同樣待確認不直接套用
     if (!pendingFills.length) pendingFills = extractFromFreeText(text);
   };
 
@@ -1528,7 +1593,7 @@ async function answerQuestionInline(
           streamBubble = appendBotBubble("");
           streamBubble.classList.add("whitespace-pre-wrap");
         }
-        streamBubble.textContent = answer;
+        renderMarkdown(streamBubble, answer, new Map(citations.map((c) => [c.n, c])));
         scrollChat();
       },
     });
@@ -1581,11 +1646,11 @@ async function answerQuestionInline(
   return { refusal, pendingFills };
 }
 
-// 插話/自由輸入：交給後端理解 pass（意圖分類、欄位擷取、必要時檢索生成），完成後回題。
+// 插話/自由輸入：交給後端前置理解（意圖分類、欄位擷取、必要時檢索生成），完成後回題。
 async function handleInterruption(text: string): Promise<void> {
   appendUserBubble(text);
   elFreeText.value = "";
-  logFlow("自由輸入（交由理解 pass）", text);
+  logFlow("自由輸入（交由前置理解）", text);
   const { refusal, pendingFills } = await answerQuestionInline(text);
   // 在租補問卷中問了別的主題：婉拒時附上切換入口，不讓對話走進死路
   if (refusal && topicChosen && !qaMode) {
@@ -1604,12 +1669,12 @@ function onFreeTextSubmit(): void {
   if (!raw) return;
   const question = currentQuestion();
   // 短輸入（如「台北」「28」「未婚」）走本地精準比對，即時免 LLM；長句一律交給
-  // 理解 pass，否則部分比對會把「我在台北市租屋，28歲單身」整句吃掉只填縣市。
+  // 前置理解，否則部分比對會把「我在台北市租屋，28歲單身」整句吃掉只填縣市。
   const terse = raw.replace(/\s/g, "").length <= 8;
   if (question && terse) {
     const pending = resolvePendingAnswer(question, raw);
     if (pending) {
-      // 回覆的就是當前提問 → 直接填入；確認機制只用於理解 pass 抽出的其他欄位
+      // 回覆的就是當前提問 → 直接填入；確認機制只用於前置理解抽出的其他欄位
       appendUserBubble(raw);
       elFreeText.value = "";
       pending.commit();
@@ -1734,7 +1799,7 @@ function renderResult(result: CalcResult): void {
   lastResultEl = wrap;
   scrollChat();
 
-  // 左欄顯示本次判定實際引用的法規原文；支撐句由後端逐字挑選，整句標亮
+  // 左欄顯示本次判定實際引用的法規原文；引句由後端逐字挑選，整句標亮
   if (result.citations?.length) renderSourcesPanel(result.citations);
 
   elQuick.replaceChildren(createPill("全部重新試算", () => location.reload()), createTopicSwitchPill());
