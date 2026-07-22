@@ -38,7 +38,7 @@ def _cn_section(text: str) -> int | None:
     current: int | None = None
     for ch in text:
         if ch in "零〇":
-            # 零是位值佔位符不是數字：「五萬零七百」＝50,700 是合法寫法（附表一的
+            # 零是佔位用字不是數字：「五萬零七百」＝50,700 是合法寫法（附表一的
             # 所得基準就這樣寫），不能當成相鄰數字
             continue
         if ch in _CN_DIGIT:
@@ -98,7 +98,7 @@ _CN_RUN = re.compile(f"[{_CN_CHARS}]{{2,}}|[{_CN_DIGIT_CHARS}](?=[元倍])")
 
 
 def normalize_numbers(text: str) -> str:
-    """把文字中的中文數字統一轉成阿拉伯數字，供接地比對。"""
+    """把文字中的中文數字統一轉成阿拉伯數字，供出處比對。"""
     def repl(m: re.Match) -> str:
         value = cn_to_number(m.group(0))
         return m.group(0) if value is None else _plain(value)
@@ -200,7 +200,7 @@ def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
 
 
 # 個案化判定：把規則套到「這個使用者」身上得出結論。這也是「算」的一部分，只是算
-# 出來的是分類而非金額——而它能通過數字接地檢查，因為引述的數字確實在條文裡。
+# 出來的是分類而非金額——而它能通過數字出處核對，因為引述的數字確實在條文裡。
 # 視窗刻意放寬到整句：判定動詞與被判定的名詞之間可以隔很遠（「您符合單身青年
 # （1.2倍加碼）及板橋區第二級上限（4,000元）資格。」）。
 _S = r"[^。！？\n]*?"

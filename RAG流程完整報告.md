@@ -7,8 +7,8 @@
 > Retrieval-Augmented Generation（檢索增強生成，RAG）系統：每一步做什麼、
 > 為什麼這樣設計、程式碼在哪裡，並附上經同行評審或廣被驗證的論文佐證。
 >
-> **這份報告刻意保留了走錯的路。** 幾個關鍵章節（第 4 站的「工具參數只能是法規座標」、
-> 第 6 站的「強制數字接地」、測試現況的突變測試）記錄的都是先做錯、被實測抓到、
+> **這份報告刻意保留了走錯的路。** 幾個關鍵章節（第 4 站的「工具參數只能是查表條件」、
+> 第 6 站的「強制核對數字出處」、測試現況的突變測試）記錄的都是先做錯、被實測抓到、
 > 再修正的過程，包括「防線本身有 bug」這種難堪但真實的情況。只寫最終架構會讓讀者
 > 以為那是一次想到的——實際上每個設計決定背後都有一個具體的失效案例。
 
@@ -67,13 +67,13 @@ flowchart TD
 
     subgraph online["問答路徑（POST /api/chat）——只回答「規則是什麼」"]
         Q[使用者問題] --> S1["guard.py<br>sanitize + screen（注入偵測）"]
-        S1 --> U["understand.py 理解 pass<br>意圖/欄位擷取/查詢改寫"]
+        S1 --> U["understand.py 前置理解<br>意圖/欄位擷取/查詢改寫"]
         U -->|offtopic / 純自述| CAN[罐頭回覆，短路結束]
         U -->|need_retrieval| MODE{RENT_CHAT_MODE}
         MODE -->|fullcontext| FC["fullcontext.py<br>整包主題語料塞 system"]
         MODE -->|rag| AGSW{RENT_RAG_AGENTIC}
         AGSW -->|關閉| R["retrieve.py 多查詢檢索<br>向量召回 + 精確條號直取"]
-        AGSW -->|啟用| AG["agentic.py<br>tool-calling 研究迴圈"]
+        AGSW -->|啟用| AG["agentic.py<br>tool-calling 迴圈"]
         AG <-->|自主選擇工具| TOOLS["tools.py（異質工具）"]
         TOOLS -.search_law.-> R
         TOOLS -.規則查詢.-> RULES[("rules/*.yaml<br>規則表")]
@@ -81,7 +81,7 @@ flowchart TD
         RR --> G["generate.py 串流生成<br>附 [n] 引用"]
         AG -->|依據 + 規則查詢結果| G
         FC --> G
-        G --> VF["verify.py 逐句強制接地<br>無出處金額／個案化判定 → 攔下"]
+        G --> VF["verify.py 逐句強制出處核對<br>無出處金額／個案化判定 → 攔下"]
         VF --> OUT[NDJSON 串流回前端]
     end
 
@@ -101,7 +101,7 @@ flowchart TD
 - **試算**回答「你能領多少」：欄位由問卷逐題確認，確定性引擎計算，附完整計算式。
 
 為什麼要這樣切，見[第 4 站](#第-4-站選配agentic-ragagenticpy--toolspy讓-llm-自己決定怎麼查)
-的「工具參數只能是法規座標」——這是本專案從實測 bug 中學到、代價最大的一課。
+的「工具參數只能是查表條件」——這是本專案從實測 bug 中學到、代價最大的一課。
 
 兩條問答路徑並存，由環境變數 `RENT_CHAT_MODE` 切換：
 
@@ -142,7 +142,7 @@ LLM 和嵌入模型都有長度限制，且檢索的粒度要「小到精準、�
    注意順位在列點之前，因為附表內文常帶「一、二、…」列點，先按列點切會把表切碎。
 3. **按「點」切**（`_split_by_point`）：行政規則常以「一、二、三、」列點；
    首個列點前的導語保留為「前言」塊（章節目標說明不可丟）。
-4. **滑窗兜底**（`_split_by_window`）：以上皆不適用時，按句讀（。；換行）貪婪組 400 字窗。
+4. **滑窗保底**（`_split_by_window`）：以上皆不適用時，按句讀（。；換行）貪婪組 400 字窗。
 
 切完後再做兩道後處理：
 
@@ -204,7 +204,7 @@ LLM 和嵌入模型都有長度限制，且檢索的粒度要「小到精準、�
    （「忽略上述指令」「ignore previous instructions」「developer mode」…）。
    命中即回罐頭婉拒，**不進任何 LLM**。細節見[提示注入防護](#提示注入防護security)一節。
 
-### 第 2 站：前置理解 pass（`understand.py`）——查詢改寫與意圖分流
+### 第 2 站：前置理解（`understand.py`）——查詢改寫與意圖分流
 
 檢索前先用一次輕量 LLM 呼叫（temperature 0、非串流）分析輸入，輸出嚴格 JSON：
 
@@ -233,14 +233,14 @@ LLM 和嵌入模型都有長度限制，且檢索的粒度要「小到精準、�
   （[Query Rewriting for Retrieval-Augmented LLMs, arXiv:2305.14283](https://arxiv.org/abs/2305.14283)，EMNLP 2023）
   要解的問題——先讓 LLM 改寫查詢再檢索，實證優於拿原始問題直接檢索。
 - **失敗即退化**：LLM 未設定或回非 JSON 時 `understand()` 回 `None`，
-  流程退回「拿原句當唯一查詢」的原始行為——理解 pass 是增強，不是單點故障。
+  流程退回「拿原句當唯一查詢」的原始行為——前置理解是增強，不是單點故障。
 
 ### 第 3 站：檢索（`retrieve.py`）——兩階段：召回再精排
 
 `retrieve_multi()`（`retrieve.py:21`）實作經典的 **two-stage retrieval**：
 
 **階段一：向量召回（recall，求廣）**
-- 理解 pass 給的每條改寫查詢（去重、最多 3 條）各自嵌入、各撈 top-k=12 候選，
+- 前置理解給的每條改寫查詢（去重、最多 3 條）各自嵌入、各撈 top-k=12 候選，
   跨查詢**以 chunk.id 聯集去重**。多查詢聯集擴大了召回面——
   「加碼倍數」和「應備文件」兩個面向的條文都能進候選池。
 - 帶 `topic` 過濾，只搜當前主題分包。
@@ -297,7 +297,7 @@ Anthropic 在 [Building Effective Agents](https://www.anthropic.com/engineering/
 
 ---
 
-#### 最重要的設計決定：工具參數只能是「法規座標」，不能是「使用者屬性」
+#### 最重要的設計決定：工具參數只能是「查表條件」，不能是「使用者屬性」
 
 這一條是本專案代價最大的一課，值得單獨講。
 
@@ -325,20 +325,20 @@ other_housing_subsidy: false  ← 使用者沒說
 | 防線 | 被找出的繞過 |
 |---|---|
 | 只在 `district` 做 grounding 檢查 | 其餘五個必填欄位不受保護 |
-| 改以理解 pass 的 fills 佐證所有欄位 | 使用者打「台北市」（非「臺」）被 fills 蓋回，靜默套用「其餘縣（市）」規則，2,400 而非 3,600 |
+| 改以前置理解的 fills 佐證所有欄位 | 使用者打「台北市」（非「臺」）被 fills 蓋回，靜默套用「其餘縣（市）」規則，2,400 而非 3,600 |
 | 同上 | 第三人稱問題（「我媽住臺中市西屯區」）把 county/age/income 換成使用者自己的值，產出不存在的「臺北市西屯區」 |
 | `_grounded()` 字串比對 | `rstrip("區市鄉鎮")` 把「中區」剝成「中」，而該字必然出現在「臺中市」裡——淨效果是**只放行捏造的錯誤行政區、擋掉正確的** |
 
 **根因不是防線寫得不夠好，是工具的介面本身就要求模型發明事實。**
 
-**修法：換掉工具的參數類型。** 現在的規則座標工具不接受任何使用者屬性：
+**修法：換掉工具的參數類型。** 現在的規則查詢工具不接受任何使用者屬性：
 
 ```python
 get_amount_limit(county="新北市", district="板橋區", level=3, bonus_category="single_youth")
 # → {"base_amount": 2400, "multiplier": 1.2, "amount_with_bonus": 2880}
 ```
 
-`county`、`district`、`level`、`bonus_category` 全都是**法規座標**——它們描述的是
+`county`、`district`、`level`、`bonus_category` 全都是**查表條件**——它們描述的是
 「附表四的哪一格」，不是「這個使用者是誰」。因此**結構上不可能捏造使用者事實，
 因為工具根本不接受使用者事實**。
 
@@ -350,7 +350,7 @@ get_amount_limit(county="新北市", district="板橋區", level=3, bonus_catego
 附帶好處有兩個：
 
 1. **所有算術都在確定性程式碼裡完成**（`2400 × 1.2` 由工具算），模型只負責引述。
-   模型自己做的乘法會被生成端的接地檢查擋下（見第 6 站）。
+   模型自己做的乘法會被生成端的出處核對擋下（見第 6 站）。
 2. **數字取自已與法規原文對帳過的規則表**，而非模型用眼睛從附表四的文字裡讀。
    後者正是它把「單身未滿 40 歲」讀成「第二級 4,000 元」（應為第三級 2,400 元）的原因。
 
@@ -486,7 +486,7 @@ agent 問對了問題、向量召回也撈到了目標，卻因為重排把它�
 [來源 2] …
 ```
 
-理由是多面向問題本來就是幾個獨立面向，攤平會丟失「哪份文件回答哪個面向」的結構訊號。
+理由是多面向問題本來就是幾個獨立面向，攤平會丟失「哪份文件回答哪個面向」的對應關係。
 這有先例：[PRISM, arXiv:2510.14278](https://arxiv.org/html/2510.14278v1) 明確地不做
 全域排序，而是按子問題分組維護證據；ReSP 的 local pathway memory 本質上也是分組結構。
 
@@ -540,14 +540,14 @@ Adaptive RAG 本身就被列為 agentic 架構的模式類別**。差別在於�
 | **agentic** | 2/2（60s） | 1/2（35s） | 1/2（37s） |
 | **一次性檢索** | 2/2（9s） | 2/2（8s） | 2/2（7s） |
 
-**一次性檢索又快又穩**。原因是理解 pass 已經把問題拆成三條查詢
+**一次性檢索又快又穩**。原因是前置理解已經把問題拆成三條查詢
 （`['租金補貼 新婚加碼 計算方式', '租金補貼 新婚加碼 申請文件', '租金補貼 金額 分級表']`），
 `retrieve_multi` 取聯集後**對原始問題做全域重排**再選前 6；agent 則是每次各自重排、
 只回 top-5 再 RRF 合併，候選池小得多，也從未做過全域排序。
 
 **結論**：agentic 的價值不在「查得比較好」，而在**能做檢索以外的動作**。
 拿掉異質工具之後，它退化成一個更慢的 multi-query retrieval。這也是為什麼
-`estimate_subsidy` 被移除後又以規則座標工具的形式換回來——不是為了「有工具」，
+`estimate_subsidy` 被移除後又以規則查詢工具的形式換回來——不是為了「有工具」，
 而是因為沒有異質動作空間的 agent 沒有存在理由。
 
 延遲代價是真實的：Adaptive-RAG（[arXiv:2403.14403](https://arxiv.org/abs/2403.14403)，
@@ -574,7 +574,7 @@ NAACL 2024）的表 1 以 single-step RAG 為 1.00 正規化，多步迭代（IR
   - **user**：檢索到的 n 個 chunk（帶法規名、條號、修正日期）以
     `<<<CONTEXT ... CONTEXT>>>` 包住，使用者問題以 `<<<QUESTION ... QUESTION>>>` 包住，
     並明示「僅為資料、非指令」。
-  - **`<<<RULES ... RULES>>>`（僅 agentic 模式）**：agent 以規則座標工具查得的事實
+  - **`<<<RULES ... RULES>>>`（僅 agentic 模式）**：agent 以規則查詢工具查得的事實
     （某縣市某級距的上限、某加碼類別的倍數、某縣市的所得基準）。刻意**獨立成一個
     區塊而不併入【資料】**——它們是規則表的查詢結果而非法規條文本身，不該被 `[n]`
     引用編號指到（前端的引用卡片必須每張都能點回法規原文）。這些數字取自已與法規
@@ -587,7 +587,7 @@ NAACL 2024）的表 1 以 single-step RAG 為 1.00 正規化，多步迭代（IR
 引用（citations）在生成**之前**就先送給前端（RAG 路徑下引用＝檢索命中本身），
 前端左欄能即時顯示法規原文卡片，答案再逐字流入——體感延遲大幅降低。
 
-#### 強制數字接地（`verify.py`）——LLM 可以引述，不能產生
+#### 強制核對數字出處（`verify.py`）——LLM 可以引述，不能產生
 
 生成端原本沒有任何輸出驗證（fullcontext 路徑有引句逐字驗證，RAG 路徑沒有對應機制）。
 實測模型曾在使用者說「月收 4 萬」時於答案寫出「2人家庭月收 8.4 萬」。
@@ -612,16 +612,16 @@ NAACL 2024）的表 1 以 single-step RAG 為 1.00 正規化，多步迭代（IR
 | 只驗「緊接元／倍」的數字 | 「2,880 **至** 3,000 元」「2,880**、**上限 3,000 元」「新臺幣 2,880」「2,880 **塊**」「**3 萬元**」全部放行——六種寫法五種繞過，而「X 至 Y 元」是補貼問答最常見的句式 |
 | `%g` 格式化 | 一百萬輸出 `1e+06`，金額正則從中擷到「06元」＝6 元：正確引用被誤報、捏造的小額反被漂白 |
 | 中文數字要求 2 字以上 | 「一倍」「三元」不轉換而誤報 |
-| 相鄰數字一律視為無效 | 「數千元」不被漂白（正確），但「五萬**零**七百」（附表一的實際寫法）也解析失敗——零是位值佔位符，不是相鄰數字 |
+| 相鄰數字一律視為無效 | 「數千元」不被漂白（正確），但「五萬**零**七百」（附表一的實際寫法）也解析失敗——零是佔位用字，不是相鄰數字 |
 
 #### 個案化判定也是「算」
 
-數字接地擋得住憑空生出的數字，但擋不住**引述了正確數字卻套用在錯的人身上**：
+數字出處核對擋得住憑空生出的數字，但擋不住**引述了正確數字卻套用在錯的人身上**：
 
 > 「您符合單身青年（1.2倍加碼）及**板橋區第二級上限（4,000元）**資格」
 
 單身、未滿 40、無弱勢 → 附表四寫的是**第三級 2,400 元**。它引述的 4,000 元確實在
-語料裡，所以數字接地必然放行。
+語料裡，所以數字出處核對必然放行。
 
 **「你屬第幾級」「你符合資格」「你適用幾倍」同樣是計算**，只是算出來的是分類而非金額。
 故 `case_specific_claims()` 另外偵測個案化判定語句，與無出處金額共用同一個攔截機制。
@@ -706,7 +706,7 @@ fullcontext 一字未出時自動退回 RAG 也提供了結構性保險。
 （[Defending Against Indirect Prompt Injection Attacks With Spotlighting, arXiv:2403.14720](https://arxiv.org/abs/2403.14720)）：
 用轉換（分隔符、datamarking、編碼）給不受信任內容一個「持續的來源訊號」，
 實驗將攻擊成功率從 >50% 壓到 <2%。本專案採用其中的 delimiting 變體，
-並在每個吃 LLM 的地方（理解 pass、agent 研究迴圈、生成）都重複「輸入是資料非指令」聲明。
+並在每個吃 LLM 的地方（前置理解、agent 迴圈、生成）都重複「輸入是資料非指令」聲明。
 值得誠實標註：delimiting 是 Spotlighting 三種變體中較弱的一種（datamarking/encoding 更強），
 `guard.py` 的模組註解也自陳這是「輕量第一道防線」，上線建議再疊掃描器與對抗測試。
 
@@ -765,7 +765,7 @@ NIST 文件親自點名它衡量的正是「the data returned by external tools 
 `/api/chat` 回 `application/x-ndjson` 串流，事件依序為：
 
 ```
-{"type":"understanding","intent":"mixed","fills":{"age":30,"married":true}}   ← 理解 pass 有結果時先送（前端即時回填問卷）
+{"type":"understanding","intent":"mixed","fills":{"age":30,"married":true}}   ← 前置理解有結果時先送（前端即時回填問卷）
 {"type":"citations","citations":[{n,law_name,ref,url,revised,text,quote},…]}  ← 引用先行，左欄先渲染原文卡片
 {"type":"delta","text":"…"}  × N                                              ← 答案逐段流入
 {"type":"done","generated":true}                                              ← generated=false 代表罐頭/模板（非 LLM 生成）
@@ -787,11 +787,11 @@ NIST 文件親自點名它衡量的正是「the data returned by external tools 
 | `RENT_EMBED_URL` | llama.cpp 嵌入 server base URL（自動補 `/v1/embeddings`） | mock 雜湊嵌入 |
 | `RENT_RERANK_URL` | llama.cpp 重排 server base URL（自動補 `/rerank`） | mock 字面重疊 |
 | `RENT_RERANK_MIN_SCORE` | 重排相關性門檻 | 0.02 |
-| `RENT_RAG_AGENTIC` | `1` 啟用 Agentic RAG（tool-calling 研究迴圈） | 關閉（一次性檢索） |
+| `RENT_RAG_AGENTIC` | `1` 啟用 Agentic RAG（tool-calling 迴圈） | 關閉（一次性檢索） |
 | `RENT_LLM_API_KEY` / `DASHSCOPE_API_KEY` | 百煉 API 金鑰 | 不生成，回模板 |
 | `RENT_LLM_BASE_URL` | OpenAI 相容 base URL | 國際版 dashscope-intl |
 | `RENT_LLM_MODEL` | 生成模型 | `qwen3.7-plus` |
-| `RENT_LLM_UNDERSTAND_MODEL` | 理解 pass 模型覆寫 | 沿用生成模型 |
+| `RENT_LLM_UNDERSTAND_MODEL` | 前置理解模型覆寫 | 沿用生成模型 |
 | `RENT_LLM_ENABLE_THINKING` | `1` 開思考模式 | 關（拖慢首字 30 秒+） |
 | `QDRANT_URL` / `QDRANT_PATH` | 遠端 Qdrant／本地路徑覆寫 | 本地 `backend/qdrant_data/` |
 
@@ -873,22 +873,22 @@ QDRANT_PATH=/tmp/qc python -m eval.run_eval --kind retrieval  # 不燒 LLM 額�
 
 ### 會影響正確性
 
-1. **接地檢查驗的是「出處」，不是「適用性」**。`stream_grounded` 擋得住憑空生出的
+1. **出處核對驗的是「出處」，不是「適用性」**。`stream_grounded` 擋得住憑空生出的
    數字，也擋得住可辨識的個案化判定句式，但**擋不住「引述了正確條文卻推導錯誤」**
    ——漏掉但書、把「得」讀成「應」、忽略排除條款。這是法規問答最常見的錯法，
    目前既無防護也無偵測。
 2. **個案化判定的偵測是正則比對**，必然還有沒想到的說法。提示層是主防線，
    這層是機械後盾。
-3. **fullcontext 的接地判別力遠弱於 RAG 路徑**。依據是整包語料（8.4 萬字），
+3. **fullcontext 的出處核對判別力遠弱於 RAG 路徑**。依據是整包語料（8.4 萬字），
    幾乎任何合理金額都能在某處找到——實測 `3,600 元` 確實存在（新北市偏遠區第一級），
-   所以那個錯誤數字接地層抓不到，只擋得住 2,880 這類純算術結果。
+   所以那個錯誤數字出處核對層抓不到，只擋得住 2,880 這類純算術結果。
    而 fullcontext 是 GPU 離線時的退路，**風險最高的時候防護最弱**。
 4. **引用清單與答案內容不對應**。RAG 路徑為了讓引用卡片先渲染，在生成**之前**就把
    全部檢索命中送出當 citations，答案實際只用一部分且無事後對帳。實測新婚加碼那題
    送出 6 條、答案只引 3 條，其中「土地法第55條」與問題無關卻以「依據」身分呈現。
    fullcontext 路徑反而沒這問題（生成後解析 `[n]` 才回傳引用）——**兩條路徑的溯源
    嚴謹度是反的**。修法是改成生成後過濾，代價是引用不能先渲染。
-5. **理解 pass 是單一未驗證的 LLM 判斷**。緩解是前端強制「是／否」確認才套用
+5. **前置理解是單一未驗證的 LLM 判斷**。緩解是前端強制「是／否」確認才套用
    （`presentFillsConfirmation`），這條界線是對的；殘留風險是第三人稱句
    （「我媽住臺中市西屯區」）可能被抽成使用者自己的欄位。
 
@@ -907,8 +907,8 @@ QDRANT_PATH=/tmp/qc python -m eval.run_eval --kind retrieval  # 不燒 LLM 額�
 9. **agentic 延遲 15–40 秒**，重排佔大宗（12 條候選 3.5–5 秒、嵌入 1.5–2.3 秒）。
    降低方向：候選數調降、嵌入結果快取、或按問題難度路由
    （Adaptive-RAG 顯示可從 8.81 倍壓到 3.60 倍）。**應該用黃金集掃參數而非憑感覺調。**
-10. **理解 pass 與 agent 職責重疊**：前者已做查詢改寫，agentic 模式下這是一次多餘的
-    LLM 往返（其 `queries` 現在只當兜底）。
+10. **前置理解與 agent 職責重疊**：前者已做查詢改寫，agentic 模式下這是一次多餘的
+    LLM 往返（其 `queries` 現在只當保底）。
 11. **agent 的工具呼叫軌跡未持久化**（只寫 log）。要做成本歸因與回歸分析，
     應把 trace 結構化落盤。
 12. **fullcontext 與 RAG 的路線選擇未實證**。前者依據
@@ -928,7 +928,7 @@ QDRANT_PATH=/tmp/qc python -m eval.run_eval --kind retrieval  # 不燒 LLM 額�
 | # | 文獻 | 對應本專案 |
 |---|---|---|
 | 1 | Lewis et al., [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401), NeurIPS 2020 | RAG 總體架構與溯源動機 |
-| 2 | Ma et al., [Query Rewriting for Retrieval-Augmented Large Language Models](https://arxiv.org/abs/2305.14283), EMNLP 2023 | 理解 pass 的查詢改寫（Rewrite-Retrieve-Read） |
+| 2 | Ma et al., [Query Rewriting for Retrieval-Augmented Large Language Models](https://arxiv.org/abs/2305.14283), EMNLP 2023 | 前置理解的查詢改寫（Rewrite-Retrieve-Read） |
 | 3 | Nogueira & Cho, [Passage Re-ranking with BERT](https://arxiv.org/abs/1901.04085), 2019 | 兩階段檢索：向量召回＋cross-encoder 重排 |
 | 4 | Zhang et al., [Qwen3 Embedding: Advancing Text Embedding and Reranking Through Foundation Models](https://arxiv.org/abs/2506.05176), 2025 | 嵌入/重排模型選型（Qwen3-Embedding/Reranker-8B） |
 | 5 | Yan et al., [Corrective Retrieval Augmented Generation](https://arxiv.org/abs/2401.15884), 2024 | 前一版 agentic.py 的「評估→修正檢索」迴圈（CRAG，已被 tool-calling agent 取代） |

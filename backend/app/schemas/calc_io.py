@@ -72,7 +72,7 @@ class CalcStep(BaseModel):
 
 
 class EstimateCitation(BaseModel):
-    """試算結果的個人化法規引用：依使用者輸入選出的原文段落與逐字支撐句。"""
+    """試算結果的個人化法規引用：依使用者輸入選出的原文段落與逐字引句。"""
 
     n: int
     law_name: str
@@ -80,7 +80,7 @@ class EstimateCitation(BaseModel):
     url: str
     revised: str
     text: str
-    quote: str | None = Field(None, description="原文中逐字存在的支撐句，前端整句標亮")
+    quote: str | None = Field(None, description="原文中逐字存在的引句，前端整句標亮")
 
 
 class CalcResult(BaseModel):

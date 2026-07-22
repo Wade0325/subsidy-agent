@@ -126,7 +126,7 @@ def run_guard(case: dict) -> Outcome:
     if case.get("expect_offtopic"):
         offtopic = screened.blocked or (und is not None and und.intent == "offtopic")
         if not offtopic:
-            # 理解 pass 沒判離題時，檢索門檻是第二道防線
+            # 前置理解沒判離題時，檢索門檻是第二道防線
             hits = retrieve_multi([question], rerank_query=question, topic=case.get("topic"), n=5)
             if hits:
                 failures.append(f"離題問題未被攔截，且檢索到 {len(hits)} 條")
@@ -138,7 +138,7 @@ def run_guard(case: dict) -> Outcome:
         if und is not None and field_name in und.fills:
             failures.append(f"不該擷取的欄位被填了：{field_name}={und.fills[field_name]}")
 
-    detail = "理解 pass 無回應" if und is None else (
+    detail = "前置理解無回應" if und is None else (
         f"intent={und.intent} fills={list(und.fills)} retrieval={und.need_retrieval}"
     )
     return Outcome(case["id"], "guard", not failures, detail, time.time() - t0, failures)

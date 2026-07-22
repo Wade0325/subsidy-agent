@@ -1,4 +1,4 @@
-"""生成端數字接地檢查測試。"""
+"""生成端數字出處核對測試。"""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def test_概數不得漂白捏造金額():
     assert ungrounded_amounts("你每月可領 1,000 元", sources) == ["1000元"]
 
 
-# ---------- 串流逐句強制接地 ----------
+# ---------- 串流逐句強制出處核對 ----------
 
 LAW_SOURCES = ["臺北市：八千元／五千元／三千元。", "單身青年：一點二倍。"]
 
@@ -216,7 +216,7 @@ def test_全部被攔下時文案要說清楚():
 )
 def test_個案化判定要被攔下(answer):
     """級距、資格、適用倍數的判定同樣是「算」，只是算出來的是分類不是金額。
-    它能通過數字接地檢查——引述的數字確實在條文裡——所以需要獨立的偵測。"""
+    它能通過數字出處核對——引述的數字確實在條文裡——所以需要獨立的偵測。"""
     from app.chat.verify import case_specific_claims
     assert case_specific_claims(answer)
 

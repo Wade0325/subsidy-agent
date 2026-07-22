@@ -1,4 +1,4 @@
-"""前置理解 pass 測試（monkeypatch chat_completion，不打真 API）。"""
+"""前置理解測試（monkeypatch chat_completion，不打真 API）。"""
 
 from __future__ import annotations
 

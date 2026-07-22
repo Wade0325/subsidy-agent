@@ -200,7 +200,7 @@ def chat_completion(
     temperature: float = 0.0,
     timeout: int = 30,
 ) -> str | None:
-    """單次非串流呼叫（供理解 pass 等輕量任務）；未設 key 或失敗回 None。"""
+    """單次非串流呼叫（供前置理解等輕量任務）；未設 key 或失敗回 None。"""
     return _content(_complete(messages, timeout=timeout, model=model, temperature=temperature))
 
 

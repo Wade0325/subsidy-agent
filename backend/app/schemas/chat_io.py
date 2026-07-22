@@ -25,4 +25,4 @@ class Citation(BaseModel):
     url: str
     revised: str
     text: str
-    quote: str | None = None  # 模型抄錄且經逐字驗證的支撐句；None 時前端退回關鍵字定位
+    quote: str | None = None  # 模型照抄、後端逐字核對過的原文引句；None 時前端退回關鍵字定位

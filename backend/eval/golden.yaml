@@ -83,7 +83,7 @@ cases:
     expect_tools: ["get_amount_limit"]
     max_searches: 3
     note: |
-      資料看似齊全的金額問題。agent 應以規則座標工具取得各級距上限來說明規則，
+      資料看似齊全的金額問題。agent 應以規則查詢工具取得各級距上限來說明規則，
       而不是判定使用者屬於哪一級。金額由問卷路徑計算。
 
   - id: agent-amount-multifacet
@@ -114,7 +114,7 @@ cases:
     expect_tools: ["get_amount_limit"]
     max_searches: 1
     note: |
-      純規則問題：agent 應該用規則座標工具取值，而不是檢索條文後自己讀數字、
+      純規則問題：agent 應該用規則查詢工具取值，而不是檢索條文後自己讀數字、
       自己做乘法。實測它呼叫 get_amount_limit 兩次（基礎、加碼後）且完全不檢索
       ——這是異質工具路由的證據。
 

@@ -160,7 +160,7 @@ def _canned(text: str):
 
 
 def _rag_events(message: str, topic: str, und: Understanding | None):
-    """RAG 路徑的事件流：檢索（agentic 或一次性）→ citations → 逐句接地的 delta → done。"""
+    """RAG 路徑的事件流：檢索（agentic 或一次性）→ citations → 逐句核對出處的 delta → done。"""
     queries = und.queries if (und and und.queries) else [message]
     logger.info("問答檢索：%s（查詢 %s、主題 %s）", message, queries, topic)
     id_groups: list[tuple[str, list[str]]] = []
@@ -183,7 +183,7 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
             hits = retrieve_multi(queries, rerank_query=message, topic=None)
         except Exception as exc:  # noqa: BLE001
             logger.warning("跨主題重試失敗：%s", exc)
-    # rule_facts 非空代表 agent 已用規則座標工具查到可回答的內容，即使沒有條文命中
+    # rule_facts 非空代表 agent 已用規則查詢工具查到可回答的內容，即使沒有條文命中
     # 也值得作答；兩者皆空才是真的查無（含相關性門檻未過的離題問題）
     if not hits and not rule_facts:
         yield from _canned(NO_HIT_REPLY)
@@ -222,7 +222,7 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
     emitted = False
     answer = ""
     try:
-        # 逐句強制數字接地：模型可引述法規裡的金額，但不得產生新的數字
+        # 逐句強制核對數字出處：模型可引述法規裡的金額，但不得產生新的數字
         for delta in stream_grounded(stream, sources):
             emitted = True
             answer += delta
@@ -243,10 +243,10 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
 @app.post("/api/chat")
 def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
     """NDJSON 串流：
-    {"type":"understanding","intent":…,"fills":{…}}（理解 pass 有結果時先送）
+    {"type":"understanding","intent":…,"fills":{…}}（前置理解有結果時先送）
     → {"type":"citations","citations":[...]} → {"type":"delta","text":"…"}×N
     → {"type":"done","generated":bool}（generated=LLM 生成；false=罐頭/模板訊息）
-    離題／純自述在理解後即短路，不做檢索；理解 pass 失敗則退回單一查詢流程。
+    離題／純自述在理解後即短路，不做檢索；前置理解失敗則退回單一查詢流程。
     """
     message = sanitize_input(payload.message)
     limited = _rate_limited(request)

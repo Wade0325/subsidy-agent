@@ -1,4 +1,4 @@
-"""前置理解 pass：檢索之前先讓 LLM 理解輸入，輸出四件事（JSON）：
+"""前置理解：檢索之前先讓 LLM 理解輸入，輸出四件事（JSON）：
 
 - intent：statement（自述）/ question（提問）/ mixed（兩者皆有）/ offtopic（離題）
 - fills：使用者「明確自述」的問卷欄位（詢問制度句中的數字/身分絕不擷取）
@@ -103,7 +103,7 @@ def understand(message: str) -> Understanding | None:
     try:
         data = json.loads(strip_fences(raw))
     except (json.JSONDecodeError, TypeError):
-        logger.warning("理解 pass 回傳非 JSON，忽略：%s", raw[:120])
+        logger.warning("前置理解回傳非 JSON，忽略：%s", raw[:120])
         return None
     if not isinstance(data, dict):
         return None

@@ -73,15 +73,15 @@ def _rules(topic: str) -> str:
         "【法規全文】\n"
     )
 
-# 答案與支撐句區塊的分隔標記（main.py 串流時據此切斷、不外顯給使用者）
+# 答案與引句區塊的分隔標記（main.py 串流時據此切斷、不外顯給使用者）
 QUOTE_DELIM = "===依據==="
 
-# 支撐句行：[n]｜引句（容忍全形/半形括號與分隔符）
+# 引句行：[n]｜引句（容忍全形/半形括號與分隔符）
 _QUOTE_LINE = re.compile(r"^\s*[\[【]?\s*(\d{1,3})\s*[\]】]?\s*[｜|:：]\s*(.+?)\s*$", re.MULTILINE)
 
 
 def parse_quotes(tail: str) -> dict[int, str]:
-    """解析 ===依據=== 之後的支撐句行，回傳 {來源編號: 引句}；同編號取第一條。"""
+    """解析 ===依據=== 之後的引句行，回傳 {來源編號: 引句}；同編號取第一條。"""
     quotes: dict[int, str] = {}
     for match in _QUOTE_LINE.finditer(tail):
         n = int(match.group(1))
@@ -94,7 +94,7 @@ def locate_quote(text: str, quote: str) -> str | None:
     """在來源原文中定位模型抄錄的引句，回傳「原文中實際存在的片段」。
 
     LLM 引句必須經逐字驗證才可信（防幻覺）：先試精確比對，失敗則忽略空白差異
-    再比對（法規原文常有全形空白與換行）並映射回原文座標，回傳的片段讓前端能
+    再比對（法規原文常有全形空白與換行）並映射回原文位置，回傳的片段讓前端能
     直接 indexOf 高亮。皆失敗回 None（前端退回關鍵字啟發式）。
     過長的「引句」代表模型抄了整段，一樣不採用。
     """
@@ -140,7 +140,7 @@ def _corpus(topic: str) -> tuple[tuple[Chunk, ...], str]:
 
 @lru_cache(maxsize=None)
 def corpus_texts(topic: str = DEFAULT_TOPIC) -> tuple[str, ...]:
-    """整包語料的可比對文字，供數字接地檢查當依據。含法規名：否則
+    """整包語料的可比對文字，供數字出處核對當依據。含法規名：否則
     「三百億元中央擴大租金補貼專案計畫」的「三百億元」會被誤判為無出處。"""
     return tuple(f"{c.law_name} {c.ref}\n{c.text}" for c in corpus_chunks(topic))
 
@@ -187,7 +187,7 @@ def cited_chunks(answer: str, topic: str = DEFAULT_TOPIC) -> list[tuple[int, Chu
 
 
 class _QuoteSplitter:
-    """把生成串流切成「答案本體」與「===依據=== 之後的支撐句區塊」。
+    """把生成串流切成「答案本體」與「===依據=== 之後的引句區塊」。
 
     依據區塊只供定位原文，不外顯。留 len(QUOTE_DELIM)-1 字尾緩衝，避免分隔標記
     被拆在兩個 delta 之間而漏出前半截。完整緩衝留在 self.buf 供結束後解析引用。
@@ -230,7 +230,7 @@ class _QuoteSplitter:
 
 
 def _citations(answer: str, topic: str, quotes: dict[int, str]) -> list[Citation]:
-    """把答案中的 [n] 引用組成 Citation，並以模型抄錄的支撐句逐字驗證定位。"""
+    """把答案中的 [n] 引用組成 Citation，並以模型抄錄的引句逐字驗證定位。"""
     cited: list[Citation] = []
     verified = 0
     dated: list[str] = []
@@ -245,7 +245,7 @@ def _citations(answer: str, topic: str, quotes: dict[int, str]) -> list[Citation
                 revised=c.revised, text=c.text, quote=quote,
             )
         )
-    logger.info("全語料模式：引用 %d 條（支撐句驗證通過 %d 條）", len(cited), verified)
+    logger.info("全語料模式：引用 %d 條（引句驗證通過 %d 條）", len(cited), verified)
     if dated:  # 規則要求非明確問舊制不得引用；出現即代表提示可能失效
         logger.warning("全語料模式引用了舊制來源：%s", "、".join(dated))
     return cited

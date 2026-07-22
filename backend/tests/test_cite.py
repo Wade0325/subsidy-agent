@@ -1,4 +1,4 @@
-"""試算個人化引用（cite.py）測試：引用段落與支撐句須逐字存在於原文。"""
+"""試算個人化引用（cite.py）測試：引用段落與引句須逐字存在於原文。"""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def test_單身青年引用_年齡定義與加碼列():
     assert cites["附表四"].quote.startswith("第三級")
     assert cites["附表五"].quote == "單身青年：一點二倍。"
     assert "臺北市" in cites["附表一"].quote
-    # 支撐句必須逐字存在於原文（前端 indexOf 定位的前提）
+    # 引句必須逐字存在於原文（前端 indexOf 定位的前提）
     for c in cites.values():
         if c.quote:
             assert c.quote in c.text, f"{c.ref} 的 quote 不在原文中"

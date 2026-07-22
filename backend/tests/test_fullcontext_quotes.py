@@ -1,4 +1,4 @@
-"""支撐句（===依據===）解析與逐字驗證的單元測試。"""
+"""引句（===依據===）解析與逐字驗證的單元測試。"""
 
 from app.chat.fullcontext import locate_quote, parse_quotes
 
