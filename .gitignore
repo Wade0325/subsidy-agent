@@ -31,3 +31,7 @@ Thumbs.db
 
 # Playwright（根目錄執行時的輸出）
 test-results/
+
+# Playwright MCP 瀏覽器操作的快照與截圖（手動測試產物）
+.playwright-mcp/
+/*.png
