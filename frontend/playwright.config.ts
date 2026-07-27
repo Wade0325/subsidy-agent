@@ -5,8 +5,9 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 120_000,
   // 真模型 RAG（嵌入+重排走遠端 GPU ≈7~10s）＋ qwen3.7-plus 生成 ≈10~17s，
-  // /api/chat 實測總延遲 20~27s，斷言逾時需大於此
-  expect: { timeout: 45_000 },
+  // 單輪 /api/chat 總延遲 20~27s；agentic 多步檢索（如「65歲以上」題會跑
+  // 3~4 次工具呼叫）實測可達 40~45s，斷言逾時需留餘裕
+  expect: { timeout: 60_000 },
   use: {
     baseURL: "http://127.0.0.1:5174",
     trace: "on-first-retry",
@@ -16,8 +17,10 @@ export default defineConfig({
   reporter: [["list"]],
   webServer: [
     {
+      // RENT_RATE_LIMIT 放寬：整套 e2e 的問答請求會超過預設 10 則/5 分鐘，
+      // 連跑兩輪必觸發限流罐頭回覆、引用斷言全滅（限流本身無測試依賴）
       command:
-        "cd ../backend && ../.venv/bin/uvicorn app.main:app --port 8000 --log-level info",
+        "cd ../backend && RENT_RATE_LIMIT=1000 ../.venv/bin/uvicorn app.main:app --port 8000 --log-level info",
       url: "http://127.0.0.1:8000/api/health",
       reuseExistingServer: true,
       timeout: 60_000,

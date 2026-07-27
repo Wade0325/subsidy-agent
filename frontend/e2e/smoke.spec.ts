@@ -29,9 +29,15 @@ async function chooseTopic(page: Page) {
   await expect(page.locator("#chat")).toContainText("你在哪個縣市租屋");
 }
 
+// 進站預設為「補助健檢」頁；問答相關測試先切到問答頁
+async function gotoChat(page: Page) {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator("#nav-chat").click();
+}
+
 test("首頁正常渲染、開場為主題選單、輸入框一開始就在、無 JS 錯誤", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await expect(page.locator("header")).toContainText("補貼查詢助手");
   // 開場列出補助項目選單，而非直接問縣市
   await expect(page.locator("#chat")).toContainText("請選擇你想了解的補助項目");
@@ -51,7 +57,7 @@ test("首頁正常渲染、開場為主題選單、輸入框一開始就在、�
 
 test("職涯補助為純問答主題：提問得到帶官方引用的回答，不進問卷", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await clickPill(page, "職涯補助");
   await expect(page.locator("#chat")).toContainText("直接輸入");
   await page.locator("#freetext").fill("產業新尖兵計畫的訓練費補助上限是多少？");
@@ -67,7 +73,7 @@ test("職涯補助為純問答主題：提問得到帶官方引用的回答，�
 
 test("長照3.0 為純問答主題：提問得到帶官方引用的回答，不進問卷", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await clickPill(page, "長照十年計畫3.0");
   await expect(page.locator("#chat")).toContainText("直接輸入");
   await page.locator("#freetext").fill("長照3.0什麼時候開始實施？");
@@ -83,7 +89,7 @@ test("長照3.0 為純問答主題：提問得到帶官方引用的回答，不�
 
 test("問卷中可切換主題再切回：進度保留、從中斷題續問", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   await clickPill(page, "臺北市"); // 進到「年齡」題
   // 每題選項列尾端有常駐切換鈕
@@ -106,7 +112,7 @@ test("問卷中可切換主題再切回：進度保留、從中斷題續問", as
 
 test("回覆系統提問直接填入，不需確認（打字作答）", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   // 縣市題打「台北」→ 直接填入並前進下一題，不出現確認
   await page.locator("#freetext").fill("台北");
@@ -125,7 +131,7 @@ test("回覆系統提問直接填入，不需確認（打字作答）", async ({
 
 test("中途可隨時插話問問題，回答後自動回到原題目並繼續", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   await clickPill(page, "臺北市"); // 進到「年齡」題
   // 不回答年齡，改插話問一個問題
@@ -141,7 +147,7 @@ test("中途可隨時插話問問題，回答後自動回到原題目並繼續",
 });
 
 test("問答回覆有引用標記、左欄顯示來源原文、滑過標記彈窗預覽", async ({ page }) => {
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   await clickPill(page, "臺北市");
   await page.locator("#freetext").fill("押金最多可以收幾個月？");
@@ -163,7 +169,7 @@ test("問答回覆有引用標記、左欄顯示來源原文、滑過標記彈�
 
 test("走完整份問卷並得到精算結果（臺北單身青年→3,600 元）", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
 
   await clickPill(page, "臺北市");
@@ -193,7 +199,7 @@ test("走完整份問卷並得到精算結果（臺北單身青年→3,600 元�
 
 test("右欄「重新試算」：資料齊全前停用，按下在聊天室送出最新結果", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   // 資料未齊全：按鈕存在但停用
   await expect(page.locator("#rerun")).toBeDisabled();
@@ -222,7 +228,7 @@ test("右欄「重新試算」：資料齊全前停用，按下在聊天室送�
 
 test("所得題提供官方式門檻快選（低於門檻→照常算出金額）", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   await clickPill(page, "臺北市");
   await fillNumber(page, "30");
@@ -245,7 +251,7 @@ test("所得題提供官方式門檻快選（低於門檻→照常算出金額�
 });
 
 test("已收集資料可個別「修改」並重算", async ({ page }) => {
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   await clickPill(page, "臺北市");
   await fillNumber(page, "30");
@@ -269,7 +275,7 @@ test("已收集資料可個別「修改」並重算", async ({ page }) => {
 
 test("一句話帶多個資訊：列出清單一次確認，填入後不重問（bug 回歸）", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   await clickPill(page, "臺北市"); // 進到「年齡」題
   // 年齡題輸入一句話：含年齡（28歲）與婚姻（單身）→ 列清單一次確認
@@ -287,7 +293,7 @@ test("一句話帶多個資訊：列出清單一次確認，填入後不重問�
 
 test("開場（選單階段）一句話帶縣市+年齡+婚姻：確認後填入、不重貼選單，選題後不重問", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await page.locator("#freetext").fill("我在台北市租屋，28歲單身");
   await page.locator("#send").click();
   // 先確認再填入
@@ -309,7 +315,7 @@ test("開場（選單階段）一句話帶縣市+年齡+婚姻：確認後填入
 
 test("未填項目可用「新增」彈窗直接補資料，不打斷問卷", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   // 首題（縣市）詢問中；直接在右欄對「年齡」按新增（數字題彈窗）
   const ageRow = page.locator("#panel > div", { hasText: "年齡" });
@@ -334,7 +340,7 @@ test("未填項目可用「新增」彈窗直接補資料，不打斷問卷", as
 
 test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   await clickPill(page, "臺北市");
   await page.locator("#freetext").fill("python跟java的差異?");
@@ -349,8 +355,11 @@ test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async (
 });
 
 test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上）", async ({ page }) => {
+  // 這題常觸發 agentic 多步檢索（3~4 次工具呼叫），整套併跑時 GPU 排隊可逾
+  // 全域 60s 斷言逾時；單獨放寬此題（罐頭/回歸失敗仍會早早顯形，不受影響）
+  test.setTimeout(240_000);
   const errors = trackErrors(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   // 問「有65歲以上的租金補貼嗎?」：65歲是問題主題，不是使用者年齡
   await page.locator("#freetext").fill("有65歲以上的租金補貼嗎?");
@@ -359,14 +368,16 @@ test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上�
   await expect(page.locator("#chat")).not.toContainText("作為已了解資訊嗎");
   await expect(page.locator("#panel")).not.toContainText("65 歲");
   // 仍應正常回答問題並回到問卷：縣市題重新出現（尚未作答的當前題）
-  await expectReasked(page, "你在哪個縣市租屋");
+  await expect(page.locator("#chat").getByText("你在哪個縣市租屋")).toHaveCount(2, {
+    timeout: 150_000,
+  });
   const ageRow = page.locator("#panel > div", { hasText: "年齡" });
   await expect(ageRow).toContainText("尚未提供");
   expect(errors).toEqual([]);
 });
 
 test("問答等待期間鎖定輸入；作答後顯示進度導引", async ({ page }) => {
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   await chooseTopic(page);
   await clickPill(page, "臺北市");
   // 中欄進度導引：進度條前進＋剩餘題數文字
@@ -382,12 +393,13 @@ test("問答等待期間鎖定輸入；作答後顯示進度導引", async ({ pa
 });
 
 test("輸入列可切換 LLM 思考模式並記憶；問答請求帶上設定", async ({ page }) => {
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   const toggle = page.locator("#thinking-toggle");
   await expect(toggle).toContainText("思考：關"); // 預設關
   await toggle.click();
   await expect(toggle).toContainText("思考：開");
   await page.reload({ waitUntil: "networkidle" });
+  await page.locator("#nav-chat").click(); // 重載回到健檢頁，需再切回問答頁
   await expect(toggle).toContainText("思考：開"); // localStorage 記憶
   // 問答請求酬載帶 thinking=true
   const [request] = await Promise.all([
@@ -404,7 +416,7 @@ test("輸入列可切換 LLM 思考模式並記憶；問答請求帶上設定", 
 });
 
 test("右上角主題 switch 可切換深色並記憶", async ({ page }) => {
-  await page.goto("/", { waitUntil: "networkidle" });
+  await gotoChat(page);
   const html = page.locator("html");
   await expect(html).not.toHaveClass(/dark/); // Playwright 預設淺色偏好
   await page.locator("#theme-toggle").click();

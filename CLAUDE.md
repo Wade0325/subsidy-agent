@@ -15,16 +15,20 @@
 
 ### 目錄
 - `backend/`：FastAPI 後端與確定性試算引擎
-  - `app/main.py`：API（`/api/health`、`/api/meta`、`/api/estimate`、`/api/chat`）
-  - `app/calc/`：規則引擎（`engine.py`、`loader.py`、`cite.py`、`rules/*.yaml`）
+  - `app/main.py`：API（`/api/health`、`/api/meta`、`/api/estimate`、`/api/scan`、`/api/chat`）
+  - `app/calc/`：租補規則引擎（`engine.py`、`loader.py`、`cite.py`、`rules/*.yaml`）
+  - `app/calc/schemes/`：補助健檢方案層（`/api/scan` 用）——`base.py`（Scheme 介面、缺欄收集、`Citer` 逐字引句記錄器）、`rent.py`（包住原引擎的轉接層，engine/cite 不動）、`pioneer.py`（產業新尖兵＋學習獎勵金）、`unemployment.py`（失業給付）、`ltc.py`（長照給付＋住宿機構補助）、`rules/*.yaml`（每方案版本化規則表，數字帶 source_url，與 `reference/laws/` 原文由 conformance 測試對帳）。三態輸出：eligible／missing_info（缺哪些欄位）／ineligible
   - `app/chat/`：法規問答管線——語料切塊與主題分包（`parse.py`，主題 rent／ltc／career）、全語料直塞模式（`fullcontext.py`）、RAG 檢索（`embed.py`、`rerank.py`、`store.py`、`retrieve.py`）、Agentic RAG（`agentic.py` tool-calling 迴圈＋`tools.py` 工具層：search_law／規則表查詢／get_meta；刻意不含試算工具，金額一律走問卷流程）、生成端數字出處核對（`verify.py`）、前置理解（`understand.py`）、LLM 生成（`generate.py`）、共用 HTTP JSON 層（`http.py`）與提示注入防護（`guard.py`）；嵌入/重排以環境變數 `RENT_EMBED_URL`／`RENT_RERANK_URL` 切換遠端 llama.cpp，未設定則用內建 mock；`RENT_CHAT_MODE=fullcontext|rag` 切換問答模式
-  - `app/schemas/`：Pydantic 資料結構（`calc_io.py` 試算、`chat_io.py` 問答、`rules.py` 規則表）
+  - `app/schemas/`：Pydantic 資料結構（`calc_io.py` 試算、`chat_io.py` 問答、`rules.py` 租補規則表、`profile.py` 健檢個人資料（全選填）、`scan_io.py` 掃描三態結果、`scheme_rules.py` 各方案規則表）
   - `ingest/`：`crawl.py`（抓法規到 reference）、`build_index.py`（切塊+嵌入+建 Qdrant 向量庫）
   - `tests/`：pytest 規則對帳與檢索測試
-- `frontend/`：Vite + TypeScript + Tailwind 對話式試算前端
+- `frontend/`：Vite + TypeScript + Tailwind 雙分頁前端（`#nav` 切換，進站預設補助健檢頁）
   - `src/api.ts`：前後端通訊層
-  - `src/main.ts`：問卷流程與畫面
-  - `e2e/`：Playwright 端到端測試
+  - `src/main.ts`：問答頁（問卷流程與畫面）、分頁切換與 boot
+  - `src/ui.ts`：跨頁共用 UI 原子與引用渲染（自 main.ts 抽出、去全域狀態）
+  - `src/profile.ts`：健檢個人資料欄位定義＋localStorage 存取
+  - `src/scan.ts`：健檢頁表單（就地更新、不整頁重繪）＋三級卡片儀表板
+  - `e2e/`：Playwright 端到端測試（`smoke.spec.ts` 問答頁、`scan.spec.ts` 健檢頁）
 - `reference/`：官方政策文件與 `sources.yaml`
 
 ### 後端（Python 3.12.13）
