@@ -74,3 +74,50 @@ class UnemploymentRules(BaseModel):
     rule_version: str
     benefit: UnemploymentBenefit
     related: UnemploymentRelated
+
+
+# ---------- 長照給付（ltc-v*.yaml）----------
+
+class CopayTriple(BaseModel):
+    """附表五部分負擔比率（%），依第 14 條身分別第一/二/三類。"""
+
+    class_1: int
+    class_2: int
+    class_3: int
+
+
+class LtcCopay(BaseModel):
+    care: CopayTriple       # 照顧及專業服務（B、C 碼）
+    respite: CopayTriple    # 喘息服務（G 碼）
+    assistive: CopayTriple  # 輔具及居家無障礙（E、F 碼）
+    transport: dict[str, CopayTriple]  # 交通接送（D 碼）依附表三分區 region_1..4
+
+
+class LtcRespite(BaseModel):
+    levels_2_6: int  # 第 2～6 級每年喘息額度
+    levels_7_8: int  # 第 7、8 級
+
+
+class LtcResidential(BaseModel):
+    """住宿式服務機構使用者補助（1966 專區彙整）。"""
+
+    general_yearly: int          # 稅率未達門檻：每人每年上限
+    tax_rate_threshold: int      # 綜所稅適用稅率門檻（%）
+    level4_up_yearly: int        # 等級達 min_level_no_meanstest 以上：調增且免排富
+    min_level_no_meanstest: int
+    source_url: str
+
+
+class LtcRules(BaseModel):
+    rule_version: str
+    care_monthly: dict[int, int]        # 附表二：等級 2-8 → 每月照顧及專業服務額度
+    respite_yearly: LtcRespite
+    transport_monthly: dict[str, int]   # 附表二：分區 → 每月交通接送額度
+    assistive_3yr: int                  # 附表二：輔具及居家無障礙 第一組／3 年
+    assistive_3yr_group2: int           # 第二組（115/7/1 起，含居家無障礙上限 2 萬）
+    copay_percent: LtcCopay
+    identity_class_map: dict[str, int]  # Profile.disadvantage → 第 14 條身分別類別
+    residential: LtcResidential
+    source_url: str
+    attachments_source_url: str
+    verified: bool

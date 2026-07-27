@@ -1,0 +1,54 @@
+# 長照給付（長期照顧服務申請及給付辦法 114-06-19 修正）規則表
+# 數字對帳：tests/test_rules_conformance_ltc.py（對 reference/laws/ 原文）
+rule_version: "2026-07-27"
+
+care_monthly:  # 附表二：各等級每月照顧及專業服務額度（B、C 碼）
+  2: 10020
+  3: 15460
+  4: 18580
+  5: 24100
+  6: 28070
+  7: 32090
+  8: 36180
+
+respite_yearly:  # 附表二：喘息服務（G 碼）每年額度
+  levels_2_6: 32340
+  levels_7_8: 48510
+
+transport_monthly:  # 附表二：交通接送（D 碼）每月額度，分區見附表三
+  region_1: 1680
+  region_2: 1840
+  region_3: 2000
+  region_4: 2400
+
+assistive_3yr: 40000         # 附表二：輔具及居家無障礙（E、F 碼）第一組／3 年
+assistive_3yr_group2: 60000  # 第二組（115/7/1 起施行，含居家無障礙上限 2 萬）
+
+copay_percent:  # 附表五部分負擔比率（%），身分別依本文第 14 條
+  care: {class_1: 0, class_2: 5, class_3: 16}
+  respite: {class_1: 0, class_2: 10, class_3: 30}
+  assistive: {class_1: 0, class_2: 5, class_3: 16}
+  transport:
+    region_1: {class_1: 0, class_2: 10, class_3: 30}
+    region_2: {class_1: 0, class_2: 9, class_3: 27}
+    region_3: {class_1: 0, class_2: 8, class_3: 25}
+    region_4: {class_1: 0, class_2: 7, class_3: 21}
+
+# Profile.disadvantage → 第 14 條身分別。114 修正後列冊低收與中低收同屬第一類（免部分負擔）。
+# 第二類（領中低收入老人生活津貼第二款或身障生活補助者）無法由 disadvantage 推得，
+# 一般戶以第三類計並於 warnings 揭露。
+identity_class_map:
+  low_income: 1
+  mid_low_income: 1
+  none: 3
+
+residential:  # 住宿式服務機構使用者補助（1966 專區彙整）
+  general_yearly: 60000
+  tax_rate_threshold: 20
+  level4_up_yearly: 120000
+  min_level_no_meanstest: 4  # 等級達 4 級以上調增為 12 萬/年並取消排富
+  source_url: "https://1966.gov.tw/LTC/cp-6457-69925-207.html"
+
+source_url: "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059"
+attachments_source_url: "https://laws.gov.taipei/Law/LawSearch/LawFileList/FL098057"
+verified: true

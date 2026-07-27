@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from app.calc.schemes import pioneer, unemployment
+from app.calc.schemes import ltc, pioneer, unemployment
 from app.calc.schemes.base import Citer
 from app.schemas.profile import Profile
 
 QUOTE_TABLES = [
     ("career", pioneer._QUOTES),
     ("career", unemployment._QUOTES),
+    ("ltc", ltc._QUOTES),
 ]
 
 
