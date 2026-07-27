@@ -1,0 +1,21 @@
+# 產業新尖兵計畫＋失業青年職前訓練學習獎勵金 規則表
+# 數字對帳：tests/test_rules_conformance_career.py（對 reference/laws/ 原文）
+rule_version: "2026-07-27"
+
+pioneer:  # 產業新尖兵計畫（FL092538，112/06/07 修正）
+  age_min: 15          # 第五點：年滿十五歲至二十九歲（以開訓日為基準）
+  age_max: 29
+  training_fee_cap: 100000  # 第八點：自付額＋訓練單位代墊訓練費合計最高十萬元
+  self_pay: 10000           # 第六點：繳交自行負擔之一萬元訓練費用
+  self_pay_refund_days: 90  # 第八點：結訓日次日起九十日內依法參加就業保險
+  once_per_person: true     # 第五點：參加以一次為限
+  source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL092538"
+  verified: true
+
+reward:  # 失業青年職前訓練獎勵要點（FL094124，112/06/07 修正）
+  monthly: 8000        # 第五點：政策性產業課程每月八千元
+  total_cap: 96000     # 第五點：合計不得超過九萬六千元
+  min_monthly_hours: 100  # 第四點：每月訓練總時數應達一百小時以上
+  exclusive_with_unemployment_benefit: true  # 第四點：領失業給付或職訓生活津貼期間不得同領
+  source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL094124"
+  verified: true
