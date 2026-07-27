@@ -72,6 +72,64 @@ export interface EstimatePayload {
   social_disadvantage: boolean;
 }
 
+// 補助健檢個人資料（對齊後端 Profile：所有欄位選填，缺欄由掃描結果回報）
+export interface ProfileData {
+  age?: number | null;
+  disadvantage?: "none" | "mid_low_income" | "low_income" | null;
+  social_disadvantage?: boolean | null;
+  county?: string | null;
+  district?: string | null;
+  married?: boolean | null;
+  newlywed?: boolean | null;
+  marriage_after_115?: boolean | null;
+  num_children?: number | null;
+  has_post_115_newborn?: boolean | null;
+  owns_home?: boolean | null;
+  monthly_income_total?: number | null;
+  income_below_threshold?: boolean | null;
+  household_size?: number | null;
+  housing_legal?: boolean | null;
+  other_housing_subsidy?: boolean | null;
+  employment_status?: "employed" | "voluntary_unemployed" | "involuntary_unemployed" | null;
+  is_daytime_student?: boolean | null;
+  pioneer_participated?: boolean | null;
+  wants_fulltime_training?: boolean | null;
+  ei_years?: number | null;
+  avg_insured_salary?: number | null;
+  dependents?: number | null;
+  care_level?: number | null;
+  uses_residential_care?: boolean | null;
+  tax_rate_below_20?: boolean | null;
+}
+
+// /api/scan 回傳：每方案一筆三態結果
+export interface MissingField {
+  field: string; // Profile 欄位名，前端據此對回表單欄位（#pf-<field>）
+  label: string;
+  hint?: string | null;
+}
+
+export interface SchemeResult {
+  scheme_id: string;
+  name: string;
+  topic: "rent" | "ltc" | "career";
+  status: "eligible" | "missing_info" | "ineligible";
+  missing_fields: MissingField[];
+  estimated_amount: number | null;
+  amount_unit: string | null;
+  reasons: string[];
+  warnings: string[];
+  steps: CalcStep[];
+  citations: Citation[];
+  rule_version: string;
+  sources: string[];
+  disclaimer: string;
+}
+
+export interface ScanResponse {
+  results: SchemeResult[];
+}
+
 // 同源；開發時由 Vite proxy 轉發 /api 到後端 8000
 const API_BASE = "";
 
@@ -129,6 +187,11 @@ export function apiGetMeta(): Promise<Meta> {
 
 export function apiPostEstimate(payload: EstimatePayload): Promise<CalcResult> {
   return apiJson<CalcResult>("POST", "/api/estimate", payload);
+}
+
+// 補助健檢：一次掃描所有方案（純確定性查表，不經 LLM）
+export function apiPostScan(profile: ProfileData): Promise<ScanResponse> {
+  return apiJson<ScanResponse>("POST", "/api/scan", profile);
 }
 
 // 後端語料分包代號的單一型別來源（backend ChatIn.topic 同步維護）

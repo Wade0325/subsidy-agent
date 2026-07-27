@@ -9,6 +9,16 @@ import {
   type EstimatePayload,
   type Meta,
 } from "./api";
+import {
+  createCitationBody,
+  createCitationChip,
+  createEl,
+  createLink,
+  createPill,
+  createSelect,
+  scrollToFirstMark,
+} from "./ui";
+import { buildScanPage } from "./scan";
 
 // 命名慣例：DOM 參照 el 前綴、UI 建構 render 前綴、事件提交 commit 前綴；
 // form 的 key 為 snake_case（對齊後端），其餘 camelCase。
@@ -219,56 +229,6 @@ function setChatBusy(busy: boolean): void {
   elSend.disabled = busy;
   elSend.classList.toggle("opacity-50", busy);
   if (!busy) elFreeText.focus();
-}
-
-function createEl<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className = "",
-  text = "",
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text) node.textContent = text;
-  return node;
-}
-
-function createPill(label: string, onClick: () => void): HTMLButtonElement {
-  const button = createEl(
-    "button",
-    "rounded-full border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 transition hover:border-brand hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-brand-light dark:hover:text-brand-light dark:focus-visible:outline-brand-light",
-    label,
-  );
-  button.onclick = onClick;
-  return button;
-}
-
-function createSelect(
-  className: string,
-  placeholderText: string,
-  options: string[],
-  onPick: (value: string) => void,
-): HTMLSelectElement {
-  const select = createEl("select", className);
-  const placeholder = createEl("option", "", placeholderText);
-  placeholder.value = "";
-  select.appendChild(placeholder);
-  for (const name of options) {
-    const option = createEl("option", "", name);
-    option.value = name;
-    select.appendChild(option);
-  }
-  select.onchange = () => {
-    if (select.value) onPick(select.value);
-  };
-  return select;
-}
-
-function createLink(className: string, text: string, href: string): HTMLAnchorElement {
-  const link = createEl("a", className, text);
-  link.href = href;
-  link.target = "_blank";
-  link.rel = "noopener";
-  return link;
 }
 
 let chatScrollPending = false;
@@ -587,16 +547,7 @@ function renderTopicPills(): void {
             proceed(); // 跳到第一個未回答的題目：選單階段已自動填過的欄位不重問
           }
         } else if (topic.mode === "qa") {
-          qaMode = true;
-          chatTopic = topic.corpusTopic ?? "rent";
-          appendBotBubble(
-            `好的！你可以直接輸入「${topic.label}」的問題，我會依官方文件與法規回答並附原文引用。` +
-              (topic.qaHint ?? "") +
-              "試算功能開發中。" +
-              (topicChosen ? "你的租補試算進度已保留，右欄可隨時回去繼續。" : ""),
-          );
-          renderTopicPills();
-          renderPanel(); // 讓右欄長出「進度已保留」提示條
+          enterQaMode(topic);
         } else {
           appendBotBubble(
             `「${topic.label}」功能開發中，敬請期待！目前可先查詢「300億租金補貼」。`,
@@ -606,6 +557,40 @@ function renderTopicPills(): void {
       }),
     );
   }
+}
+
+// 進入純問答模式（主題選單與健檢「問細節」共用）
+function enterQaMode(topic: (typeof TOPICS)[number]): void {
+  qaMode = true;
+  chatTopic = topic.corpusTopic ?? "rent";
+  appendBotBubble(
+    `好的！你可以直接輸入「${topic.label}」的問題，我會依官方文件與法規回答並附原文引用。` +
+      (topic.qaHint ?? "") +
+      "試算功能開發中。" +
+      (topicChosen ? "你的租補試算進度已保留，右欄可隨時回去繼續。" : ""),
+  );
+  renderTopicPills();
+  renderPanel(); // 讓右欄長出「進度已保留」提示條
+}
+
+// 健檢卡片「問細節」：切到問答頁並鎖定該主題
+function enterQaTopicByCorpus(corpusTopic: CorpusTopic): void {
+  const topic = TOPICS.find((t) => t.corpusTopic === corpusTopic) ?? TOPICS[0];
+  appendUserBubble(`想多了解「${topic.label}」`);
+  logFlow(`健檢問細節 → ${topic.label}`);
+  if (topic.mode === "qa") {
+    enterQaMode(topic);
+  } else {
+    // 租補是問卷主題：以問答模式回答細節，不打斷既有問卷進度，也可從主題列進精算
+    qaMode = true;
+    chatTopic = topic.corpusTopic ?? "rent";
+    appendBotBubble(
+      `想了解「${topic.label}」的細節都可以直接問我，我會附上法規原文引用。想精算金額請點下方「${topic.label}」進入問卷。`,
+    );
+    renderTopicPills();
+    renderPanel();
+  }
+  switchPage("chat");
 }
 
 const TOPIC_MENU_TEXT =
@@ -1147,136 +1132,8 @@ function looksLikeQuestion(text: string): boolean {
   return /[?？]/.test(text) || /嗎|如何|怎麼|什麼|哪些|多少/.test(text);
 }
 
-// 引用來源：行內標記 + 懸停彈窗 + 左欄原文
-let popupEl: HTMLDivElement | null = null;
-let hidePopupTimer: number | undefined;
+// 引用來源：行內標記 + 懸停彈窗（實作在 ui.ts）+ 左欄原文
 let lastChatQuery = ""; // 產生本批引用的提問，用於在原文中定位關鍵字
-
-const HIGHLIGHT_CLASS = "rounded-sm bg-amber-200 px-0.5 text-gray-900 dark:bg-amber-400/30 dark:text-amber-100";
-
-// 純虛詞/問句詞/方位功能詞不標記
-const STOP_TOKENS = new Set([
-  "可以", "最多", "多少", "什麼", "怎麼", "如何", "請問", "是否", "有沒有", "需要", "應該", "還是",
-  "以上", "以下", "以內", "未滿", "超過", "規定", "其中", "之一", "依據", "相關", "其他", "如下", "以及", "例如",
-]);
-const STOP_CHARS = "的是在有了嗎呢我你他她它們與及或都很也就還這那哪些個為嘛啊喔欸要會、，。？！?!,.　 ";
-
-function countOccurrences(text: string, keyword: string): number {
-  let count = 0;
-  let i = 0;
-  while ((i = text.indexOf(keyword, i)) >= 0) {
-    count++;
-    i += keyword.length;
-  }
-  return count;
-}
-
-function isStopKeyword(s: string): boolean {
-  return STOP_TOKENS.has(s) || [...s].every((ch) => STOP_CHARS.includes(ch));
-}
-
-// 以停用詞/虛字把提問切成語意片段，關鍵字比對不得跨片段：整句比對時停用詞尾字
-// 會與後字黏成跨詞邊界的垃圾串（「可以申請」滑成匹配「以申請人」的「以申請」）。
-function querySegments(query: string): string[] {
-  let q = query;
-  for (const t of [...STOP_TOKENS].sort((a, b) => b.length - a.length)) {
-    q = q.split(t).join("\x00");
-  }
-  const segments: string[] = [];
-  let current = "";
-  for (const ch of q) {
-    if (ch === "\x00" || STOP_CHARS.includes(ch)) {
-      if (current) segments.push(current);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  if (current) segments.push(current);
-  return segments;
-}
-
-// 找出「提問與該段原文共有」的關鍵字：逐位置貪婪延伸出原文中的最長子字串（≥2 字），
-// 濾掉虛詞後由長到短排序（比對時長詞優先）。
-// 頻率上限：出現 >3 次者是該段主題詞（如「租金補貼」），整片標黃失去定位意義故不標；
-// 全被濾掉時保留最長者。
-function extractKeywords(query: string, text: string): string[] {
-  const found = new Set<string>();
-  for (const segment of querySegments(query)) {
-    let i = 0;
-    while (i < segment.length) {
-      let len = 0;
-      while (i + len < segment.length && text.includes(segment.slice(i, i + len + 1))) len++;
-      if (len >= 2) {
-        const keyword = segment.slice(i, i + len);
-        if (!isStopKeyword(keyword)) found.add(keyword);
-        i += len;
-      } else {
-        i++;
-      }
-    }
-  }
-  const all = [...found].sort((a, b) => b.length - a.length);
-  const informative = all.filter((k) => countOccurrences(text, k) <= 3);
-  return informative.length ? informative : all.slice(0, 1);
-}
-
-function renderHighlighted(text: string, keywords: string[]): DocumentFragment {
-  const frag = document.createDocumentFragment();
-  if (!keywords.length) {
-    frag.append(text);
-    return frag;
-  }
-  let i = 0;
-  let plainStart = 0;
-  while (i < text.length) {
-    const keyword = keywords.find((k) => text.startsWith(k, i));
-    if (keyword) {
-      if (i > plainStart) frag.append(text.slice(plainStart, i));
-      frag.append(createEl("mark", HIGHLIGHT_CLASS, keyword));
-      i += keyword.length;
-      plainStart = i;
-    } else {
-      i++;
-    }
-  }
-  if (plainStart < text.length) frag.append(text.slice(plainStart));
-  return frag;
-}
-
-// 優先整句標亮模型抄錄、後端逐字驗證過的引句；無引句或比對不到才退回關鍵字啟發式
-function renderCitationBody(c: Citation): DocumentFragment {
-  if (c.quote) {
-    const at = c.text.indexOf(c.quote);
-    if (at >= 0) {
-      const frag = document.createDocumentFragment();
-      if (at > 0) frag.append(c.text.slice(0, at));
-      frag.append(createEl("mark", HIGHLIGHT_CLASS, c.quote));
-      frag.append(c.text.slice(at + c.quote.length));
-      return frag;
-    }
-  }
-  return renderHighlighted(c.text, extractKeywords(lastChatQuery, c.text));
-}
-
-// relative 不可拿掉：mark.offsetTop 需以此容器為基準才能捲到關鍵字那一行
-function createCitationBody(c: Citation, maxHeightClass: string): HTMLDivElement {
-  const body = createEl(
-    "div",
-    `relative ${maxHeightClass} overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300`,
-  );
-  body.appendChild(renderCitationBody(c));
-  return body;
-}
-
-// 捲到最長（最具體）關鍵字的第一次出現處；容器需為 relative 定位
-function scrollToFirstMark(container: HTMLElement): void {
-  const marks = [...container.querySelectorAll("mark")] as HTMLElement[];
-  if (!marks.length) return;
-  const maxLen = Math.max(...marks.map((m) => m.textContent?.length ?? 0));
-  const target = marks.find((m) => (m.textContent?.length ?? 0) === maxLen)!;
-  container.scrollTop = Math.max(0, target.offsetTop - container.clientHeight / 2);
-}
 
 function renderSourcesEmpty(): void {
   elSources.replaceChildren(
@@ -1295,7 +1152,7 @@ function renderSourcesPanel(citations: Citation[]): void {
     );
     head.appendChild(createEl("span", "text-sm font-medium text-gray-800 dark:text-gray-100", `${c.law_name} ${c.ref}`));
     card.appendChild(head);
-    const body = createCitationBody(c, "max-h-40");
+    const body = createCitationBody(c, "max-h-40", lastChatQuery);
     card.appendChild(body);
     const foot = createEl("div", "mt-1.5 flex items-center justify-between");
     foot.appendChild(createEl("span", "text-[11px] text-gray-400 dark:text-gray-500", c.revised));
@@ -1306,63 +1163,6 @@ function renderSourcesPanel(citations: Citation[]): void {
     elSources.appendChild(card);
     scrollToFirstMark(body); // 需已掛進 DOM 才有版面資訊
   }
-}
-
-function getPopup(): HTMLDivElement {
-  if (!popupEl) {
-    popupEl = createEl("div", "citation-popup hidden");
-    popupEl.onmouseenter = () => window.clearTimeout(hidePopupTimer);
-    popupEl.onmouseleave = () => scheduleHidePopup();
-    document.body.appendChild(popupEl);
-  }
-  return popupEl;
-}
-
-function showCitationPopup(anchor: HTMLElement, c: Citation): void {
-  window.clearTimeout(hidePopupTimer);
-  const popup = getPopup();
-  popup.replaceChildren();
-  popup.appendChild(createEl("div", "mb-1 text-sm font-medium text-gray-800 dark:text-gray-100", `${c.law_name} ${c.ref}`));
-  // 不截斷原文：會切掉關鍵段落，且容器本身可捲動
-  const body = createCitationBody(c, "max-h-48");
-  popup.appendChild(body);
-  popup.appendChild(
-    createLink(
-      "mt-2 inline-block text-xs text-brand underline dark:text-brand-light",
-      "查看官方來源",
-      c.url,
-    ),
-  );
-  popup.classList.remove("hidden");
-
-  const rect = anchor.getBoundingClientRect();
-  const width = 320;
-  const maxLeft = window.scrollX + document.documentElement.clientWidth - width - 12;
-  popup.style.left = `${Math.max(12, Math.min(rect.left + window.scrollX, maxLeft))}px`;
-  popup.style.top = `${rect.bottom + window.scrollY + 6}px`;
-  scrollToFirstMark(body); // 顯示定位後才有版面資訊
-}
-
-function scheduleHidePopup(): void {
-  hidePopupTimer = window.setTimeout(() => getPopup().classList.add("hidden"), 180);
-}
-
-function highlightSource(n: number): void {
-  const card = document.getElementById(`source-${n}`);
-  if (!card) return;
-  card.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  card.classList.add("ring-2", "ring-brand");
-  window.setTimeout(() => card.classList.remove("ring-2", "ring-brand"), 1200);
-}
-
-function createCitationChip(c: Citation): HTMLElement {
-  const chip = createEl("span", "citation-chip", String(c.n));
-  chip.tabIndex = 0;
-  chip.onmouseenter = () => showCitationPopup(chip, c);
-  chip.onmouseleave = () => scheduleHidePopup();
-  chip.onfocus = () => showCitationPopup(chip, c);
-  chip.onclick = () => highlightSource(c.n);
-  return chip;
 }
 
 // 行文中的引用標記（[3]／【來源 3】；全語料模式編號可達三位數）。
@@ -1385,7 +1185,7 @@ function renderMarkdown(el: HTMLElement, answer: string, byN: Map<number, Citati
       if (i % 2 === 1) {
         const c = byN.get(Number(parts[i]));
         if (c) {
-          parent.append(createCitationChip(c));
+          parent.append(createCitationChip(c, lastChatQuery));
           inlined = true;
         } else {
           parent.append(document.createTextNode(`[${parts[i]}]`));
@@ -1805,6 +1605,20 @@ function renderResult(result: CalcResult): void {
   elQuick.replaceChildren(createPill("全部重新試算", () => location.reload()), createTopicSwitchPill());
 }
 
+// 雙分頁切換：hidden class 顯示/隱藏（不重繪——elChat 等全域 DOM 參照假設常駐）
+function switchPage(page: "scan" | "chat"): void {
+  document.getElementById("page-scan")!.classList.toggle("hidden", page !== "scan");
+  document.getElementById("page-chat")!.classList.toggle("hidden", page !== "chat");
+  const active =
+    "rounded-full px-4 py-1.5 text-sm transition bg-white font-medium text-brand shadow-sm dark:bg-gray-900 dark:text-brand-light";
+  const idle =
+    "rounded-full px-4 py-1.5 text-sm transition text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200";
+  (document.getElementById("nav-scan") as HTMLButtonElement).className =
+    page === "scan" ? active : idle;
+  (document.getElementById("nav-chat") as HTMLButtonElement).className =
+    page === "chat" ? active : idle;
+}
+
 function buildLayout(): void {
   const app = document.getElementById("app")!;
   app.innerHTML = `
@@ -1817,6 +1631,10 @@ function buildLayout(): void {
           <div class="text-xs text-gray-500 dark:text-gray-400">補貼查詢助手</div>
         </div>
       </div>
+      <nav id="nav" class="flex gap-1 rounded-full border border-gray-200 bg-gray-50 p-1 dark:border-gray-700 dark:bg-gray-800" aria-label="頁面切換">
+        <button id="nav-scan" class="rounded-full px-4 py-1.5 text-sm transition">🩺 補助健檢</button>
+        <button id="nav-chat" class="rounded-full px-4 py-1.5 text-sm transition">💬 問答與試算</button>
+      </nav>
       <div class="flex items-center gap-3">
         <span class="rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">非官方工具・僅供參考</span>
         <button id="theme-toggle" aria-label="切換深淺色主題"
@@ -1828,9 +1646,18 @@ function buildLayout(): void {
     </div>
   </header>
 
-  <main class="w-full px-6 py-8">
+  <main id="page-scan" class="w-full px-6 py-8">
+    <h1 class="text-center text-3xl font-bold text-gray-900 dark:text-gray-100">填一次資料，<span class="text-brand dark:text-brand-light">一鍵掃描</span>你可以申請的補助</h1>
+    <p class="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">資料僅儲存於你的瀏覽器、不會上傳。掃描結果附金額、判定依據與法規原文。</p>
+    <div id="scan-root" class="mx-auto mt-8 max-w-6xl"></div>
+    <footer class="mt-8 space-y-1 text-center text-xs text-gray-400 dark:text-gray-500">
+      <p class="text-amber-600 dark:text-amber-400">⚠️ 防詐提醒：政府不會要求你操作 ATM、點擊簡訊連結或提供銀行密碼領補助。</p>
+    </footer>
+  </main>
+
+  <main id="page-chat" class="hidden w-full px-6 py-8">
     <h1 class="text-center text-3xl font-bold text-gray-900 dark:text-gray-100">回答幾個問題，<span class="text-brand dark:text-brand-light">3 分鐘</span>幫你找出可以申請的補助</h1>
-    <p class="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">不會儲存你的資料。試算結果附完整計算式與官方來源。</p>
+    <p class="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">資料僅儲存於你的瀏覽器、不會上傳。試算結果附完整計算式與官方來源。</p>
 
     <div class="mt-8 grid gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.5fr)_minmax(0,0.85fr)]">
       <aside class="flex max-h-[560px] flex-col rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
@@ -1864,7 +1691,7 @@ function buildLayout(): void {
           <span id="count" class="text-sm text-gray-400 dark:text-gray-500">0 / 0 項</span>
         </div>
         <div id="panel"></div>
-        <div class="mt-3 text-xs text-gray-400 dark:text-gray-500">🔒 此網站不會儲存個人資料</div>
+        <div class="mt-3 text-xs text-gray-400 dark:text-gray-500">🔒 個人資料僅儲存於你的裝置（瀏覽器），不會上傳</div>
       </aside>
     </div>
 
@@ -1881,6 +1708,10 @@ function buildLayout(): void {
   elSources = document.getElementById("sources") as HTMLDivElement;
   elQProgress = document.getElementById("qprogress") as HTMLDivElement;
   renderSourcesEmpty();
+
+  (document.getElementById("nav-scan") as HTMLButtonElement).onclick = () => switchPage("scan");
+  (document.getElementById("nav-chat") as HTMLButtonElement).onclick = () => switchPage("chat");
+  switchPage("scan"); // 進站預設補助健檢頁（同時初始化分頁鈕樣式）
 
   elSend = document.getElementById("send") as HTMLButtonElement;
   elSend.onclick = onFreeTextSubmit;
@@ -1952,9 +1783,14 @@ async function boot(): Promise<void> {
     (document.getElementById("ver") as HTMLElement).textContent = meta.rule_version;
     logFlow(`meta 載入完成，規則版本 ${meta.rule_version}`);
   } catch {
+    switchPage("chat"); // 後端未啟動的提示與重試入口在問答頁
     showBackendDown();
     return;
   }
+  buildScanPage(document.getElementById("scan-root") as HTMLDivElement, {
+    getMeta: () => meta,
+    onAskDetail: enterQaTopicByCorpus,
+  });
   presentTopicMenu();
   scrollChatTop(); // 開場訊息較長，一進站要從頂部開始閱讀
 }
