@@ -58,30 +58,24 @@ class PioneerScheme:
     def evaluate(self, profile: Profile) -> SchemeResult:
         rules = _rules()
         p = rules.pioneer
-        missing = collect_missing(profile, self.required_fields(profile))
-        if missing:
-            return SchemeResult(
-                scheme_id=self.id, name=self.name, topic=self.topic,
-                status="missing_info", missing_fields=missing,
-                rule_version=rules.rule_version,
-            )
-
         citer = Citer(self.topic, _QUOTES)
         reasons: list[str] = []
 
-        citer.add("age")
-        if not (p.age_min <= profile.age <= p.age_max):
+        # 排除條件先用「已填欄位」跑：已足以判定不符就直接回 ineligible，
+        # 不再要求其他欄位（如 1 歲幼兒不必先填就業狀態）
+        if profile.age is not None and not (p.age_min <= profile.age <= p.age_max):
+            citer.add("age")
             reasons.append(
                 f"年齡 {profile.age} 歲不在 {p.age_min}–{p.age_max} 歲範圍（以開訓日為基準）"
             )
-        citer.add("not_employed")
         if profile.employment_status == "employed":
+            citer.add("not_employed")
             reasons.append("訓練期間不得為在職勞工（你目前在職）")
-        citer.add("student")
         if profile.is_daytime_student:
+            citer.add("student")
             reasons.append("日間部在學學生不適用本計畫")
-        citer.add("once")
         if profile.pioneer_participated:
+            citer.add("once")
             reasons.append("參加以一次為限（你已參加過）")
 
         if reasons:
@@ -92,6 +86,19 @@ class PioneerScheme:
                 rule_version=rules.rule_version, sources=[p.source_url],
             )
 
+        missing = collect_missing(profile, self.required_fields(profile))
+        if missing:
+            return SchemeResult(
+                scheme_id=self.id, name=self.name, topic=self.topic,
+                status="missing_info", missing_fields=missing,
+                rule_version=rules.rule_version,
+            )
+
+        # 資料齊全且通過：附上各通過條件的依據
+        citer.add("age")
+        citer.add("not_employed")
+        citer.add("student")
+        citer.add("once")
         citer.add("fee")
         citer.add("self_pay")
         steps = [
@@ -149,29 +156,25 @@ class TrainingRewardScheme:
     def evaluate(self, profile: Profile) -> SchemeResult:
         rules = _rules()
         r = rules.reward
-        missing = collect_missing(profile, self.required_fields(profile))
-        if missing:
-            return SchemeResult(
-                scheme_id=self.id, name=self.name, topic=self.topic,
-                status="missing_info", missing_fields=missing,
-                rule_version=rules.rule_version,
-            )
-
         citer = Citer(self.topic, _QUOTES)
         reasons: list[str] = []
 
-        citer.add("reward_target")
+        # 排除條件先用「已填欄位」跑（原則同 PioneerScheme）
         # 獎勵對象與新尖兵同為 15–29 歲失業青年（數字同一份 yaml 的 pioneer 段）
-        if not (rules.pioneer.age_min <= profile.age <= rules.pioneer.age_max):
+        if profile.age is not None and not (
+            rules.pioneer.age_min <= profile.age <= rules.pioneer.age_max
+        ):
+            citer.add("reward_target")
             reasons.append(
                 f"年齡 {profile.age} 歲不在 {rules.pioneer.age_min}–{rules.pioneer.age_max} 歲範圍"
                 "（以開訓日為基準）"
             )
         if profile.employment_status == "employed":
+            citer.add("reward_target")
             reasons.append("獎勵對象為失業青年（你目前在職）")
-        citer.add("reward_hours")
-        # 明確答「否」才列為不符原因；已知超齡/在職時此欄非必填、可能未答（None）
+        # 明確答「否」才列為不符原因；未答（None）不算
         if profile.wants_fulltime_training is False:
+            citer.add("reward_hours")
             reasons.append(f"每月訓練總時數須達 {r.min_monthly_hours} 小時以上之課程始可領取")
 
         if reasons:
@@ -182,6 +185,16 @@ class TrainingRewardScheme:
                 rule_version=rules.rule_version, sources=[r.source_url],
             )
 
+        missing = collect_missing(profile, self.required_fields(profile))
+        if missing:
+            return SchemeResult(
+                scheme_id=self.id, name=self.name, topic=self.topic,
+                status="missing_info", missing_fields=missing,
+                rule_version=rules.rule_version,
+            )
+
+        citer.add("reward_target")
+        citer.add("reward_hours")
         citer.add("reward_amount")
         citer.add("reward_once")
         citer.add("reward_exclusive")

@@ -11,10 +11,21 @@ from __future__ import annotations
 from app.calc.cite import build_estimate_citations
 from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
-from app.calc.schemes.base import FieldSpec, collect_missing
+from app.calc.schemes.base import Citer, FieldSpec, Quote, collect_missing
 from app.schemas.calc_io import CalcInput
 from app.schemas.profile import Profile
 from app.schemas.scan_io import SchemeResult
+
+# 民法成年年齡；作業規定第四點要求申請人「已成年」（未成年特例見 warnings）
+_ADULT_AGE = 18
+
+_QUOTES: dict[str, Quote] = {
+    "adult": (
+        "三百億元中央擴大租金補貼專案計畫作業規定",
+        "第四點",
+        "已成年（無完全行為能力者，得由法定代理人代為申請）",
+    ),
+}
 
 
 class RentScheme:
@@ -48,6 +59,26 @@ class RentScheme:
 
     def evaluate(self, profile: Profile) -> SchemeResult:
         rules = latest_ruleset()
+
+        # 排除條件先用「已填欄位」跑：未成年直接不符（第四點），不再要求其他欄位。
+        # 引擎不動——這條資格在 engine.py 沒有實作，補在轉接層
+        if profile.age is not None and profile.age < _ADULT_AGE:
+            citer = Citer(self.topic, _QUOTES)
+            citer.add("adult")
+            citations = citer.build()
+            return SchemeResult(
+                scheme_id=self.id, name=self.name, topic=self.topic,
+                status="ineligible",
+                reasons=[f"申請人須已成年（滿 {_ADULT_AGE} 歲；你 {profile.age} 歲）"],
+                warnings=[
+                    "未成年如屬安置結束無法返家、或由外國人等行使監護權之特例仍可申請；"
+                    "無完全行為能力者得由法定代理人代為申請（作業規定第四點）。"
+                ],
+                citations=citations,
+                rule_version=rules.rule_version,
+                sources=[c.url for c in citations],
+            )
+
         missing = collect_missing(profile, self.required_fields(profile))
         if missing:
             return SchemeResult(

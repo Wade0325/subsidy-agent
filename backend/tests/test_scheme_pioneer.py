@@ -1,4 +1,8 @@
-"""產業新尖兵＋學習獎勵金方案測試（數字依 pioneer-v*.yaml）。"""
+"""產業新尖兵＋學習獎勵金方案測試（數字依 pioneer-v*.yaml）。
+
+判定順序原則：已填欄位足以判定不符 → 直接 ineligible（附引用），
+不再回 missing_info 要求補注定無效的欄位。
+"""
 
 from __future__ import annotations
 
@@ -63,6 +67,28 @@ def test_pioneer_missing_employment_status():
     r = PIONEER.evaluate(make_profile(employment_status=None))
     assert r.status == "missing_info"
     assert [m.field for m in r.missing_fields] == ["employment_status"]
+
+
+# ---------- 已填資料足以判定不符 → 直接 ineligible，不列缺欄 ----------
+
+def test_pioneer_age_alone_disqualifies():
+    # 只填 1 歲、其他全空：年齡已足以判定，不該叫使用者補就業狀態
+    r = PIONEER.evaluate(Profile(age=1))
+    assert r.status == "ineligible"
+    assert any("15–29 歲" in reason for reason in r.reasons)
+    assert r.citations
+
+
+def test_pioneer_employed_alone_disqualifies():
+    # 只知道在職（年齡未填）也已足以判定
+    r = PIONEER.evaluate(Profile(employment_status="employed"))
+    assert r.status == "ineligible"
+
+
+def test_reward_age_alone_disqualifies():
+    r = REWARD.evaluate(Profile(age=1))
+    assert r.status == "ineligible"
+    assert any("15–29 歲" in reason for reason in r.reasons)
 
 
 # ---------- 學習獎勵金 ----------

@@ -80,3 +80,26 @@ def test_missing_salary():
     r = SCHEME.evaluate(make_profile(avg_insured_salary=None))
     assert r.status == "missing_info"
     assert [m.field for m in r.missing_fields] == ["avg_insured_salary"]
+
+
+# ---------- 已填資料足以判定不符 → 直接 ineligible，不列缺欄 ----------
+
+def test_age_below_insured_min_alone_is_ineligible():
+    # 只填 1 歲、其他全空：納保年齡 15-65 已足以判定，不該回 missing_info
+    r = SCHEME.evaluate(Profile(age=1))
+    assert r.status == "ineligible"
+    assert any("15 歲至 65 歲" in reason for reason in r.reasons)
+    assert r.citations  # 附就保法第5條引用
+
+
+@pytest.mark.parametrize("age,ok", [(14, False), (15, True), (65, True), (66, False)])
+def test_insured_age_boundary(age, ok):
+    r = SCHEME.evaluate(make_profile(age=age))
+    assert (r.status == "eligible") is ok
+
+
+def test_over_65_notes_prior_separation_case():
+    # 超過 65：判不符但揭露「65 歲前已離職退保之請領案件以勞保局認定為準」
+    r = SCHEME.evaluate(make_profile(age=70))
+    assert r.status == "ineligible"
+    assert any("勞保局認定" in w for w in r.warnings)

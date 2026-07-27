@@ -85,3 +85,25 @@ def test_ineligible_owns_home():
     assert r.status == "ineligible"
     assert any("自有住宅" in reason for reason in r.reasons)
     assert r.estimated_amount is None
+
+
+# ---------- 成年要件（第四點；engine 未實作，補在轉接層）----------
+
+def test_minor_alone_is_ineligible():
+    # 只填 1 歲、其他全空：未成年已足以判定不符，不該回 missing_info 要求補縣市
+    r = SCHEME.evaluate(Profile(age=1))
+    assert r.status == "ineligible"
+    assert any("已成年" in reason for reason in r.reasons)
+    # 未成年特例（安置結束等）要有揭露，且附第四點引用
+    assert any("特例" in w for w in r.warnings)
+    assert r.citations and all(c.quote in c.text for c in r.citations)
+
+
+def test_minor_full_profile_still_ineligible():
+    r = SCHEME.evaluate(make_profile(age=17))
+    assert r.status == "ineligible"
+    assert any("已成年" in reason for reason in r.reasons)
+
+
+def test_adult_boundary_18_can_estimate():
+    assert SCHEME.evaluate(make_profile(age=18)).status == "eligible"

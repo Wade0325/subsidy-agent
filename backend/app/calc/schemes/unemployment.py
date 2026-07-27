@@ -15,6 +15,7 @@ from app.schemas.scan_io import SchemeResult
 from app.schemas.scheme_rules import UnemploymentRules
 
 _QUOTES: dict[str, Quote] = {
+    "insured_age": ("就業保險法", "第5條", "年滿十五歲以上，六十五歲以下之下列受僱勞工"),
     "eligibility": ("就業保險法", "第11條", "失業給付：被保險人於非自願離職辦理退保當日前三年內，保險年資"),
     "ratio": ("就業保險法", "第16條", "百分之六十按月發給，最長發給六個月"),
     "extended": ("就業保險法", "第16條", "已年滿四十五歲或領有社政主管機關核發之身心障礙證明者"),
@@ -48,6 +49,45 @@ class UnemploymentScheme:
     def evaluate(self, profile: Profile) -> SchemeResult:
         rules = load_scheme_rules("unemployment", UnemploymentRules)
         b = rules.benefit
+        citer = Citer(self.topic, _QUOTES)
+        reasons: list[str] = []
+        warnings: list[str] = []
+
+        # 排除條件先用「已填欄位」跑：足以判定不符就直接回 ineligible，
+        # 不再要求其他欄位（如 1 歲幼兒不必先填就業狀態才知道不適用）
+        if profile.age is not None and not (
+            b.insured_age_min <= profile.age <= b.insured_age_max
+        ):
+            citer.add("insured_age")
+            reasons.append(
+                f"就業保險納保對象為年滿 {b.insured_age_min} 歲至 {b.insured_age_max} 歲"
+                f"之受僱勞工（你 {profile.age} 歲）"
+            )
+            if profile.age > b.insured_age_max:
+                warnings.append(
+                    f"若屬 {b.insured_age_max} 歲前已離職退保之請領案件，請領資格以勞保局認定為準。"
+                )
+        if (
+            profile.employment_status is not None
+            and profile.employment_status != "involuntary_unemployed"
+        ):
+            citer.add("eligibility")
+            label = "目前在職" if profile.employment_status == "employed" else "自願離職"
+            reasons.append(f"失業給付限「非自願離職」者申請（你為{label}）")
+        elif profile.ei_years is not None and profile.ei_years < 1:
+            citer.add("eligibility")
+            reasons.append(
+                f"離職退保前 3 年內就保年資合計 {profile.ei_years} 年，未滿 1 年"
+            )
+
+        if reasons:
+            return SchemeResult(
+                scheme_id=self.id, name=self.name, topic=self.topic,
+                status="ineligible", reasons=reasons, warnings=warnings,
+                citations=citer.build(),
+                rule_version=rules.rule_version, sources=[b.source_url],
+            )
+
         missing = collect_missing(profile, self.required_fields(profile))
         if missing:
             return SchemeResult(
@@ -56,28 +96,8 @@ class UnemploymentScheme:
                 rule_version=rules.rule_version,
             )
 
-        citer = Citer(self.topic, _QUOTES)
-        reasons: list[str] = []
-
         citer.add("eligibility")
-        if profile.employment_status != "involuntary_unemployed":
-            label = "目前在職" if profile.employment_status == "employed" else "自願離職"
-            reasons.append(f"失業給付限「非自願離職」者申請（你為{label}）")
-        elif profile.ei_years < 1:  # 年資僅在非自願離職時為必填，其餘情形可能未填
-            reasons.append(
-                f"離職退保前 3 年內就保年資合計 {profile.ei_years} 年，未滿 1 年"
-            )
-
-        if reasons:
-            return SchemeResult(
-                scheme_id=self.id, name=self.name, topic=self.topic,
-                status="ineligible", reasons=reasons,
-                citations=citer.build(),
-                rule_version=rules.rule_version, sources=[b.source_url],
-            )
-
         steps: list[CalcStep] = []
-        warnings: list[str] = []
 
         # 投保薪資採計（分級表上下限）
         salary_used = min(max(profile.avg_insured_salary, b.insured_salary_floor), b.insured_salary_cap)

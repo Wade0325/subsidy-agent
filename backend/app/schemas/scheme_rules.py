@@ -48,6 +48,8 @@ class PioneerRules(BaseModel):
 # ---------- 就業保險失業給付（unemployment-v*.yaml）----------
 
 class UnemploymentBenefit(BaseModel):
+    insured_age_min: int = Field(..., description="納保年齡下限（就保法第5條）")
+    insured_age_max: int = Field(..., description="納保年齡上限")
     ratio: float = Field(..., description="給付率：平均月投保薪資之比率（就保法第16條）")
     months_default: int
     months_extended: int  # 離職退保時滿 45 歲或領有身心障礙證明

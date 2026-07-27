@@ -86,6 +86,14 @@ def test_reward_exclusive_with_benefit():
 
 # ---------- 失業給付（FL023221）----------
 
+def test_insured_age_bounds():
+    # 第5條：年滿十五歲以上，六十五歲以下之受僱勞工（納保年齡）
+    m = re.search(f"年滿({_CN})歲以上，({_CN})歲以下之下列受僱勞工", EI_TXT)
+    assert m
+    assert cn_to_number(m.group(1)) == EI_RULES.benefit.insured_age_min
+    assert cn_to_number(m.group(2)) == EI_RULES.benefit.insured_age_max
+
+
 def test_benefit_ratio_and_default_months():
     ratio = _num(f"平均月投保薪資百分之({_CN})按月發給", EI_TXT)
     assert ratio / 100 == EI_RULES.benefit.ratio

@@ -3,6 +3,8 @@
 rule_version: "2026-07-27"
 
 benefit:
+  insured_age_min: 15     # 就保法第5條：年滿十五歲以上，六十五歲以下之受僱勞工
+  insured_age_max: 65
   ratio: 0.6              # 就保法第16條：平均月投保薪資百分之六十
   months_default: 6       # 最長發給六個月
   months_extended: 9      # 離職退保時已滿四十五歲或領有身心障礙證明：最長九個月
