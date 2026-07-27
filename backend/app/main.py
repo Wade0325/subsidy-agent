@@ -28,6 +28,7 @@ load_env()  # 先於其他模組讀環境變數前載入 backend/.env
 from app.calc.cite import build_estimate_citations
 from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
+from app.calc.schemes import ALL_SCHEMES
 from app.chat.agentic import agentic_enabled, agentic_research
 from app.chat.fullcontext import fullcontext_events
 from app.chat.generate import stream_answer
@@ -37,6 +38,8 @@ from app.chat.understand import Understanding, understand
 from app.chat.verify import log_ungrounded, stream_grounded
 from app.schemas.calc_io import CalcInput, CalcResult
 from app.schemas.chat_io import ChatIn, Citation
+from app.schemas.profile import Profile
+from app.schemas.scan_io import ScanResponse, SchemeResult
 
 logging.basicConfig(
     level=logging.INFO,
@@ -314,6 +317,36 @@ def api_estimate(payload: CalcInput) -> CalcResult:
         result.ineligible_reasons or "無",
     )
     return result
+
+
+@app.post("/api/scan", response_model=ScanResponse)
+def api_scan(payload: Profile) -> ScanResponse:
+    """補助健檢：依個人資料一次掃描所有方案，回傳每方案三態結果。
+
+    純確定性查表、不經 LLM，故不掛限流。log 只記「填了哪些欄位」與各方案
+    狀態，不印欄位值（個資）。單一方案評估拋錯時記 log 並回該方案評估失敗，
+    不讓整批 500。
+    """
+    filled = [k for k, v in payload.model_dump().items() if v is not None]
+    logger.info("健檢掃描：已填欄位 %s", filled)
+    results: list[SchemeResult] = []
+    for scheme in ALL_SCHEMES:
+        try:
+            results.append(scheme.evaluate(payload))
+        except Exception:  # noqa: BLE001 — 單一方案故障不拖垮整批掃描
+            logger.exception("方案 %s 評估失敗", scheme.id)
+            results.append(
+                SchemeResult(
+                    scheme_id=scheme.id,
+                    name=scheme.name,
+                    topic=scheme.topic,
+                    status="ineligible",
+                    reasons=["此方案的規則評估暫時故障，請稍後再試。"],
+                    rule_version="unavailable",
+                )
+            )
+    logger.info("健檢結果：%s", {r.scheme_id: r.status for r in results})
+    return ScanResponse(results=results)
 
 
 # 對外部署：同一個 port 服務前端建置產物（frontend/dist），API 走同源 /api，
