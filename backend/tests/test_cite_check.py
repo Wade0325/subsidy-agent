@@ -99,3 +99,12 @@ def test_irrelevant_marker_in_a_group_is_dropped_without_duplicating_others():
 def test_repeated_markers_are_collapsed():
     answer = "政策性產業課程每月 8,000 元 [2.2][2.2]。"
     assert _check(answer) == "政策性產業課程每月 8,000 元 [1.2]。"
+
+
+def test_markers_on_their_own_line_support_the_table_above():
+    # 模型常把整張表格的依據寫在表格下一行；不能因為「這一行沒有字」就當成空句撤掉
+    answer = (
+        "| 課程 | 每月 |\n|---|---|\n| 政策性產業課程 | 8,000 元 |\n| 其他課程 | 3,000 元 |\n\n"
+        "[2.2][2.3]\n\n以上。"
+    )
+    assert "[1.2,3]" in _check(answer)

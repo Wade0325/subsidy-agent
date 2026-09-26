@@ -144,7 +144,8 @@ def _segment_features(text: str) -> _Features:
 
 def _groups(answer: str, marks: list[Mark]) -> list[tuple[str, list[int]]]:
     """把標記分組：緊鄰的標記（[1.2][1.3]，中間只有空白）共同支撐同一段話。
-    回傳 [(那段話, [標記索引])]；那段話從前一個句界（或前一組標記）到這組第一個標記。"""
+    回傳 [(那段話, [標記索引])]；那段話從前一個句界（或前一組標記）到這組第一個標記，
+    標記單獨成一行時則是前面整段（例如整張表格）。"""
     groups: list[tuple[str, list[int]]] = []
     prev_end = 0
     for i, mark in enumerate(marks):
@@ -152,7 +153,13 @@ def _groups(answer: str, marks: list[Mark]) -> list[tuple[str, list[int]]]:
             groups[-1][1].append(i)
         else:
             start = max(answer.rfind(ch, 0, mark.start) for ch in _CLAIM_BREAK) + 1
-            groups.append((answer[max(start, prev_end):mark.start], [i]))
+            text = answer[max(start, prev_end):mark.start]
+            if not text.strip():
+                # 標記單獨成行：模型常把整張表格的依據寫在表格下一行，
+                # 這時它支撐的是前面整段（到上一個空行為止）
+                before = answer[prev_end:mark.start].rstrip()
+                text = before[before.rfind("\n\n") + 1:]
+            groups.append((text, [i]))
         prev_end = mark.end
     return groups
 
