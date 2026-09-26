@@ -14,6 +14,7 @@ import logging
 from collections.abc import Iterator
 from functools import lru_cache
 
+from app.chat.cite_check import Scorer, check_marks
 from app.chat.citations import build, parse_marks, segments_of
 from app.chat.generate import get_generator
 from app.chat.guard import CITATION_RULE, SHARED_TAIL_RULES
@@ -127,6 +128,12 @@ def corpus_sources(topic: str = DEFAULT_TOPIC) -> dict[int, Chunk]:
     return {i + 1: c for i, c in enumerate(corpus_chunks(topic))}
 
 
+@lru_cache(maxsize=None)
+def corpus_scorer(topic: str = DEFAULT_TOPIC) -> Scorer:
+    """引用核對的評分器：整包語料的句段特徵與 IDF 每個主題只算一次。"""
+    return Scorer(corpus_sources(topic))
+
+
 def fullcontext_events(
     question: str, topic: str = DEFAULT_TOPIC, thinking: bool | None = None
 ) -> Iterator[dict]:
@@ -151,7 +158,7 @@ def fullcontext_events(
     if not raw:
         return  # 一個字都沒吐出來 → 呼叫端改走 RAG
     sources = corpus_sources(topic)
-    marks = parse_marks(emitted)
+    marks = check_marks(emitted, parse_marks(emitted), sources, corpus_scorer(topic))
     answer, cited = build(emitted, marks, sources)
     dated = sorted({
         f"{sources[n].law_name} {sources[n].ref}"

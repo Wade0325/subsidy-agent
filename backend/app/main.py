@@ -30,6 +30,7 @@ from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
 from app.calc.schemes import ALL_SCHEMES
 from app.chat.agentic import agentic_enabled, agentic_research
+from app.chat.cite_check import check_marks
 from app.chat.citations import build, parse_marks
 from app.chat.fullcontext import fullcontext_events
 from app.chat.generate import stream_answer
@@ -238,9 +239,9 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
         if not emitted:
             yield _ndjson({"type": "delta", "text": template})
     if answer:
-        # 標記對應回來源句段；只列答案實際引用的來源，依出現順序重編號
+        # 標記核對後對應回來源句段；只列答案實際引用的來源，依出現順序重編號
         by_n = {i + 1: h.chunk for i, h in enumerate(hits)}
-        final, cited = build(answer, parse_marks(answer), by_n)
+        final, cited = build(answer, check_marks(answer, parse_marks(answer), by_n), by_n)
         logger.info("RAG 模式：引用 %d 條來源、%d 個句段（檢索命中 %d 條）",
                     len(cited), sum(len(c.segments) for c in cited), len(hits))
         yield _ndjson({
