@@ -40,7 +40,7 @@ def test_non_citation_brackets_are_ignored():
 def test_build_renumbers_merges_and_drops_invalid():
     answer = "申請書 [197.1]。帳戶與契約 [197.3][197.2]。上限一萬五千元 [35.2]。錯的 [999.1]。越界 [197.9]。"
     rewritten, cited = build(answer, parse_marks(answer), SOURCES)
-    assert rewritten == "申請書 [1.1]。帳戶與契約 [1.3][1.2]。上限一萬五千元 [2.2]。錯的。越界 [1]。"
+    assert rewritten == "申請書 [1.1]。帳戶與契約 [1.2,3]。上限一萬五千元 [2.2]。錯的。越界 [1]。"
     assert [c.n for c in cited] == [1, 2]
     docs, tax = cited
     assert [(s.k, docs.text[s.start:s.end]) for s in docs.segments] == [
@@ -65,3 +65,9 @@ def test_chunk_without_stored_segments_is_split_on_the_fly():
     _, cited = build("[1.2]", parse_marks("[1.2]"), {1: legacy})
     seg = cited[0].segments[0]
     assert legacy.text[seg.start:seg.end] == "（二）租賃契約。"
+
+
+def test_adjacent_markers_of_one_source_merge_into_one_chip():
+    answer = "文件 [197.1][197.3] 與稅 [35.2][197.2]。"
+    rewritten, _ = build(answer, parse_marks(answer), SOURCES)
+    assert rewritten == "文件 [1.1,3] 與稅 [2.2][1.2]。"

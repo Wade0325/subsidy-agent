@@ -4,7 +4,7 @@
 解析回來源與句段，產生前端要的 Citation（附被引用句段的位置），並把答案改寫成
 統一格式：
 - 依首次出現順序把來源重編為 1..m（全語料模式的原始編號可達三位數）
-- 同一來源的多個句段合寫成 [m.k1,k2]；只寫來源沒寫句段的標記保留為 [m]
+- 同一來源的多個句段合寫成 [m.k1,k2]（緊鄰的標記也合併）；只寫來源沒寫句段的標記保留為 [m]
 - 不存在的來源編號、超出範圍的句段編號刪除
 
 句段內容一律由系統依編號取回，模型不必照抄原文（照抄常抄錯、加省略號，
@@ -27,7 +27,23 @@ _ITEM = re.compile(
     r"(?:\s*[.．]\s*(?P<k>\d{1,3})(?:\s*[-~～至]\s*(?:(?P<n2>\d{1,3})\s*[.．]\s*)?(?P<k2>\d{1,3}))?)?$"
 )
 _SEPARATOR = re.compile(r"\s*[,，、;；]\s*")
-_REPEATED_MARK = re.compile(r"(\[\d+(?:\.\d+(?:,\d+)*)?\])(?:[ \t]*\1)+")
+# 緊鄰的改寫後標記（[1.2][1.3][2.1]）：同一來源合成一個，畫面上才不會出現一串相同的 chip
+_ADJACENT_MARKS = re.compile(r"\[\d+(?:\.\d+(?:,\d+)*)?\](?:[ \t]*\[\d+(?:\.\d+(?:,\d+)*)?\])+")
+_ONE_MARK = re.compile(r"\[(\d+)(?:\.(\d+(?:,\d+)*))?\]")
+
+
+def _merge_adjacent(match: re.Match) -> str:
+    merged: dict[int, list[int]] = {}
+    for m in _ONE_MARK.finditer(match.group(0)):
+        ks = merged.setdefault(int(m.group(1)), [])
+        for k in (m.group(2) or "").split(","):
+            if k and int(k) not in ks:
+                ks.append(int(k))
+    return "".join(
+        f"[{n}.{','.join(str(k) for k in sorted(ks))}]" if ks else f"[{n}]"
+        for n, ks in merged.items()
+    )
+
 # 模型自己加的來源清單行：標記撤掉後只剩標籤，整行刪除（頁面本來就會列出來源）
 _EMPTY_SOURCE_LINE = re.compile(r"(?m)^[ \t]*(?:[-•*][ \t]*)?(?:\*\*)?(?:資料|參考|引用|法規)?(?:來源|依據)(?:\*\*)?[：:][ \t]*(?:\*\*)?[ \t]*\n?")
 _MAX_RANGE = 12  # 範圍寫法（3.2-3.9）最多展開幾個句段，防止「3.1-3.999」這種失控輸出
@@ -110,7 +126,7 @@ def build(
         cursor = mark.end
     pieces.append(answer[cursor:])
     rewritten = _EMPTY_SOURCE_LINE.sub("", "".join(pieces))
-    rewritten = _REPEATED_MARK.sub(r"\1", rewritten)  # [1.5][1.5] → [1.5]
+    rewritten = _ADJACENT_MARKS.sub(_merge_adjacent, rewritten)  # [1.2][1.3] → [1.2,3]
 
     citations = []
     for n, shown in sorted(display.items(), key=lambda pair: pair[1]):

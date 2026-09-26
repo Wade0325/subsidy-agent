@@ -81,19 +81,19 @@ def test_answer_without_any_marker_gets_markers_filled():
 
 def test_claim_spanning_two_segments_keeps_both_markers():
     answer = "申請書應由申請人簽名或蓋章，但線上申請者免附 [1.3][1.4]。"
-    assert _check(answer) == "申請書應由申請人簽名或蓋章，但線上申請者免附 [1.3][1.4]。"
+    assert _check(answer) == "申請書應由申請人簽名或蓋章，但線上申請者免附 [1.3,4]。"
 
 
 def test_adjacent_markers_each_covering_part_of_the_claim_are_all_kept():
     # 前半句講申請書要簽名、後半句講線上免附：兩個句段各支撐一部分，都要保留，
     # 不能因為各自只對上一半就被改指成同一個句段
     answer = "申請書應由申請人簽名或蓋章；但申請人採線上申請者免附 [1.3][1.4]。"
-    assert _check(answer) == "申請書應由申請人簽名或蓋章；但申請人採線上申請者免附 [1.3][1.4]。"
+    assert _check(answer) == "申請書應由申請人簽名或蓋章；但申請人採線上申請者免附 [1.3,4]。"
 
 
 def test_irrelevant_marker_in_a_group_is_dropped_without_duplicating_others():
     answer = "政策性課程每月八千元、其他課程每月三千元 [2.2][2.3][1.5]。"
-    assert _check(answer) == "政策性課程每月八千元、其他課程每月三千元 [1.2][1.3]。"
+    assert _check(answer) == "政策性課程每月八千元、其他課程每月三千元 [1.2,3]。"
 
 
 def test_repeated_markers_are_collapsed():
