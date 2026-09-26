@@ -1176,7 +1176,7 @@ const rawCitationMarker = (): RegExp =>
 const FINAL_MARKER = /^\[(\d{1,3})(?:\.(\d{1,3}(?:,\d{1,3})*))?\]$/;
 
 // 極簡 markdown 渲染：只支援「### 標題」「- 條列」「**粗體**」「| 表格 |」四種語法
-//（與後端生成規則對齊），其餘照純文字；行內同時把 [n]／【n】標記轉成引用 chip。
+//（與後端生成規則對齊），其餘照純文字；行內同時把 [n]／[n.k] 引用標記轉成 chip。
 // 全程用 DOM API 建節點、不經 innerHTML。回傳是否有轉出行內 chip。
 function renderMarkdown(el: HTMLElement, answer: string, byN: Map<number, Citation>): boolean {
   // 提示詞已禁止，但模型仍偶爾給規則查詢結果自創「[規則查詢結果]」「[RULES]」

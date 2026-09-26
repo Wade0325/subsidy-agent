@@ -75,6 +75,50 @@ cases:
     question: 失業給付的請領條件是什麼？
     expect_refs: ["就業保險法|*"]
 
+  # ---- 檢索品質：較難的題目（口語問法與法條用語差距大、或答案在附表的某一列）----
+  - id: rent-landlord-contract
+    kind: retrieval
+    topic: rent
+    question: 房東不讓我報稅可以申請租金補貼嗎？
+    expect_refs: ["住宅租賃定型化契約應記載及不得記載事項|不得記載事項第一點至第十點"]
+    note: 基準測試時 RAG 完全沒撈到定型化契約「不得記載承租人不得申請租金補貼」
+
+  - id: rent-landlord-tax-benefit
+    kind: retrieval
+    topic: rent
+    question: 房東把房子租給領租金補貼的人有什麼稅賦優惠？
+    expect_refs: ["住宅法|第15條", "住宅法|第16條"]
+
+  - id: ltc-copay-table
+    kind: retrieval
+    topic: ltc
+    question: 長照部分負擔比例是多少？
+    expect_refs: ["長期照顧服務申請及給付辦法附表|附表五", "長期照顧服務申請及給付辦法|第14條"]
+
+  - id: ltc-respite-price
+    kind: retrieval
+    topic: ltc
+    question: 住進機構的喘息服務一天多少錢？
+    expect_refs: ["長期照顧服務申請及給付辦法附表|附表四·GA05"]
+
+  - id: ltc-residential-subsidy
+    kind: retrieval
+    topic: ltc
+    question: 住進長照住宿式機構，政府補助多少？
+    expect_refs: ["長照服務項目與給付|住宿式服務機構使用者補助方案"]
+
+  - id: career-reward-amount
+    kind: retrieval
+    topic: career
+    question: 產業新尖兵學習獎勵金每月多少？
+    expect_refs: ["失業青年職前訓練獎勵要點|第五點"]
+
+  - id: career-waiting-period
+    kind: retrieval
+    topic: career
+    question: 失業給付要等多久才能領？
+    expect_refs: ["就業保險法|第20條"]
+
   # ---- agent 行為 ----
   # 註：agent 沒有試算工具（見 app/chat/tools.py 模組說明）。金額一律走問卷流程，
   # 故所有金額類問題的期望都是「查出規則但不自行算出金額」。
