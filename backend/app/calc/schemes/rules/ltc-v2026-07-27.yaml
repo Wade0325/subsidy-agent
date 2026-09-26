@@ -24,10 +24,14 @@ transport_monthly:  # 附表二：交通接送（D 碼）每月額度，分區�
 assistive_3yr: 40000         # 附表二：輔具及居家無障礙（E、F 碼）第一組／3 年
 assistive_3yr_group2: 60000  # 第二組（115/7/1 起施行，含居家無障礙上限 2 萬）
 
-copay_percent:  # 附表五部分負擔比率（%），身分別依本文第 14 條
+# 附表五部分負擔比率（%），身分別依本文第 14 條。
+# 欄位順序依附表五 PDF 的文字座標由左至右核對：照顧及專業（B、C）→ 交通接送第一～四區（D）
+# → 輔具及居家無障礙（E、F）→ 喘息（G）。PDF 文字擷取出的表頭順序是亂的（喘息排在最前），
+# 不能照表頭文字對應——喘息與輔具曾因此對調。附件：https://laws.gov.taipei/Law/File/0000398333
+copay_percent:
   care: {class_1: 0, class_2: 5, class_3: 16}
-  respite: {class_1: 0, class_2: 10, class_3: 30}
-  assistive: {class_1: 0, class_2: 5, class_3: 16}
+  respite: {class_1: 0, class_2: 5, class_3: 16}
+  assistive: {class_1: 0, class_2: 10, class_3: 30}
   transport:
     region_1: {class_1: 0, class_2: 10, class_3: 30}
     region_2: {class_1: 0, class_2: 9, class_3: 27}

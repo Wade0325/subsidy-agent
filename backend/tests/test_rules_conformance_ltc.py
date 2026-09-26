@@ -52,25 +52,25 @@ def test_transport_and_assistive_row():
 
 # ---------- 附表五：部分負擔比率 ----------
 
-def test_copay_row_matches_yaml():
-    # 原文一列 7 組三元組（B/C、D 四區、G、E/F；PDF 欄序不可靠，以「比率三元組
-    # 的多重集合」對帳，另各組内容有 spot 斷言）
+def test_copay_row_matches_yaml_by_column():
+    # 原文一列 7 組三元組，依附表五 PDF 文字座標由左至右：照顧及專業（B、C）、
+    # 交通接送第一～四區（D）、輔具及居家無障礙（E、F）、喘息（G）。
+    # 必須逐欄對帳：先前只比「三元組的多重集合」，喘息與輔具對調（兩者數字
+    # 恰好是另外兩組的重複）時照樣通過。
     m = re.search(r"((?:\d+ \d+ \d+ ){6}\d+ \d+ \d+)", TABLES_TXT)
     assert m, "附表五比率列格式漂移"
     nums = [int(x) for x in m.group(1).split()]
-    triples = sorted(tuple(nums[i:i + 3]) for i in range(0, 21, 3))
+    triples = [tuple(nums[i:i + 3]) for i in range(0, 21, 3)]
 
     c = RULES.copay_percent
-    expected = sorted([
-        (c.care.class_1, c.care.class_2, c.care.class_3),
-        (c.respite.class_1, c.respite.class_2, c.respite.class_3),
-        (c.assistive.class_1, c.assistive.class_2, c.assistive.class_3),
-        *[
-            (r.class_1, r.class_2, r.class_3)
-            for r in c.transport.values()
-        ],
-    ])
-    assert triples == expected
+    columns = [
+        c.care,
+        c.transport["region_1"], c.transport["region_2"],
+        c.transport["region_3"], c.transport["region_4"],
+        c.assistive,
+        c.respite,
+    ]
+    assert triples == [(t.class_1, t.class_2, t.class_3) for t in columns]
 
 
 def test_copay_class1_always_free():

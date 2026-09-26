@@ -50,7 +50,10 @@ def test_copay_class_1_for_low_and_midlow():
 def test_copay_class_3_general():
     r = SCHEME.evaluate(make_profile(disadvantage="none"))
     copay = next(s for s in r.steps if s.label == "部分負擔")
-    assert "第三類" in copay.detail and "16%" in copay.detail
+    assert "第三類" in copay.detail
+    # 附表五第三類：照顧及專業、喘息皆 16%（喘息曾與輔具的 30% 對調）
+    assert "照顧及專業服務自付 16%" in copay.detail
+    assert "喘息服務自付 16%" in copay.detail
     # 一般戶要揭露第二類（老津/身障補助）例外
     assert any("第二類" in w for w in r.warnings)
 
