@@ -44,8 +44,23 @@ def _merge_adjacent(match: re.Match) -> str:
         for n, ks in merged.items()
     )
 
-# 模型自己加的來源清單行：標記撤掉後只剩標籤，整行刪除（頁面本來就會列出來源）
-_EMPTY_SOURCE_LINE = re.compile(r"(?m)^[ \t]*(?:[-•*][ \t]*)?(?:\*\*)?(?:資料|參考|引用|法規)?(?:來源|依據)(?:\*\*)?[：:][ \t]*(?:\*\*)?[ \t]*\n?")
+
+# 模型自己加的來源清單行（「資料來源：[1.2][3.1]」）：標記撤掉後只剩標籤，整行刪除
+# （頁面本來就會列出來源）。後面接著條列的標籤（「參考來源：」＋清單）是正文，不刪
+_SOURCE_LABEL = re.compile(r"^[ \t]*(?:[-•*][ \t]*)?(?:\*\*)?(?:資料|參考|引用)?來源(?:\*\*)?[：:][ \t]*(?:\*\*)?[ \t]*$")
+_LIST_ITEM = re.compile(r"^\s*(?:[-•*]|\d+[.、])\s")
+
+
+def _drop_empty_source_lines(text: str) -> str:
+    lines = text.split("\n")
+    kept = []
+    for i, line in enumerate(lines):
+        if _SOURCE_LABEL.match(line):
+            following = next((ln for ln in lines[i + 1:] if ln.strip()), "")
+            if not _LIST_ITEM.match(following):
+                continue
+        kept.append(line)
+    return "\n".join(kept)
 _MAX_RANGE = 12  # 範圍寫法（3.2-3.9）最多展開幾個句段，防止「3.1-3.999」這種失控輸出
 
 Item = tuple[int, int | None]  # (來源編號, 句段編號；None＝只指來源)
@@ -125,7 +140,7 @@ def build(
             pieces.append(f"[{display[n]}{suffix}]")
         cursor = mark.end
     pieces.append(answer[cursor:])
-    rewritten = _EMPTY_SOURCE_LINE.sub("", "".join(pieces))
+    rewritten = _drop_empty_source_lines("".join(pieces))
     rewritten = _ADJACENT_MARKS.sub(_merge_adjacent, rewritten)  # [1.2][1.3] → [1.2,3]
 
     citations = []

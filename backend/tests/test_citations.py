@@ -71,3 +71,10 @@ def test_adjacent_markers_of_one_source_merge_into_one_chip():
     answer = "文件 [197.1][197.3] 與稅 [35.2][197.2]。"
     rewritten, _ = build(answer, parse_marks(answer), SOURCES)
     assert rewritten == "文件 [1.1,3] 與稅 [2.2][1.2]。"
+
+
+def test_empty_source_label_line_is_removed_but_labels_before_lists_stay():
+    answer = "上限一萬五千元 [35.2]。\n資料來源：[999.1]\n\n**法規依據：**\n- 住宅法第15條 [35.2]\n"
+    rewritten, _ = build(answer, parse_marks(answer), SOURCES)
+    assert "資料來源" not in rewritten
+    assert "**法規依據：**\n- 住宅法第15條 [1.2]" in rewritten
