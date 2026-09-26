@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from app.chat.fullcontext import _corpus, cited_chunks, corpus_chunks
+from app.chat.citations import build, parse_marks
+from app.chat.fullcontext import _corpus, corpus_chunks, corpus_sources
 
 
 def test_語料提示確定性組裝():
@@ -19,6 +20,8 @@ def test_租補主題語料提示含來源編號與法規名():
     chunks, system = _corpus("rent")
     assert "[來源 1]" in system
     assert f"[來源 {len(chunks)}]" in system
+    # 每個句段前標 [n.k]，模型據此寫引用；編號與 [來源 n] 一致
+    assert "\n[1.1] " in system and f"\n[{len(chunks)}.1] " in system
     assert "《土地法》" in system and "《住宅法》" in system
     # 名詞定義來源：「怎樣算特殊境遇家庭」須能引用其第4條認定標準
     assert "《特殊境遇家庭扶助條例》" in system
@@ -83,20 +86,27 @@ def test_語料不含舊制來源():
     assert "三百億元中央擴大租金補貼專案計畫作業規定》為準" in system  # 規則層防線仍在
 
 
-def test_引用解析_順序去重與無效編號():
-    total = len(corpus_chunks())
-    answer = f"押金上限二個月 [3]【12】，另見 [3] 與 [來源 7]；[0] 與 [{total + 1}] 無效。"
-    cited = cited_chunks(answer)
-    assert [n for n, _ in cited] == [3, 12, 7]  # 首次出現順序、去重、越界忽略
-    chunks = corpus_chunks()
-    assert cited[0][1] is chunks[2]  # n 為 1-indexed
+def test_引用對應回全語料來源與句段():
+    sources = corpus_sources()
+    total = len(sources)
+    answer = f"押金上限二個月 [3.1]【12.1】，另見 [3.1] 與 [來源 7]；[0.1] 與 [{total + 1}.1] 無效。"
+    rewritten, cited = build(answer, parse_marks(answer), sources)
+    # 依首次出現順序重編為 1..m、去重、越界刪除；只寫來源的標記保留為 [m]
+    assert [c.law_name + c.ref for c in cited] == [
+        sources[n].law_name + sources[n].ref for n in (3, 12, 7)
+    ]
+    assert rewritten.startswith("押金上限二個月 [1.1][2.1]，另見 [1.1] 與 [3]；")
+    assert "無效。" in rewritten and "[0.1]" not in rewritten
+    first = cited[0]
+    seg = first.segments[0]
+    assert first.text[seg.start:seg.end] == first.text[seg.start:seg.end].strip()
 
 
-def test_引用解析_依主題語料對應():
-    ltc = corpus_chunks("ltc")
-    cited = cited_chunks("長照3.0自2026年實施 [1]。", "ltc")
-    assert cited and cited[0][1] is ltc[0]
+def test_引用依主題語料對應():
+    ltc = corpus_sources("ltc")
+    _, cited = build("長照3.0 [1.1]。", parse_marks("長照3.0 [1.1]。"), ltc)
+    assert cited and cited[0].law_name == ltc[1].law_name and cited[0].ref == ltc[1].ref
 
 
 def test_無引用回空():
-    assert cited_chunks("查無相關規定。") == []
+    assert build("查無相關規定。", parse_marks("查無相關規定。"), corpus_sources()) == ("查無相關規定。", [])

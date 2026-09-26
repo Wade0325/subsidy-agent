@@ -28,6 +28,13 @@ export interface Meta {
   income_thresholds: Record<string, { normal: number; married_or_child: number }>;
 }
 
+// 答案引用到的句段：k 對應答案標記 [n.k]，start/end 為它在 Citation.text 中的位置
+export interface CitedSegment {
+  k: number;
+  start: number;
+  end: number;
+}
+
 export interface Citation {
   n: number;
   law_name: string;
@@ -35,18 +42,22 @@ export interface Citation {
   url: string;
   revised: string;
   text: string;
-  // 模型抄錄且經後端逐字驗證的引句；null/缺漏時前端退回關鍵字定位
+  // 問答：答案實際引用到的句段，前端依位置標亮
+  segments?: CitedSegment[];
+  // 試算／健檢：依判定結果從原文挑出的引句
   quote?: string | null;
 }
 
-// /api/chat 為 NDJSON 串流：understanding?（前置理解）→ citations → delta×N → done
+// /api/chat 為 NDJSON 串流：understanding?（前置理解）→ citations?（RAG 檢索預覽）
+// → delta×N → citations（實際引用的來源與句段＋改寫後的完整答案 answer）→ done
 export interface ChatUnderstanding {
   intent: "statement" | "question" | "mixed" | "offtopic";
   fills: Record<string, unknown>;
 }
 
 export interface ChatStreamHandlers {
-  onCitations: (citations: Citation[]) => void;
+  // answer：後端依引用改寫後的完整答案（來源重編號、刪除無效標記），有則取代串流累積的文字
+  onCitations: (citations: Citation[], answer?: string) => void;
   onDelta: (text: string) => void;
   onUnderstanding?: (understanding: ChatUnderstanding) => void;
 }
@@ -230,12 +241,12 @@ export async function apiPostChatStream(
         if (!line) continue;
         const event = JSON.parse(line) as
           | ({ type: "understanding" } & ChatUnderstanding)
-          | { type: "citations"; citations: Citation[] }
+          | { type: "citations"; citations: Citation[]; answer?: string }
           | { type: "delta"; text: string }
           | { type: "done"; generated?: boolean };
         if (event.type === "understanding") {
           handlers.onUnderstanding?.({ intent: event.intent, fills: event.fills ?? {} });
-        } else if (event.type === "citations") handlers.onCitations(event.citations);
+        } else if (event.type === "citations") handlers.onCitations(event.citations, event.answer);
         else if (event.type === "delta") {
           deltaCount++;
           handlers.onDelta(event.text);

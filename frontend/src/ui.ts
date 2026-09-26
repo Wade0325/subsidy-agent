@@ -148,9 +148,22 @@ function renderHighlighted(text: string, keywords: string[]): DocumentFragment {
   return frag;
 }
 
-// 優先整句標亮模型抄錄、後端逐字驗證過的引句；無引句或比對不到才退回
-// 以 fallbackQuery（產生本批引用的提問）做關鍵字定位
-function renderCitationBody(c: Citation, fallbackQuery: string): DocumentFragment {
+// 標亮優先序：答案引用到的句段（only 指定時只標這幾段，如某個 [n.k] 標記）→
+// 試算引句 → 以 fallbackQuery（產生本批引用的提問）做關鍵字定位
+function renderCitationBody(c: Citation, fallbackQuery: string, only?: number[]): DocumentFragment {
+  const picked = (c.segments ?? []).filter((s) => !only?.length || only.includes(s.k));
+  if (picked.length) {
+    const frag = document.createDocumentFragment();
+    let cursor = 0;
+    for (const s of [...picked].sort((a, b) => a.start - b.start)) {
+      if (s.start < cursor || s.end > c.text.length) continue;
+      if (s.start > cursor) frag.append(c.text.slice(cursor, s.start));
+      frag.append(createEl("mark", HIGHLIGHT_CLASS, c.text.slice(s.start, s.end)));
+      cursor = s.end;
+    }
+    frag.append(c.text.slice(cursor));
+    return frag;
+  }
   if (c.quote) {
     const at = c.text.indexOf(c.quote);
     if (at >= 0) {
@@ -169,16 +182,17 @@ export function createCitationBody(
   c: Citation,
   maxHeightClass: string,
   fallbackQuery = "",
+  only?: number[],
 ): HTMLDivElement {
   const body = createEl(
     "div",
     `relative ${maxHeightClass} overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600 dark:text-gray-300`,
   );
-  body.appendChild(renderCitationBody(c, fallbackQuery));
+  body.appendChild(renderCitationBody(c, fallbackQuery, only));
   return body;
 }
 
-// 捲到最長（最具體）關鍵字的第一次出現處；容器需為 relative 定位
+// 捲到最長（最具體）標記的第一次出現處；容器需為 relative 定位
 export function scrollToFirstMark(container: HTMLElement): void {
   const marks = [...container.querySelectorAll("mark")] as HTMLElement[];
   if (!marks.length) return;
@@ -200,7 +214,12 @@ function getPopup(): HTMLDivElement {
   return popupEl;
 }
 
-export function showCitationPopup(anchor: HTMLElement, c: Citation, fallbackQuery = ""): void {
+export function showCitationPopup(
+  anchor: HTMLElement,
+  c: Citation,
+  fallbackQuery = "",
+  only?: number[],
+): void {
   window.clearTimeout(hidePopupTimer);
   const popup = getPopup();
   popup.replaceChildren();
@@ -208,7 +227,7 @@ export function showCitationPopup(anchor: HTMLElement, c: Citation, fallbackQuer
     createEl("div", "mb-1 text-sm font-medium text-gray-800 dark:text-gray-100", `${c.law_name} ${c.ref}`),
   );
   // 不截斷原文：會切掉關鍵段落，且容器本身可捲動
-  const body = createCitationBody(c, "max-h-48", fallbackQuery);
+  const body = createCitationBody(c, "max-h-48", fallbackQuery, only);
   popup.appendChild(body);
   popup.appendChild(
     createLink(
@@ -239,12 +258,13 @@ export function highlightSource(n: number): void {
   window.setTimeout(() => card.classList.remove("ring-2", "ring-brand"), 1200);
 }
 
-export function createCitationChip(c: Citation, fallbackQuery = ""): HTMLElement {
+// only：這個標記引用的句段（[n.k1,k2] 的 k），彈窗只標亮這幾段；省略則標亮全部
+export function createCitationChip(c: Citation, fallbackQuery = "", only?: number[]): HTMLElement {
   const chip = createEl("span", "citation-chip", String(c.n));
   chip.tabIndex = 0;
-  chip.onmouseenter = () => showCitationPopup(chip, c, fallbackQuery);
+  chip.onmouseenter = () => showCitationPopup(chip, c, fallbackQuery, only);
   chip.onmouseleave = () => scheduleHidePopup();
-  chip.onfocus = () => showCitationPopup(chip, c, fallbackQuery);
+  chip.onfocus = () => showCitationPopup(chip, c, fallbackQuery, only);
   chip.onclick = () => highlightSource(c.n);
   return chip;
 }

@@ -23,9 +23,11 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 
+from app.chat.citations import segments_of
 from app.chat.guard import build_generation_messages
 from app.chat.http import build_request, post_json
 from app.chat.models import Chunk
+from app.chat.segments import render_numbered
 
 logger = logging.getLogger("rent.generate")
 
@@ -38,7 +40,11 @@ def _thinking_enabled() -> bool:
 
 
 def _contexts(chunks: list[Chunk]) -> list[str]:
-    return [f"{c.law_name} {c.ref}（{c.revised}）\n{c.text}" for c in chunks]
+    """每個來源逐句段列出「[n.k] 句段」，n 與 guard 的 [來源 n] 同為 1 起算的順序。"""
+    return [
+        f"《{c.law_name}》{c.ref}（{c.revised}）\n{render_numbered(c.text, segments_of(c), i + 1)}"
+        for i, c in enumerate(chunks)
+    ]
 
 
 class OpenAICompatGenerator:

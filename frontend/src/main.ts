@@ -1165,9 +1165,15 @@ function renderSourcesPanel(citations: Citation[]): void {
   }
 }
 
-// 行文中的引用標記（[3]／【來源 3】；全語料模式編號可達三位數）。
+// 行文中的引用標記：後端改寫後的最終版是 [n] 或 [n.k1,k2]（n＝來源、k＝句段）。
 // 必須每次產生新實例：帶 g 旗標的 regex 有 lastIndex 狀態，共用會互相干擾。
-const citationMarker = (): RegExp => /[\[【]\s*(?:來源\s*)?(\d{1,3})\s*[\]】]/g;
+const citationMarker = (): RegExp =>
+  /[\[【]\s*(?:來源\s*)?(\d{1,3})(?:[.．](\d{1,3}(?:\s*,\s*\d{1,3})*))?\s*[\]】]/g;
+// 串流中途是模型的原始寫法（[3.2]、【來源 3】、[3.2, 4.1]），編號尚未對應到來源：
+// 先藏起來，等最終版答案再轉成 chip
+const rawCitationMarker = (): RegExp =>
+  /[\[【]\s*(?:來源\s*)?\d{1,3}(?:[.．]\d{1,3})?(?:\s*[-~～,，、]\s*(?:來源\s*)?\d{1,3}(?:[.．]\d{1,3})?)*\s*[\]】]/g;
+const FINAL_MARKER = /^\[(\d{1,3})(?:\.(\d{1,3}(?:,\d{1,3})*))?\]$/;
 
 // 極簡 markdown 渲染：只支援「### 標題」「- 條列」「**粗體**」「| 表格 |」四種語法
 //（與後端生成規則對齊），其餘照純文字；行內同時把 [n]／【n】標記轉成引用 chip。
@@ -1178,27 +1184,29 @@ function renderMarkdown(el: HTMLElement, answer: string, byN: Map<number, Citati
   answer = answer.replace(/\s*[\[【](?:RULES|規則[^\]】]{0,8})[\]】]/g, "");
   el.replaceChildren();
   let inlined = false;
-  const inline = (parent: HTMLElement, text: string) => {
-    // split 捕獲組：偶數索引為一般文字、奇數索引為引用編號
-    const parts = text.split(citationMarker());
-    for (let i = 0; i < parts.length; i++) {
-      if (i % 2 === 1) {
-        const c = byN.get(Number(parts[i]));
-        if (c) {
-          parent.append(createCitationChip(c, lastChatQuery));
-          inlined = true;
-        } else {
-          parent.append(document.createTextNode(`[${parts[i]}]`));
-        }
-        continue;
-      }
-      const bold = parts[i].split(/\*\*([^*]+)\*\*/g);
-      for (let j = 0; j < bold.length; j++) {
-        if (!bold[j]) continue;
-        if (j % 2 === 1) parent.append(createEl("strong", "font-semibold", bold[j]));
-        else parent.append(document.createTextNode(bold[j]));
-      }
+  const appendText = (parent: HTMLElement, text: string) => {
+    const bold = text.split(/\*\*([^*]+)\*\*/g);
+    for (let j = 0; j < bold.length; j++) {
+      if (!bold[j]) continue;
+      if (j % 2 === 1) parent.append(createEl("strong", "font-semibold", bold[j]));
+      else parent.append(document.createTextNode(bold[j]));
     }
+  };
+  const inline = (parent: HTMLElement, text: string) => {
+    let cursor = 0;
+    for (const m of text.matchAll(rawCitationMarker())) {
+      appendText(parent, text.slice(cursor, m.index));
+      cursor = (m.index ?? 0) + m[0].length;
+      const final = FINAL_MARKER.exec(m[0]);
+      const c = final ? byN.get(Number(final[1])) : undefined;
+      if (c) {
+        const only = final?.[2] ? final[2].split(",").map(Number) : undefined;
+        parent.append(createCitationChip(c, lastChatQuery, only));
+        inlined = true;
+      }
+      // 其餘（串流中的原始寫法、對不到來源的編號）不顯示
+    }
+    appendText(parent, text.slice(cursor));
   };
   let list: HTMLUListElement | null = null;
   let table: HTMLTableElement | null = null;
@@ -1324,8 +1332,8 @@ function resumeQuestionnaire(): void {
   else if (!lastResultEl) void submitEstimate();
 }
 
-// 依答案中首次出現順序把引用重編號為 1..k（answer 內的 [原編號] 同步改寫），
-// 讓全語料模式的三位數來源編號在 chip 與左欄都收斂成連號。
+// 依答案中首次出現順序把引用重編號為 1..k（answer 內的 [原編號.句段] 同步改寫）。
+// 後端送來最終版答案時已重編號，這裡只是沒收到最終版時的退路。
 function renumberCitations(
   answerText: string,
   citations: Citation[],
@@ -1338,9 +1346,10 @@ function renumberCitations(
   }
   if (!order.length) return { answer: answerText, citations };
   const map = new Map(order.map((n, i) => [n, i + 1]));
-  const newAnswer = answerText.replace(marker, (original, d) => {
+  const newAnswer = answerText.replace(marker, (original, d, ks?: string) => {
     const renumbered = map.get(Number(d));
-    return renumbered ? `[${renumbered}]` : original;
+    if (!renumbered) return original;
+    return ks ? `[${renumbered}.${ks.replace(/\s/g, "")}]` : `[${renumbered}]`;
   });
   const newCitations = order.map((n, i) => ({ ...citations.find((c) => c.n === n)!, n: i + 1 }));
   return { answer: newAnswer, citations: newCitations };
@@ -1358,6 +1367,7 @@ async function answerQuestionInline(
   const thinking = appendThinkingBubble("思考中");
   let citations: Citation[] = [];
   let answer = "";
+  let serverAnswer: string | undefined; // 後端依引用改寫後的最終版答案
   let pendingFills: Extracted[] = [];
   let gotUnderstanding = false;
   let intentSeen = "";
@@ -1379,11 +1389,13 @@ async function answerQuestionInline(
         thinking.setLabel("查找相關法規中");
         scrollChat();
       },
-      onCitations: (received) => {
+      onCitations: (received, finalAnswer) => {
+        // RAG 會先送檢索預覽、答案寫完再送實際引用的版本；後到的取代先到的
         citations = received;
+        if (finalAnswer !== undefined) serverAnswer = finalAnswer;
         if (citations.length) {
           renderSourcesPanel(citations);
-          thinking.setLabel(`找到 ${citations.length} 條相關依據，整理回答中`);
+          if (!streamBubble) thinking.setLabel(`找到 ${citations.length} 條相關依據，整理回答中`);
         }
       },
       onDelta: (delta) => {
@@ -1401,9 +1413,9 @@ async function answerQuestionInline(
     else thinking.bubble.remove();
     if (!gotUnderstanding) collectLocalFallbackFills();
     if (answer) {
-      let finalAnswer = answer;
+      let finalAnswer = serverAnswer ?? answer;
       let finalCitations = citations;
-      if (generated) {
+      if (generated && serverAnswer === undefined) {
         ({ answer: finalAnswer, citations: finalCitations } = renumberCitations(answer, citations));
       }
       // LLM 生成卻沒寫 [n] 引用（婉拒/查無依據）時不在句尾硬掛 chip

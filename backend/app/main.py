@@ -30,6 +30,7 @@ from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
 from app.calc.schemes import ALL_SCHEMES
 from app.chat.agentic import agentic_enabled, agentic_research
+from app.chat.citations import build, parse_marks
 from app.chat.fullcontext import fullcontext_events
 from app.chat.generate import stream_answer
 from app.chat.guard import sanitize_input, screen_input
@@ -163,7 +164,8 @@ def _canned(text: str):
 
 
 def _rag_events(message: str, topic: str, und: Understanding | None):
-    """RAG 路徑的事件流：檢索（agentic 或一次性）→ citations → 逐句核對出處的 delta → done。"""
+    """RAG 路徑的事件流：檢索（agentic 或一次性）→ citations（檢索命中的預覽）→
+    逐句核對出處的 delta → citations（答案實際引用的來源與句段，附改寫後的完整答案）→ done。"""
     queries = und.queries if (und and und.queries) else [message]
     logger.info("問答檢索：%s（查詢 %s、主題 %s）", message, queries, topic)
     id_groups: list[tuple[str, list[str]]] = []
@@ -199,9 +201,10 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
         for i, h in enumerate(hits)
     ]
     logger.info("檢索命中 %d 條", len(citations))
+    # 預覽：生成期間先讓前端列出檢索到的依據；答案寫完後再送實際引用的版本取代
     yield _ndjson({"type": "citations", "citations": [c.model_dump() for c in citations]})
 
-    # 引用編號維持全域一致，[n] 引用不受分組影響
+    # 引用編號維持全域一致，[n.k] 引用不受分組影響
     number = {h.chunk.id: i + 1 for i, h in enumerate(hits)}
     groups = [
         (label, [number[cid] for cid in cids if cid in number])
@@ -234,6 +237,15 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
         logger.warning("LLM 串流生成失敗：%s", exc)
         if not emitted:
             yield _ndjson({"type": "delta", "text": template})
+    if answer:
+        # 標記對應回來源句段；只列答案實際引用的來源，依出現順序重編號
+        by_n = {i + 1: h.chunk for i, h in enumerate(hits)}
+        final, cited = build(answer, parse_marks(answer), by_n)
+        logger.info("RAG 模式：引用 %d 條來源、%d 個句段（檢索命中 %d 條）",
+                    len(cited), sum(len(c.segments) for c in cited), len(hits))
+        yield _ndjson({
+            "type": "citations", "citations": [c.model_dump() for c in cited], "answer": final,
+        })
     # 送出的內容已逐句過濾過，此處僅作為 done 事件的欄位來源（真正的攔截在
     # stream_grounded 內，故恆為空）
     ungrounded = log_ungrounded(answer, sources) if answer else []
@@ -247,7 +259,10 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
 def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
     """NDJSON 串流：
     {"type":"understanding","intent":…,"fills":{…}}（前置理解有結果時先送）
-    → {"type":"citations","citations":[...]} → {"type":"delta","text":"…"}×N
+    → {"type":"citations","citations":[...]}（RAG：檢索命中的預覽）
+    → {"type":"delta","text":"…"}×N
+    → {"type":"citations","citations":[...],"answer":"…"}（答案實際引用的來源與句段；
+      answer 為標記改寫後的完整答案，前端以它取代串流累積的文字）
     → {"type":"done","generated":bool}（generated=LLM 生成；false=罐頭/模板訊息）
     離題／純自述在理解後即短路，不做檢索；前置理解失敗則退回單一查詢流程。
     """

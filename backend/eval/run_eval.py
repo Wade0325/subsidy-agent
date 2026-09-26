@@ -155,9 +155,10 @@ def run_guard(case: dict) -> Outcome:
 # 由 main() 依 --chat-mode／--no-judge 設定
 CHAT_MODE = os.environ.get("RENT_CHAT_MODE", "rag")
 JUDGE = True
+COMPARE_CHECK = False  # 同一份答案也判讀核對前的版本（成對比較核對層的效果）
 
-# 答案裡的引用標記：[n]、[來源 n]、【n】；階段 3 起加上單位編號 [n.k]
-_MARK = re.compile(r"[\[【]\s*(?:來源\s*)?(\d{1,3})(?:\s*[.．]\s*(\d{1,3}))?\s*[\]】]")
+# 答案裡的引用標記：[n]、[來源 n]、【n】，以及句段編號 [n.k]、[n.k1,k2]
+_MARK = re.compile(r"[\[【]\s*(?:來源\s*)?(\d{1,3})(?:\s*[.．]\s*(\d{1,3}(?:\s*,\s*\d{1,3})*))?\s*[\]】]")
 _SENT_END = re.compile(r"(?<=[。！？\n])")
 _LEADING_MARKS = re.compile(r"^\s*((?:[\[【][^\]】\n]{1,12}[\]】]\s*)+)")
 
@@ -222,7 +223,10 @@ def _judge(claim: str, source: str) -> float | None:
 
 def _highlights(cite: dict, unit: str | None) -> list[str]:
     """某個標記點開後會標亮的原文。沒有精準標記（前端退回提問關鍵字）時回空。"""
-    quote = cite.get("quote")
+    if cite.get("segments"):  # 句段編號：[n.k1,k2] 只標這幾段
+        wanted = {int(k) for k in re.split(r"\s*,\s*", unit)} if unit else set()
+        return [cite["text"][s["start"]:s["end"]] for s in cite["segments"] if s["k"] in wanted]
+    quote = cite.get("quote")  # 舊版：模型抄錄的引句（每個來源一句）
     return [quote] if quote else []
 
 
@@ -232,48 +236,76 @@ def _covers(highlight: str, evidence: str) -> bool:
     return bool(hl) and (ev in hl or (hl in ev and len(hl) * 2 >= len(ev)))
 
 
-def _run_chat(question: str, topic: str) -> tuple[str, list[dict], list]:
-    """照 /api/chat 的流程跑一次問答，回傳（答案全文, citations, 檢索命中的 chunk）。"""
+@dataclass
+class ChatRun:
+    answer: str  # 最終版答案（標記核對、改寫後）
+    cites: list[dict]  # 最終版 citations
+    raw: str  # 串流送出的原文（標記未經核對）
+    sources: dict  # 生成時的來源編號 → chunk
+    retrieved: list = field(default_factory=list)  # RAG 檢索命中的 chunk
+
+
+def _run_chat(question: str, topic: str) -> ChatRun:
+    """照 /api/chat 的流程跑一次問答。"""
     import app.main as main  # 延後載入：其他 kind 不需要建 FastAPI app
+    from app.chat.fullcontext import corpus_sources
 
     retrieved: list = []
-    orig_agentic, orig_retrieve = main.agentic_research, main.retrieve_multi
+    prompt_chunks: list = []
+    orig = (main.agentic_research, main.retrieve_multi, main.stream_answer)
 
     def spy_agentic(*args, **kwargs):
-        result = orig_agentic(*args, **kwargs)
+        result = orig[0](*args, **kwargs)
         retrieved.extend(h.chunk for h in result.hits)
         return result
 
     def spy_retrieve(*args, **kwargs):
-        hits = orig_retrieve(*args, **kwargs)
+        hits = orig[1](*args, **kwargs)
         retrieved.extend(h.chunk for h in hits)
         return hits
 
-    main.agentic_research, main.retrieve_multi = spy_agentic, spy_retrieve
+    def spy_stream(message, chunks, *args, **kwargs):
+        prompt_chunks[:] = chunks  # 生成時的來源順序＝[來源 n] 編號
+        return orig[2](message, chunks, *args, **kwargs)
+
+    main.agentic_research, main.retrieve_multi, main.stream_answer = spy_agentic, spy_retrieve, spy_stream
     try:
         und = understand(question)
         events: list[dict] = []
+        sources: dict = {}
         if CHAT_MODE == "fullcontext":
             events = list(main.fullcontext_events(question, topic))
+            sources = corpus_sources(topic)
         if not events:  # 與 api_chat 相同：全語料沒吐字就退回 RAG
             events = [json.loads(line) for line in main._rag_events(question, topic, und)]
+            sources = {i + 1: c for i, c in enumerate(prompt_chunks)}
     finally:
-        main.agentic_research, main.retrieve_multi = orig_agentic, orig_retrieve
-    answer = "".join(e["text"] for e in events if e["type"] == "delta")
-    cites = next((e["citations"] for e in events if e["type"] == "citations"), [])
-    return answer, cites, retrieved
+        main.agentic_research, main.retrieve_multi, main.stream_answer = orig
+    raw = "".join(e["text"] for e in events if e["type"] == "delta")
+    finals = [e for e in events if e["type"] == "citations"]
+    # RAG 先送檢索預覽、答案寫完再送實際引用的版本（附改寫後的完整答案）：取最後一個
+    last = finals[-1] if finals else {}
+    return ChatRun(last.get("answer") or raw, last.get("citations", []), raw, sources, retrieved)
 
 
-def run_citation(case: dict) -> Outcome:
-    t0 = time.time()
-    answer, cites, retrieved = _run_chat(case["question"], case.get("topic", "rent"))
+def _unchecked(run: ChatRun) -> tuple[str, list[dict]]:
+    """同一份答案不經核對的版本：只把標記對應回句段（階段 3 的行為）。"""
+    from app.chat.citations import build, parse_marks
+
+    answer, cites = build(run.raw, parse_marks(run.raw), run.sources)
+    return answer, [c.model_dump() for c in cites]
+
+
+def _score(answer: str, cites: list[dict], case: dict, retrieved: list) -> tuple[dict, dict, list[str]]:
+    """一份答案的引用指標：回傳（metrics, record, failures）。"""
     by_n = {c["n"]: c for c in cites}
-
     pairs: list[dict] = []
+    claims: list[dict] = []  # 帶標記的句子，與它所有標記標亮的原文
     invalid: list[str] = []
     shown: dict[int, list[str]] = {}  # 每個來源實際被標亮的原文
     for sentence in _answer_sentences(answer):
         claim = _claim_text(sentence)
+        first = len(pairs)
         for m in _MARK.finditer(sentence):
             n, unit = int(m.group(1)), m.group(2)
             cite = by_n.get(n)
@@ -283,6 +315,14 @@ def run_citation(case: dict) -> Outcome:
             highlights = _highlights(cite, unit)
             shown.setdefault(n, []).extend(highlights)
             pairs.append({"claim": claim, "n": n, "unit": unit, "highlights": highlights})
+        if len(pairs) > first:
+            union = list(dict.fromkeys(h for p in pairs[first:] for h in p["highlights"]))
+            claims.append({"claim": claim, "highlights": union})
+
+    for c in claims:
+        # 句子涵蓋率（同 ALCE 的 citation recall）：一句話所有標記標亮的原文合起來是否支持它
+        if JUDGE and c["claim"]:
+            c["support"] = _judge(c["claim"], "\n".join(c["highlights"])) if c["highlights"] else 0.0
 
     for pair in pairs:
         if not JUDGE or not pair["claim"]:
@@ -297,9 +337,8 @@ def run_citation(case: dict) -> Outcome:
         )
 
     used = {p["n"] for p in pairs}
-    evidence = case.get("evidence", [])
     ev_rows = []
-    for ev in evidence:
+    for ev in case.get("evidence", []):
         law, text = ev["law"], ev["text"]
         cited = [c for c in cites if c["n"] in used and c["law_name"] == law
                  and _norm(text) in _norm(c["text"])]
@@ -312,12 +351,13 @@ def run_citation(case: dict) -> Outcome:
         })
 
     judged = [p for p in pairs if p.get("highlight_score") is not None]
-    hl_sum = sum(p["highlight_score"] for p in judged)
-    src_sum = sum(p["source_score"] or 0.0 for p in judged)
+    judged_claims = [c for c in claims if c.get("support") is not None]
     metrics = {
+        "claims": len(judged_claims),
+        "claim_support": sum(c["support"] for c in judged_claims),
         "pairs": len(judged),
-        "highlight": hl_sum,
-        "source": src_sum,
+        "highlight": sum(p["highlight_score"] for p in judged),
+        "source": sum(p["source_score"] or 0.0 for p in judged),
         "evidence": len(ev_rows),
         "evidence_highlighted": sum(r["highlighted"] for r in ev_rows),
         "evidence_cited": sum(r["cited"] for r in ev_rows),
@@ -328,15 +368,37 @@ def run_citation(case: dict) -> Outcome:
     }
     failures = [f"依據未標到：《{r['law']}》{r['text']}" for r in ev_rows if not r["highlighted"]]
     failures += [f"引用不存在的來源 {m}" for m in invalid]
-    if judged and hl_sum / len(judged) < 0.8:
-        failures.append(f"標記精準率 {hl_sum / len(judged):.0%} < 80%")
+    if judged and metrics["highlight"] / len(judged) < 0.8:
+        failures.append(f"標記精準率 {metrics['highlight'] / len(judged):.0%} < 80%")
     if not pairs:
         failures.append("答案沒有任何引用標記")
+    record = {"answer": answer, "claims": claims, "pairs": pairs, "evidence": ev_rows,
+              "invalid": invalid}
+    return metrics, record, failures
+
+
+def run_citation(case: dict) -> Outcome:
+    t0 = time.time()
+    run = _run_chat(case["question"], case.get("topic", "rent"))
+    metrics, record, failures = _score(run.answer, run.cites, case, run.retrieved)
+    if COMPARE_CHECK and run.sources:
+        # 成對比較：同一份答案核對前的版本（生成本身的變動不影響比較）
+        pre_answer, pre_cites = _unchecked(run)
+        pre_metrics, pre_record, _ = _score(pre_answer, pre_cites, case, run.retrieved)
+        metrics |= {f"pre_{k}": v for k, v in pre_metrics.items()}
+        record["unchecked"] = pre_record
     detail = (
-        f"標記 {hl_sum:.1f}/{len(judged)}｜來源 {src_sum:.1f}/{len(judged)}｜"
-        f"依據標到 {metrics['evidence_highlighted']}/{len(ev_rows)}｜"
-        f"列出 {len(cites)} 用到 {len(used)}"
+        f"句子 {metrics['claim_support']:.1f}/{metrics['claims']}｜"
+        f"標記 {metrics['highlight']:.1f}/{metrics['pairs']}｜"
+        f"來源 {metrics['source']:.1f}/{metrics['pairs']}｜"
+        f"依據標到 {metrics['evidence_highlighted']}/{metrics['evidence']}｜"
+        f"列出 {metrics['listed']} 用到 {metrics['used']}"
     )
+    if "pre_pairs" in metrics:
+        detail += (
+            f"｜核對前：句子 {metrics['pre_claim_support']:.1f}/{metrics['pre_claims']}、"
+            f"標記 {metrics['pre_highlight']:.1f}/{metrics['pre_pairs']}"
+        )
     return Outcome(
         case_id=case["id"],
         kind="citation",
@@ -345,21 +407,24 @@ def run_citation(case: dict) -> Outcome:
         seconds=time.time() - t0,
         failures=failures,
         metrics=metrics,
-        record={"answer": answer, "pairs": pairs, "evidence": ev_rows, "invalid": invalid},
+        record=record,
     )
 
 
-def _citation_summary(outcomes: list[Outcome]) -> list[str]:
-    total = {k: sum(o.metrics.get(k, 0) for o in outcomes) for k in (
+def _citation_summary(outcomes: list[Outcome], prefix: str = "", label: str = "") -> list[str]:
+    keys = (
+        "claims", "claim_support",
         "pairs", "highlight", "source", "evidence", "evidence_highlighted",
         "evidence_cited", "evidence_retrieved", "invalid", "listed", "used",
-    )}
+    )
+    total = {k: sum(o.metrics.get(prefix + k, 0) for o in outcomes) for k in keys}
 
     def ratio(num: str, den: str) -> str:
         return f"{total[num] / total[den]:.0%}" if total[den] else "—"
 
     lines = [
-        f"引用（{CHAT_MODE}）標記精準率 {ratio('highlight', 'pairs')}"
+        f"引用（{CHAT_MODE}{label}）句子涵蓋率 {ratio('claim_support', 'claims')}（{total['claims']} 句）",
+        f"標記精準率 {ratio('highlight', 'pairs')}"
         f"｜來源正確率 {ratio('source', 'pairs')}（{total['pairs']} 個標記）",
         f"依據標到率 {ratio('evidence_highlighted', 'evidence')}"
         f"｜依據引用率 {ratio('evidence_cited', 'evidence')}"
@@ -387,12 +452,15 @@ def main() -> int:
                     help="citation 題的問答模式（預設取 RENT_CHAT_MODE）")
     ap.add_argument("--no-judge", action="store_true",
                     help="citation 題不做 LLM 判讀，只算依據命中")
+    ap.add_argument("--compare-check", action="store_true",
+                    help="citation 題同時判讀同一份答案核對前的版本（成對比較核對層）")
     args = ap.parse_args()
 
-    global CHAT_MODE, JUDGE
+    global CHAT_MODE, JUDGE, COMPARE_CHECK
     if args.chat_mode:
         CHAT_MODE = args.chat_mode
     JUDGE = not args.no_judge
+    COMPARE_CHECK = args.compare_check
 
     cases = yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))["cases"]
     if args.kind:
@@ -423,6 +491,9 @@ def main() -> int:
         if kind == "citation":
             for line in _citation_summary(sub):
                 print(f"           {line}")
+            if any("pre_pairs" in o.metrics for o in sub):
+                for line in _citation_summary(sub, "pre_", "，核對前"):
+                    print(f"           {line}")
     total_ok = sum(o.passed for o in outcomes)
     total_time = sum(o.seconds for o in outcomes)
     print(f"{'總計':10s} {total_ok}/{len(outcomes)} 通過｜耗時 {total_time:.0f}s")
