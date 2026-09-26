@@ -51,8 +51,10 @@ class LlamaCppEmbedder:
     """呼叫遠端 llama.cpp server 的 OpenAI 相容 /v1/embeddings。"""
 
     name = "llama.cpp"
-    # server 對整包 input 算完才回應，全語料（近千塊）單一請求會超過 120 秒逾時
-    BATCH = 32
+    # server 對整包 input 算完才回應，全語料（近千塊）單一請求會超過 120 秒逾時。
+    # 2026-09-26 重建索引時一批 32 塊跑了約 5 分鐘後 server 失去回應；改為 8 塊後
+    # 1025 塊約 2 分鐘建完且穩定
+    BATCH = 8
 
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
