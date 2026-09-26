@@ -92,9 +92,11 @@ class Scorer:
     def __init__(self, sources: dict[int, Chunk]) -> None:
         self.sources = sources
         self.segments: dict[Item, _Features] = {}
+        self.texts: dict[Item, str] = {}  # 正規化後的句段文字：不同來源的同一句話視為重複
         for n, chunk in sources.items():
             for k, (a, b) in enumerate(segments_of(chunk), start=1):
                 self.segments[(n, k)] = _segment_features(chunk.text[a:b])
+                self.texts[(n, k)] = _compact(chunk.text[a:b])
         df: Counter[str] = Counter()
         for f in self.segments.values():
             df.update(f.bigrams)
@@ -125,6 +127,14 @@ class Scorer:
         seg = self.segments.get(item)
         return 0.0 if seg is None else max(self._covered(claim, seg), self._covered(seg, claim))
 
+    def head_in(self, claim_text: str, item: Item) -> bool:
+        """句段的開頭片語（去掉款目編號，到第一個標點為止）是否原樣出現在這段話裡。
+
+        「1.已成年（無完全行為能力者，得由法定代理人代為申請）。」對「並已成年」：
+        整句只有三個字重疊，兩個方向的比例都很低，但開頭「已成年」正是這句的重點。"""
+        head = _head(self.texts.get(item, ""))
+        return len(head) >= 3 and head in claim_text
+
     def best(self, claim: _Features, items) -> tuple[Item | None, float]:
         best_item, best_score = None, 0.0
         for item in items:
@@ -140,6 +150,24 @@ class Scorer:
 @lru_cache(maxsize=16384)
 def _segment_features(text: str) -> _Features:
     return _features(text)
+
+
+_LIST_PREFIX = re.compile(
+    r"^(?:第\d+(?:-\d+)?條(?:之\d+)?|[（(]?[一二三四五六七八九十百]+[）)、]|[（(]?\d{1,2}[）).、．]|【[^】]*】)+"
+)
+_HEAD_END = re.compile(r"[，。；：、（(]")
+
+
+def _compact(text: str) -> str:
+    """正規化並去掉所有空白，供比對開頭片語與判斷兩句是否相同。"""
+    return re.sub(r"\s", "", normalize(text))
+
+
+def _head(compact: str) -> str:
+    """去掉款目編號（（一）、1.、第 N 條）後，到第一個標點為止的片語。"""
+    body = _LIST_PREFIX.sub("", compact)
+    cut = _HEAD_END.search(body)
+    return body[: cut.start()] if cut else body
 
 
 def _groups(answer: str, marks: list[Mark]) -> list[tuple[str, list[int]]]:
@@ -207,18 +235,36 @@ def check_marks(
             stats["無內容"] += sum(len(marks[i].items) for i in idxs)
             continue
         claim = _features(claim_text)
+        claim_compact = _compact(claim_text)
         entries = [(i, item) for i in idxs for item in marks[i].items if item[0] in sources]
-        # 一段話掛了好幾個句段時，每個句段只涵蓋其中一部分：改看句段的內容有多少出現在這段話裡
         grouped = len(entries) > 1
-        rate = scorer.share if grouped else scorer.score
-        keep = KEEP
-        scores = {e: rate(claim, e[1]) for e in entries if e[1][1] is not None}
-        used = {item for (i, item), s in scores.items() if s >= keep}
+
+        def rate(item: Item) -> float:
+            # 一段話掛好幾個句段時，每個句段只涵蓋其中一部分：改看句段的內容有多少
+            # 出現在這段話裡（share）；開頭片語原樣出現在話裡也算有貢獻
+            s = scorer.share(claim, item) if grouped else scorer.score(claim, item)
+            return max(s, KEEP) if scorer.head_in(claim_compact, item) else s
+
+        scores = {e: rate(e[1]) for e in entries if e[1][1] is not None}
+        # 組內各句段只要有貢獻（≥ DROP）就保留；單一標記要夠吻合（≥ KEEP）才直接保留
+        bar = DROP if grouped else KEEP
+        used = {item for (_, item), s in scores.items() if s >= bar}
+        covered_texts = {scorer.texts[item] for item in used}
+
+        def remaining() -> _Features:
+            """這段話還沒被已保留句段涵蓋的部分（改指時新句段要補的是這些）。"""
+            done = [scorer.segments[item] for item in used if item in scorer.segments]
+            return _Features(
+                claim.bigrams - frozenset().union(*(f.bigrams for f in done)),
+                claim.numbers - frozenset().union(*(f.numbers for f in done)),
+            )
+
         for i, (n, k) in entries:
             if k is None:  # 只寫來源：補上該來源中最吻合、且這段話還沒標過的句段
                 best, s = scorer.best(claim, [it for it in scorer.items_of(n) if it not in used])
                 if best and s >= KEEP:
                     used.add(best)
+                    covered_texts.add(scorer.texts[best])
                     result[i].items.append(best)
                     stats["補句段"] += 1
                 else:
@@ -226,28 +272,34 @@ def check_marks(
                     stats["只標來源"] += 1
                 continue
             current = scores[(i, (n, k))]
-            if current >= keep:
+            if current >= bar:
                 result[i].items.append((n, k))
                 stats["保留"] += 1
                 continue
-            # 先找同一來源的其他句段，再找答案已引用的其他來源，最後才找全部候選；
-            # 不改指到這段話已經標過的句段（避免 [1.5][1.5] 這種重複）
+            # 改指：先找同一來源的其他句段，再找答案已引用的其他來源，最後才找全部候選。
+            # 新句段要補上這段話還沒被涵蓋的部分，且不能與已保留的句段同一句話
+            # （住宅法第 15、23 條都有「每屋每月…一萬五千元」，曾被改成重複的兩個標記）
+            target = remaining() if grouped else claim
             pools = [
                 scorer.items_of(n),
                 [it for m in sorted(cited_sources - {n}) for it in scorer.items_of(m)],
                 [it for m in sorted(set(sources) - cited_sources) for it in scorer.items_of(m)],
             ]
             moved = None
-            for pool in pools:
-                best, s = scorer.best(claim, [it for it in pool if it not in used])
-                if best and s >= REPOINT and s >= current + MARGIN:
-                    moved = best
-                    break
+            if len(target.bigrams) >= 3 or target.numbers:
+                for pool in pools:
+                    candidates = [it for it in pool
+                                  if it not in used and scorer.texts[it] not in covered_texts]
+                    best, s = scorer.best(target, candidates)
+                    if best and s >= REPOINT and s >= current + MARGIN:
+                        moved = best
+                        break
             if moved:
                 used.add(moved)
+                covered_texts.add(scorer.texts[moved])
                 result[i].items.append(moved)
                 stats["改指"] += 1
-            elif current >= DROP:
+            elif not grouped and current >= DROP:
                 result[i].items.append((n, k))  # 不確定：保留
                 stats["保留（分數偏低）"] += 1
             else:

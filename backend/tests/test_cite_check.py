@@ -108,3 +108,38 @@ def test_markers_on_their_own_line_support_the_table_above():
         "[2.2][2.3]\n\n以上。"
     )
     assert "[1.2,3]" in _check(answer)
+
+
+ART15 = _chunk("15", "住宅法", "第15條", (
+    "第 15 條\n公益出租人將住宅出租予依本法規定接受主管機關租金補貼者，於住宅出租期間所獲租金收入，"
+    "免納綜合所得稅。但每屋每月租金收入免稅額度不得超過新臺幣一萬五千元。"
+))
+ART23 = _chunk("23", "住宅法", "第23條", (
+    "第 23 條\n住宅所有權人將住宅出租予主管機關者，得減徵租金所得稅：一、所獲租金收入，免納綜合所得稅。"
+    "但每屋每月租金收入免稅額度不得超過新臺幣一萬五千元。"
+))
+ELIGIBLE = _chunk("4", "作業規定", "第四點", (
+    "四、申請者應符合下列各款條件：\n（一）中華民國國民在國內設有戶籍，且符合下列規定之一：\n"
+    "1.已成年（無完全行為能力者，得由法定代理人代為申請）。\n2.未成年且已結束安置無法返家。"
+))
+
+
+def _check_with(sources: dict, answer: str) -> str:
+    marks = check_marks(answer, parse_marks(answer), sources)
+    return build(answer, marks, sources)[0]
+
+
+def test_grouped_marker_is_not_repointed_to_the_same_sentence_in_another_source():
+    # 第 15 條第一句講「租金補貼者的租金收入免稅」、第二句講上限；第 23 條也有同一句上限。
+    # 第一句只涵蓋一部分，不能被改指成第 23 條那句（與第二個標記重複）
+    answer = "房東將住宅出租予接受租金補貼者，租金收入免納綜合所得稅，每屋每月上限一萬五千元 [1.1][1.2]。"
+    assert _check_with({1: ART15, 2: ART23}, answer) == (
+        "房東將住宅出租予接受租金補貼者，租金收入免納綜合所得稅，每屋每月上限一萬五千元 [1.1,2]。"
+    )
+
+
+def test_segment_whose_leading_phrase_appears_in_the_claim_is_kept():
+    # 「1.已成年（無完全行為能力者…）」只有開頭三個字對上，但那正是這句的重點
+    # （四、的引導句較短，與「（一）…設有戶籍」併成第 1 句段；「已成年」是第 2、「未成年」是第 3）
+    answer = "申請人須為中華民國國民且在國內設有戶籍，並已成年 [1.1][1.2][1.3]。"
+    assert _check_with({1: ELIGIBLE}, answer) == "申請人須為中華民國國民且在國內設有戶籍，並已成年 [1.1,2]。"
