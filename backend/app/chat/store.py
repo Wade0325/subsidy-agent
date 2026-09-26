@@ -15,16 +15,24 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    Fusion,
+    FusionQuery,
     MatchValue,
+    Modifier,
     PointStruct,
+    Prefetch,
+    SparseVector,
+    SparseVectorParams,
     VectorParams,
 )
 
+from app.chat.lexical import encode_documents
 from app.chat.models import Chunk
 
 logger = logging.getLogger("rent.store")
 
 COLLECTION = "rent_laws"
+SPARSE = "bm25"  # 稀疏向量名稱（中文 BM25，見 lexical.py）
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "qdrant_data"
 
 _client: QdrantClient | None = None
@@ -45,18 +53,37 @@ def get_client() -> QdrantClient:
     return _client
 
 
+def index_text(chunk: Chunk) -> str:
+    """BM25 與重排用的文字：段落前加上法規名與條號。
+
+    段落單獨看常缺主詞（「十、不得記載承租人不得申請租金補貼。」沒說是哪份文件），
+    補上位置標題能讓 BM25 與重排知道它出自哪裡。做法同 Anthropic 的 Contextual
+    Retrieval，只是標題取自文件結構、不必另外呼叫 LLM 產生
+    （https://www.anthropic.com/engineering/contextual-retrieval）。向量仍以段落本文
+    計算：本文沒變就能沿用既有向量重建索引，不必整包重新嵌入。
+    """
+    return f"《{chunk.law_name}》{chunk.ref}\n{chunk.text}"
+
+
 def build_collection(
     client: QdrantClient, chunks: list[Chunk], embeddings: list[list[float]]
 ) -> None:
+    """embeddings 為各段落本文（chunk.text）的向量；BM25 稀疏向量在這裡以 index_text 產生。"""
     dim = len(embeddings[0])
     if client.collection_exists(COLLECTION):
         client.delete_collection(COLLECTION)
     client.create_collection(
         COLLECTION,
         vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
+        sparse_vectors_config={SPARSE: SparseVectorParams(modifier=Modifier.IDF)},
     )
+    sparse = encode_documents([index_text(c) for c in chunks])
     points = [
-        PointStruct(id=i, vector=embeddings[i], payload=chunks[i].model_dump())
+        PointStruct(
+            id=i,
+            vector={"": embeddings[i], SPARSE: SparseVector(indices=sparse[i][0], values=sparse[i][1])},
+            payload=chunks[i].model_dump(),
+        )
         for i in range(len(chunks))
     ]
     client.upsert(COLLECTION, points=points)
@@ -64,7 +91,7 @@ def build_collection(
     # 檢索命中直接從 payload 還原 Chunk，不需回頭讀原始檔案
     sample = chunks[0].model_dump()
     sample["text"] = sample["text"][:60] + "…"
-    logger.info("Qdrant 重建 %s：%d 點，向量 %d 維（COSINE），payload 欄位=%s",
+    logger.info("Qdrant 重建 %s：%d 點，向量 %d 維（COSINE）＋BM25 稀疏向量，payload 欄位=%s",
                 COLLECTION, len(points), dim, list(sample))
     logger.info("入庫範例 point[0]：vector[:4]=%s… payload=%s",
                 [round(x, 4) for x in embeddings[0][:4]], sample)
@@ -99,14 +126,42 @@ def scroll_by_ref(
     return found[:limit]
 
 
+def has_sparse(client: QdrantClient) -> bool:
+    """索引是否帶 BM25 稀疏向量（舊索引沒有，檢索退回純向量）。"""
+    return bool(client.get_collection(COLLECTION).config.params.sparse_vectors)
+
+
 def search(
-    client: QdrantClient, query_vec: list[float], k: int, topic: str | None = None
+    client: QdrantClient,
+    query_vec: list[float],
+    k: int,
+    topic: str | None = None,
+    sparse_query: tuple[list[int], list[float]] | None = None,
 ) -> list[tuple[Chunk, float]]:
-    """向量檢索 top-k；topic 指定時以 payload 過濾主題語料（rent/ltc/career 分包）。"""
+    """檢索 top-k；topic 指定時以 payload 過濾主題語料（rent/ltc/career 分包）。
+
+    帶 sparse_query 時為混合檢索：向量與 BM25 各取 top-k，以 RRF 依名次融合
+    （https://qdrant.tech/documentation/search/hybrid-queries/）。過濾條件必須放進
+    每個 prefetch——只放在最外層時，預先取回的候選不會被過濾。
+    """
     query_filter = None
     if topic is not None:
         query_filter = Filter(must=[FieldCondition(key="topic", match=MatchValue(value=topic))])
-    result = client.query_points(
-        COLLECTION, query=query_vec, limit=k, with_payload=True, query_filter=query_filter
-    )
+    if sparse_query is None:
+        result = client.query_points(
+            COLLECTION, query=query_vec, limit=k, with_payload=True, query_filter=query_filter
+        )
+    else:
+        indices, values = sparse_query
+        result = client.query_points(
+            COLLECTION,
+            prefetch=[
+                Prefetch(query=query_vec, limit=k, filter=query_filter),
+                Prefetch(query=SparseVector(indices=indices, values=values), using=SPARSE,
+                         limit=k, filter=query_filter),
+            ],
+            query=FusionQuery(fusion=Fusion.RRF),
+            limit=k,
+            with_payload=True,
+        )
     return [(Chunk(**point.payload), point.score) for point in result.points]

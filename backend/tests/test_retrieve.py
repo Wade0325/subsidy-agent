@@ -115,3 +115,13 @@ def test_列點清單合併不拆散():
     # 核定本「八大目標」清單須在同一 chunk（拆成八個迷你塊誰也檢索不全）
     chunks = build_chunks("ltc")
     assert any("營造共生社區" in c.text and "發展人力專業" in c.text for c in chunks)
+
+
+def test_重建索引可沿用本文未變段落的向量():
+    """GPU 主機大量嵌入時曾多次失去回應：只改切法、網址或 BM25 時沿用既有向量。"""
+    from ingest.build_index import existing_vectors
+
+    vectors = existing_vectors(get_client())
+    chunks = build_chunks()
+    assert all(c.text in vectors for c in chunks)
+    assert len({len(v) for v in vectors.values()}) == 1

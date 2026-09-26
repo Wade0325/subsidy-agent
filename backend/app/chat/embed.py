@@ -17,6 +17,8 @@ class Embedder(Protocol):
 
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 
+    def embed_queries(self, texts: list[str]) -> list[list[float]]: ...
+
 
 def _l2_normalize(vec: list[float]) -> list[float]:
     norm = math.sqrt(sum(x * x for x in vec)) or 1.0
@@ -46,6 +48,9 @@ class HashingEmbedder:
             out.append(_l2_normalize(vec))
         return out
 
+    def embed_queries(self, texts: list[str]) -> list[list[float]]:
+        return self.embed(texts)
+
 
 class LlamaCppEmbedder:
     """呼叫遠端 llama.cpp server 的 OpenAI 相容 /v1/embeddings。"""
@@ -67,6 +72,18 @@ class LlamaCppEmbedder:
             )
             out.extend(item["embedding"] for item in data["data"])
         return out
+
+    def embed_queries(self, texts: list[str]) -> list[list[float]]:
+        """查詢端加任務指令（文件端不加）。Qwen3-Embedding 官方說明：加指令通常提升
+        1%～5%，多語情境建議用英文寫（https://github.com/QwenLM/Qwen3-Embedding）。"""
+        return self.embed([f"Instruct: {QUERY_INSTRUCTION}\nQuery: {t}" for t in texts])
+
+
+QUERY_INSTRUCTION = (
+    "Given a question about Taiwan government subsidy regulations (rent subsidies, "
+    "long-term care, employment insurance and job training subsidies), retrieve the "
+    "regulation provisions that answer the question"
+)
 
 
 def get_embedder() -> Embedder:

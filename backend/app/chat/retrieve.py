@@ -1,4 +1,4 @@
-"""查詢管線：嵌入問題 → Qdrant 檢索 top-k → 重排 → 相關性門檻 → top-n。"""
+"""查詢管線：嵌入問題（加任務指令）＋中文 BM25 → Qdrant 混合檢索 top-k → 重排 → 相關性門檻 → top-n。"""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ import os
 import re
 
 from app.chat.embed import get_embedder
+from app.chat.lexical import encode_query
 from app.chat.models import Chunk, RetrievedChunk
 from app.chat.rerank import get_reranker
-from app.chat.store import COLLECTION, get_client, scroll_by_ref, search
+from app.chat.store import COLLECTION, get_client, has_sparse, index_text, scroll_by_ref, search
 
 logger = logging.getLogger("rent.retrieve")
 
@@ -47,22 +48,25 @@ def retrieve_multi(
     client = get_client()
     if not client.collection_exists(COLLECTION):
         return []  # 尚未建庫（請先執行 python -m ingest.build_index）
-    vectors = get_embedder().embed(cleaned)
+    vectors = get_embedder().embed_queries(cleaned)
+    hybrid = has_sparse(client)
     candidates: dict[str, Chunk] = {}
-    for vector in vectors:
-        for chunk, _ in search(client, vector, k, topic):
+    for query, vector in zip(cleaned, vectors):
+        sparse = encode_query(query) if hybrid else None
+        for chunk, _ in search(client, vector, k, topic, sparse):
             candidates.setdefault(chunk.id, chunk)
     n_vector = len(candidates)
     # 條號直取的命中補進候選池，之後照常一起交給重排評分
     for query in cleaned:
         for chunk in scroll_by_ref(client, extract_refs(query), topic):
             candidates.setdefault(chunk.id, chunk)
-    logger.info("檢索候選：%d 條查詢 %s → 向量召回 %d 塊＋條號直取補 %d 塊（topic=%s）",
-                len(cleaned), cleaned, n_vector, len(candidates) - n_vector, topic or "全部")
+    logger.info("檢索候選：%d 條查詢 %s → %s召回 %d 塊＋條號直取補 %d 塊（topic=%s）",
+                len(cleaned), cleaned, "向量＋BM25 " if hybrid else "向量", n_vector,
+                len(candidates) - n_vector, topic or "全部")
     if not candidates:
         return []
     chunks = list(candidates.values())
-    scores = get_reranker().rerank(rerank_query or cleaned[0], [c.text for c in chunks])
+    scores = get_reranker().rerank(rerank_query or cleaned[0], [index_text(c) for c in chunks])
     min_score = float(os.environ.get("RENT_RERANK_MIN_SCORE", str(DEFAULT_MIN_SCORE)))
     ranked = sorted(zip(chunks, scores), key=lambda pair: pair[1], reverse=True)
     hits = [
