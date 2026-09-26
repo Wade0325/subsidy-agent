@@ -13,7 +13,10 @@ class Chunk(BaseModel):
     source_url: str
     revised: str
     status: str
-    topic: str = "rent"  # 主題語料分包：rent（租補/租屋）| ltc（長照3.0）
+    topic: str = "rent"  # 主題語料分包：rent（租補/租屋）| ltc（長照3.0）| career（職涯）
+    # 句段在 text 中的 (起, 迄) 位置：引用的最小粒度（一句、一款或表格一列），
+    # 答案以 [來源.句段] 指出依據，前端依位置標亮（見 segments.py）
+    segments: list[tuple[int, int]] = []
 
 
 class RetrievedChunk(BaseModel):

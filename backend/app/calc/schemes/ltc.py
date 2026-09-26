@@ -21,19 +21,21 @@ _LAW_TABLES = "長期照顧服務申請及給付辦法附表"  # 附表二/四/�
 _LAW_1966 = "長照服務項目與給付"               # 1966 專區彙整（住宿機構補助）
 
 _QUOTES: dict[str, Quote] = {
-    "eligibility": (_LAW_MAIN, "片段", "第一級為身體或心智未失能者，不納入本辦法給付範圍"),
-    "class_def": (_LAW_MAIN, "片段", "一、第一類：列冊之低收入戶、中低收入戶"),
-    "copay_table": (_LAW_TABLES, "附表五", "0 5 16 0 10 30 0 9 27 0 8 25 0 7 21 0 10 30 0 5 16"),
-    "residential_general": (_LAW_1966, "片段", "依稅率級距給予最高每人每年6萬元之補助"),
-    "residential_l4": (_LAW_1966, "片段", "調增補助為每人每年12萬元，並取消排富規定"),
-    # 各等級額度（附表二原文列；第 7、8 級在同一列）
-    "care_2": (_LAW_TABLES, "附表二", "第二級 10,020"),
-    "care_3": (_LAW_TABLES, "附表二", "第三級 15,460"),
-    "care_4": (_LAW_TABLES, "附表二", "第四級 18,580"),
-    "care_5": (_LAW_TABLES, "附表二", "第五級 24,100"),
-    "care_6": (_LAW_TABLES, "附表二", "第六級 28,070"),
-    "care_7": (_LAW_TABLES, "附表二", "第七級 32,090 48,510 第八級 36,180"),
-    "care_8": (_LAW_TABLES, "附表二", "第七級 32,090 48,510 第八級 36,180"),
+    "eligibility": (_LAW_MAIN, "第7條", "第一級為身體或心智未失能者，不納入本辦法給付範圍"),
+    "class_def": (_LAW_MAIN, "第14條", "一、第一類：列冊之低收入戶、中低收入戶"),
+    "copay_table": (_LAW_TABLES, "附表五", "照顧及專業服務（B、C 碼）部分負擔比率：第一類 0%；第二類 5%；第三類 16%。"),
+    "copay_respite": (_LAW_TABLES, "附表五", "家庭照顧者支持服務之喘息服務（G 碼）部分負擔比率：第一類 0%；第二類 5%；第三類 16%。"),
+    "residential_general": (_LAW_1966, "住宿式", "依稅率級距給予最高每人每年6萬元之補助"),
+    "residential_l4": (_LAW_1966, "住宿式", "調增補助為每人每年12萬元，並取消排富規定"),
+    # 各等級額度（附表二逐列轉寫，每級一列；數字與規則表的一致性由對帳測試把關）
+    **{
+        f"care_{level}": (_LAW_TABLES, "附表二", f"{label}：照顧及專業服務（B、C 碼）每月給付額度 {amount} 元")
+        for level, (label, amount) in {
+            2: ("第二級", "10,020"), 3: ("第三級", "15,460"), 4: ("第四級", "18,580"),
+            5: ("第五級", "24,100"), 6: ("第六級", "28,070"), 7: ("第七級", "32,090"),
+            8: ("第八級", "36,180"),
+        }.items()
+    },
 }
 
 _CLASS_LABEL = {1: "第一類（免部分負擔）", 2: "第二類", 3: "第三類（一般戶）"}
@@ -103,6 +105,7 @@ class LtcScheme:
         # 部分負擔（第 14 條身分別 × 附表五比率）
         citer.add("class_def")
         citer.add("copay_table")
+        citer.add("copay_respite")
         cls = rules.identity_class_map[profile.disadvantage]
         care_pct = getattr(rules.copay_percent.care, f"class_{cls}")
         respite_pct = getattr(rules.copay_percent.respite, f"class_{cls}")

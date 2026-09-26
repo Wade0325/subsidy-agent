@@ -23,12 +23,25 @@ RULES = load_scheme_rules("ltc", LtcRules)
 _LEVEL_CN = {2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "七", 8: "八"}
 
 
-# ---------- 附表二：各等級每月額度 ----------
+# ---------- 附表二：各等級額度（逐列轉寫，每級一列）----------
+
+def _level_row(level: int) -> re.Match:
+    m = re.search(
+        rf"^第{_LEVEL_CN[level]}級：照顧及專業服務（B、C 碼）每月給付額度 ([\d,]+) 元；"
+        rf"家庭照顧者支持服務之喘息服務（G 碼）每年給付額度 ([\d,]+) 元。$",
+        TABLES_TXT, re.M,
+    )
+    assert m, f"附表二找不到第{_LEVEL_CN[level]}級那一列（轉寫格式漂移）"
+    return m
+
+
+def _amount(text: str) -> int:
+    return int(text.replace(",", ""))
+
 
 def test_care_monthly_all_levels_in_source():
     for level, amount in RULES.care_monthly.items():
-        needle = f"第{_LEVEL_CN[level]}級 {amount:,}"
-        assert needle in TABLES_TXT, f"附表二找不到「{needle}」（原文改版或 yaml 沒跟上）"
+        assert _amount(_level_row(level)[1]) == amount, f"第{level}級照顧及專業服務額度不符"
 
 
 def test_care_monthly_covers_2_to_8():
@@ -36,41 +49,47 @@ def test_care_monthly_covers_2_to_8():
 
 
 def test_respite_yearly():
-    assert f"{RULES.respite_yearly.levels_2_6:,}" in TABLES_TXT   # 32,340
-    assert f"{RULES.respite_yearly.levels_7_8:,}" in TABLES_TXT   # 48,510
+    # 喘息額度在原表是合併儲存格：第二～六級一格、第七～八級一格
+    for level in range(2, 9):
+        want = RULES.respite_yearly.levels_7_8 if level >= 7 else RULES.respite_yearly.levels_2_6
+        assert _amount(_level_row(level)[2]) == want, f"第{level}級喘息額度不符"
 
 
 def test_transport_and_assistive_row():
-    # 附表二同一列：四區交通額度＋輔具第一組/第二組
     t = RULES.transport_monthly
-    row = (
-        f"{t['region_1']:,} {t['region_2']:,} {t['region_3']:,} {t['region_4']:,} "
-        f"{RULES.assistive_3yr:,} {RULES.assistive_3yr_group2:,}"
+    transport = (
+        "交通接送服務（D 碼，分區見附表三）每月給付額度，第二級至第八級相同："
+        f"第一區 {t['region_1']:,} 元；第二區 {t['region_2']:,} 元；"
+        f"第三區 {t['region_3']:,} 元；第四區 {t['region_4']:,} 元。"
     )
-    assert row in TABLES_TXT, f"附表二找不到「{row}」"
+    assert transport in TABLES_TXT, f"附表二找不到「{transport}」"
+    assistive = (
+        "輔具及居家無障礙環境改善服務（E、F 碼）每三年給付額度，第二級至第八級相同："
+        f"第一組 {RULES.assistive_3yr:,} 元；第二組 {RULES.assistive_3yr_group2:,} 元。"
+    )
+    assert assistive in TABLES_TXT, f"附表二找不到「{assistive}」"
 
 
 # ---------- 附表五：部分負擔比率 ----------
 
-def test_copay_row_matches_yaml_by_column():
-    # 原文一列 7 組三元組，依附表五 PDF 文字座標由左至右：照顧及專業（B、C）、
-    # 交通接送第一～四區（D）、輔具及居家無障礙（E、F）、喘息（G）。
-    # 必須逐欄對帳：先前只比「三元組的多重集合」，喘息與輔具對調（兩者數字
-    # 恰好是另外兩組的重複）時照樣通過。
-    m = re.search(r"((?:\d+ \d+ \d+ ){6}\d+ \d+ \d+)", TABLES_TXT)
-    assert m, "附表五比率列格式漂移"
-    nums = [int(x) for x in m.group(1).split()]
-    triples = [tuple(nums[i:i + 3]) for i in range(0, 21, 3)]
-
+def test_copay_matches_yaml_by_column():
+    # 逐欄對帳：先前只比「七組比率的多重集合」，喘息與輔具對調時照樣通過。
+    # 轉寫時欄位是依 PDF 表格格線對應（見附表檔檔頭），不是依擷取出的表頭文字順序
     c = RULES.copay_percent
-    columns = [
-        c.care,
-        c.transport["region_1"], c.transport["region_2"],
-        c.transport["region_3"], c.transport["region_4"],
-        c.assistive,
-        c.respite,
-    ]
-    assert triples == [(t.class_1, t.class_2, t.class_3) for t in columns]
+    columns = {
+        "照顧及專業服務（B、C 碼）": c.care,
+        "交通接送服務（D 碼）第一區": c.transport["region_1"],
+        "交通接送服務（D 碼）第二區": c.transport["region_2"],
+        "交通接送服務（D 碼）第三區": c.transport["region_3"],
+        "交通接送服務（D 碼）第四區": c.transport["region_4"],
+        "輔具及居家無障礙環境改善服務（E、F 碼）": c.assistive,
+        "家庭照顧者支持服務之喘息服務（G 碼）": c.respite,
+    }
+    for label, t in columns.items():
+        row = (
+            f"{label}部分負擔比率：第一類 {t.class_1}%；第二類 {t.class_2}%；第三類 {t.class_3}%。"
+        )
+        assert row in TABLES_TXT, f"附表五找不到「{row}」"
 
 
 def test_copay_class1_always_free():

@@ -1,14 +1,26 @@
-"""將 reference/ 的法規文件切成 RAG 用的 Chunk（以「條」或「點」為單位）。"""
+"""將 reference/ 的法規文件切成 RAG 用的 Chunk，並標出每段的句段位置。
+
+每份文件依版面選切法（LAYOUTS 指定，未指定則依內容判斷）：
+- article：法律與法規命令，以行首「第 X 條」為界（含國字條號與「條之一」）
+- point：行政規則，以行首「一、」為界；「壹、」「貳、」大段落各自起算，
+  「附件X」自成一塊
+- table：附表檔，以「附表X」為界；附表內每筆照顧組合紀錄各成一塊
+- section：整理自網頁的彙整檔，以「◎ 標題」為界，每段帶自己的原頁網址
+- outline：計畫文件，以「第X節」為界，節內再依「一、」細分
+- qa：問答集，以題號為界
+- window：沒有可用結構時依句號滑窗
+"""
 
 from __future__ import annotations
 
 import html as htmllib
 import logging
 import re
-from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.chat.models import Chunk
+from app.chat.segments import split_segments
 
 logger = logging.getLogger("rent.parse")
 
@@ -114,9 +126,15 @@ RENT_TABLE_URLS = {
     "附表五": "https://has.nlma.gov.tw/house300e/front/infoExtend",
 }
 
-ARTICLE = re.compile(r"第\s*\d+(?:-\d+)?\s*條")
-POINT = re.compile(r"^[一二三四五六七八九十百]{1,4}、")
-TABLE = re.compile(r"^附表[一二三四五]")
+# 需要指定切法的檔案；其餘依內容判斷（見 _detect_layout）
+LAYOUTS = {
+    "laws/MOHW_長照十年計畫3.0_核定本節選.txt": "outline",
+    "laws/WDA_產業新尖兵計畫問答集.txt": "qa",
+    "laws/MOHW_長照十年計畫3.0_政策總覽.txt": "window",
+    "laws/MOHW_長照服務項目與給付_1966.txt": "section",
+    "laws/BLI_失業給付與就保給付_彙整.txt": "section",
+    "laws/BLI_勞保投保薪資分級表_115.txt": "section",
+}
 
 # glrs 網頁殼的導覽與頁尾殘渣（「您的瀏覽器不支援JavaScript…」那批）：
 # 不濾掉會整包留在「點」策略的前言塊、以及每檔最後一塊的尾端進入語料。
@@ -159,53 +177,263 @@ def clean_html(raw: str) -> str:
     return "\n".join(ln for ln in lines if ln and not _is_chrome(ln))
 
 
-def _split_by_article(text: str) -> list[tuple[str, str]]:
-    marks = list(ARTICLE.finditer(text))
-    if len(marks) < 5:
-        return []
-    chunks: list[tuple[str, str]] = []
-    for i, m in enumerate(marks):
-        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
-        body = text[m.start():end].strip()
-        if len(body) >= 6:
-            chunks.append((re.sub(r"\s+", "", m.group()), body))
-    return chunks
+# .txt 語料開頭的說明段（來源、擷取日、用途…）是整理時加的，不是法規原文，
+# 不能讓它被當成官方條文引用；網頁彙整檔內的頁面資訊行同理
+_HEADER_KEY = re.compile(r"^(來源|擷取日|下載網址|檔案|來源網址|附件取得|法規本文|條文取得)[：:]", re.M)
+_PAGE_META = re.compile(r"^[ \t]*(資料來源|建檔日期|更新時間)[：:].*\n?", re.M)
+
+
+def strip_header(text: str) -> str:
+    lines = text.split("\n")
+    # 慣例：檔頭最後一行是「擷取日：」；有些檔案檔頭與正文之間沒有空行
+    cut = next((i for i, ln in enumerate(lines[:15]) if ln.startswith("擷取日")), None)
+    if cut is not None:
+        text = "\n".join(lines[cut + 1:])
+    else:
+        head, sep, rest = text.partition("\n\n")
+        if sep and head.count("\n") < 12 and _HEADER_KEY.search(head):
+            text = rest
+    return _PAGE_META.sub("", text)
+
+
+@dataclass(frozen=True)
+class Piece:
+    ref: str
+    body: str
+    url: str | None = None  # 段落自己的原頁網址（section 切法）；None 用整份文件的網址
+    group: int = 0  # 迷你塊只在同一群組（同一大段落／附表／節）內合併
 
 
 MIN_BODY_CHARS = 6  # 比這更短的段落是空標題或殘渣，不成塊
 
+_CN_DIGIT = {"〇": 0, "零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+             "六": 6, "七": 7, "八": 8, "九": 9}
+_CN_UNIT = {"十": 10, "百": 100, "千": 1000}
 
-def _split_at_lines(
-    lines: list[str],
-    idxs: list[int],
-    ref_of: Callable[[str], str],
-    keep_preamble: bool = False,
-) -> list[tuple[str, str]]:
-    """以「起始行索引」把行切成段：第 i 段是 idxs[i] 到下一個起始行之前。"""
-    chunks: list[tuple[str, str]] = []
-    if keep_preamble:
-        preamble = "\n".join(lines[: idxs[0]]).strip()  # 首個列點前的導語不可丟（如章節目標說明）
-        if len(preamble) >= MIN_BODY_CHARS:
-            chunks.append(("前言", preamble))
-    for j, i in enumerate(idxs):
-        end = idxs[j + 1] if j + 1 < len(idxs) else len(lines)
-        body = "\n".join(lines[i:end]).strip()
+
+def _cn_int(text: str) -> int:
+    """條號數字轉整數：「二十三」→ 23；阿拉伯數字原樣轉換。"""
+    if text.isdigit():
+        return int(text)
+    total, current = 0, 0
+    for ch in text:
+        if ch in _CN_DIGIT:
+            current = _CN_DIGIT[ch]
+        elif ch in _CN_UNIT:
+            total += (current or 1) * _CN_UNIT[ch]
+            current = 0
+    return total + current
+
+
+class _Collector:
+    """逐行累積段落；flush 時依長度決定是否成塊。"""
+
+    def __init__(self) -> None:
+        self.pieces: list[Piece] = []
+        self.ref: str | None = None
+        self.lines: list[str] = []
+        self.url: str | None = None
+        self.group = 0
+
+    def start(self, ref: str | None, lines: list[str], url: str | None = None,
+              new_group: bool = False) -> None:
+        self.flush()
+        if new_group:
+            self.group += 1
+        self.ref, self.lines, self.url = ref, lines, url
+
+    def flush(self) -> None:
+        body = "\n".join(self.lines).strip()
+        if self.ref is not None and len(body) >= MIN_BODY_CHARS:
+            self.pieces.append(Piece(self.ref, body, self.url, self.group))
+        self.lines = []
+
+
+# ---------- article：法律與法規命令 ----------
+
+# 只認「整行就是條號」的標題：內文提到「依第 18 條規定」不能被當成條文開頭
+# （勞保局彙整檔曾因此整份被切成「第18條·1、第18條·2…」）
+_ARTICLE_HEAD = re.compile(
+    r"^[ \t　]*第\s*(?P<num>[\d一二三四五六七八九十百千零〇]+)(?:-(?P<dash>\d+))?\s*條"
+    r"(?:\s*之\s*(?P<sub>[\d一二三四五六七八九十]+))?[ \t　]*(?:（[^）\n]*）)?[ \t　]*$",
+    re.M,
+)
+# 章節標題夾在兩條之間，會被併進前一條的尾巴，切掉
+_CHAPTER_LINE = re.compile(r"^[ \t　]*第\s*[一二三四五六七八九十百]+\s*[編章節](?:[ \t　].*)?\n?", re.M)
+
+
+def _split_articles(text: str) -> list[Piece]:
+    marks = list(_ARTICLE_HEAD.finditer(text))
+    pieces = []
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        body = _CHAPTER_LINE.sub("", text[m.start():end]).strip()
+        ref = f"第{_cn_int(m['num'])}" + (f"-{m['dash']}" if m["dash"] else "") + "條"
+        if m["sub"]:
+            ref += f"之{_cn_int(m['sub'])}"
         if len(body) >= MIN_BODY_CHARS:
-            chunks.append((ref_of(lines[i]), body))
-    return chunks
+            pieces.append(Piece(ref, body))
+    return pieces
 
 
-def _split_by_point(text: str) -> list[tuple[str, str]]:
+# ---------- point：行政規則 ----------
+
+_POINT_HEAD = re.compile(r"^[ \t　]*([一二三四五六七八九十百]{1,4})、")
+_PART_HEAD = re.compile(r"^[ \t　]*[壹貳參肆伍陸柒捌玖拾]+、\s*(\S.*?)\s*$")
+_ANNEX_HEAD = re.compile(r"^[ \t　]*(附件[一二三四五六七八九十]+)")
+
+
+def _split_points(text: str) -> list[Piece]:
+    """「一、」為界。《住宅租賃定型化契約應記載及不得記載事項》分「壹、應記載事項」
+    與「貳、不得記載事項」兩段、點次各自從一起算，ref 須帶段名才分得開；其後的
+    附件一～三自成一塊，附件內的「一、」不再切點（曾被整包黏進「不得記載事項」第十點）。"""
     lines = text.split("\n")
-    idxs = [i for i, ln in enumerate(lines) if POINT.match(ln)]
-    if len(idxs) < 5:
-        return []
-    return _split_at_lines(
-        lines, idxs, lambda ln: "第" + POINT.match(ln).group().rstrip("、") + "點", True
-    )
+    multi_part = sum(1 for ln in lines if _PART_HEAD.match(ln)) >= 2
+    out = _Collector()
+    out.start("前言", [])
+    part = ""
+    pending: list[str] = []  # 大段落標題行，接到該段第一點開頭
+    in_annex = False
+    for ln in lines:
+        if m := _PART_HEAD.match(ln):
+            out.start(None, [], new_group=True)
+            part = m.group(1) if multi_part else ""
+            pending, in_annex = [ln], False
+            continue
+        if m := _ANNEX_HEAD.match(ln):
+            out.start(m.group(1), pending + [ln], new_group=True)
+            pending, in_annex = [], True
+            continue
+        if not in_annex and (m := _POINT_HEAD.match(ln)):
+            out.start(f"{part}第{m.group(1)}點", pending + [ln])
+            pending = []
+            continue
+        if pending or out.ref is None:
+            pending.append(ln)
+        else:
+            out.lines.append(ln)
+    if pending:
+        out.start(f"{part}前言" if part else "前言", pending)
+    out.flush()
+    return out.pieces
 
 
-def _split_by_window(text: str, size: int = 400) -> list[tuple[str, str]]:
+# ---------- table：附表 ----------
+
+_TABLE_HEAD = re.compile(r"^附表[一二三四五六七八九十]+(?:之[一二三四五六七八九十]+)?")
+# 附表四／四之一的照顧組合紀錄：「【喘息服務】GA05 機構住宿式喘息服務：…」
+_RECORD_HEAD = re.compile(r"^【(?P<cat>[^】]*)】(?:(?P<code>[A-Z]{2}\d{2}[a-z0-9-]*)\s|(?P<rule>通則))")
+
+
+def _split_tables(text: str) -> list[Piece]:
+    out = _Collector()
+    table = None
+    for ln in text.split("\n"):
+        line = ln.strip()
+        if m := _TABLE_HEAD.match(line):
+            table = m.group(0)
+            out.start(table, [ln], new_group=True)
+            continue
+        if table is None:
+            continue  # 第一個附表標題前的文字不收
+        if r := _RECORD_HEAD.match(line):
+            if out.ref == table and len(out.lines) == 1:
+                out.lines = []  # 附表標題後直接接紀錄：標題不自成只有一行的空塊
+            out.start(f"{table}·{r['code'] or r['cat'] + '通則'}", [ln])
+            continue
+        out.lines.append(ln)
+    out.flush()
+    return out.pieces
+
+
+# ---------- section：網頁彙整檔 ----------
+
+_SECTION_HEAD = re.compile(r"^◎\s*(?P<title>\S.*?)\s*$")
+_SECTION_SOURCE = re.compile(r"^（來源：(?P<url>https?://[^\s；;）]+)[^）]*）$")
+
+
+def _split_sections(text: str) -> list[Piece]:
+    out = _Collector()
+    for ln in text.split("\n"):
+        line = ln.strip()
+        if m := _SECTION_HEAD.match(line):
+            out.start(m["title"], [line], new_group=True)
+            continue
+        if out.ref is None:
+            continue
+        if s := _SECTION_SOURCE.match(line):
+            out.url = s["url"]  # 該段的原頁：引用連結點開就是這段內容
+            continue
+        out.lines.append(ln)
+    out.flush()
+    return out.pieces
+
+
+# ---------- outline：計畫文件 ----------
+
+_CHAPTER_HEAD = re.compile(r"^第([一二三四五六七八九十]+)章\s*(.*?)\s*$")
+_SECTION_NO = re.compile(r"^第([一二三四五六七八九十]+)節\s*(.*?)\s*$")
+_ITEM_HEAD = re.compile(r"^([一二三四五六七八九十]+)、\s*(.*?)\s*$")
+
+
+def _split_outline(text: str) -> list[Piece]:
+    """「第X節」為界、節內再依「一、」細分；ref 寫成「第四章第一節 七、喘息服務」。
+    章節標題若緊接著項目，標題行接到第一個項目的開頭，不自成只有標題的空塊。"""
+    out = _Collector()
+    chapter = section = section_ref = ""
+    pending: list[str] = []
+    for ln in text.split("\n"):
+        line = ln.strip()
+        if m := _CHAPTER_HEAD.match(line):
+            out.start(None, [], new_group=True)
+            chapter, section, pending = f"第{m[1]}章", "", [line]
+            continue
+        if m := _SECTION_NO.match(line):
+            out.start(None, [], new_group=True)
+            section = f"第{m[1]}節"
+            section_ref = f"{chapter}{section} {m[2]}".strip()
+            pending.append(line)
+            continue
+        if section and (m := _ITEM_HEAD.match(line)):
+            out.start(f"{chapter}{section} {m[1]}、{m[2]}", pending + [line])
+            pending = []
+            continue
+        if out.ref is None:
+            if section and line:
+                out.start(section_ref, pending + [ln])  # 節的引言文字
+                pending = []
+            else:
+                pending.append(ln)
+            continue
+        out.lines.append(ln)
+    out.flush()
+    return out.pieces
+
+
+# ---------- qa：問答集 ----------
+
+# 題號獨占一行，或後接問題文字；「1. 本計畫…」這類答案內的條列帶點號，不算題號
+_QA_HEAD = re.compile(r"^(\d{1,2})(?:\s+(?=[一-鿿])|\s*$)")
+
+
+def _split_qa(text: str) -> list[Piece]:
+    out = _Collector()
+    expected = 1  # 題號必須連號，避免把折行開頭的數字誤當題號
+    for ln in text.split("\n"):
+        m = _QA_HEAD.match(ln.strip())
+        if m and int(m[1]) == expected:
+            out.start(f"問答{expected}", [ln])
+            expected += 1
+            continue
+        if out.ref is not None:
+            out.lines.append(ln)
+    out.flush()
+    return out.pieces
+
+
+# ---------- window：無結構 ----------
+
+def _split_by_window(text: str, size: int = 400) -> list[Piece]:
     parts = re.split(r"(?<=[。；\n])", text)
     chunks: list[str] = []
     buf = ""
@@ -216,62 +444,90 @@ def _split_by_window(text: str, size: int = 400) -> list[tuple[str, str]]:
         buf += p
     if buf.strip():
         chunks.append(buf.strip())
-    return [(f"片段{i + 1}", c) for i, c in enumerate(chunks) if len(c) >= 10]
+    return [Piece(f"片段{i + 1}", c) for i, c in enumerate(chunks) if len(c) >= 10]
 
 
-def _split_by_table(text: str) -> list[tuple[str, str]]:
-    """附表檔案：以「附表X」起始行分段，ref 取「附表X」。標題前的檔頭略過。"""
+_SPLITTERS = {
+    "article": _split_articles,
+    "point": _split_points,
+    "table": _split_tables,
+    "section": _split_sections,
+    "outline": _split_outline,
+    "qa": _split_qa,
+    "window": _split_by_window,
+}
+
+
+def _detect_layout(text: str) -> str:
+    if len(_ARTICLE_HEAD.findall(text)) >= 2:
+        return "article"
     lines = text.split("\n")
-    idxs = [i for i, ln in enumerate(lines) if TABLE.match(ln)]
-    if len(idxs) < 2:
-        return []
-    # 取完整標題 token：附表四之一≠附表四
-    return _split_at_lines(lines, idxs, lambda ln: ln.split()[0][:5])
+    if sum(1 for ln in lines if _TABLE_HEAD.match(ln.strip())) >= 2:
+        return "table"
+    if sum(1 for ln in lines if _SECTION_HEAD.match(ln.strip())) >= 2:
+        return "section"
+    if sum(1 for ln in lines if _POINT_HEAD.match(ln)) >= 5:
+        return "point"
+    return "window"
 
 
 # chunk 長度上限：超過會讓 llama.cpp rerank 回 500。超過者以滑窗細分為「原ref·n」子塊
 MAX_CHUNK_CHARS = 1200
 # 迷你塊下限：十幾字的列點碎片（「一、申請書。」）單獨成塊對檢索是雜訊，且會把清單
-# 拆散得誰也撈不全，故併回前一塊。「條」ref 不併——法條再短也是獨立引用單位
+# 拆散得誰也撈不全，故併回同群組（同一大段落／同一節）的前一塊
 MIN_CHUNK_CHARS = 60
 
+_POINT_REF = re.compile(r"^(?P<prefix>.*?第)(?P<first>[一二三四五六七八九十百]+)點(?:至第[一二三四五六七八九十百]+點)?$")
 
-def _merge_tiny(chunks: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    merged: list[tuple[str, str]] = []
-    for ref, body in chunks:
-        if merged and len(body) < MIN_CHUNK_CHARS and "條" not in ref:
-            prev_ref, prev_body = merged[-1]
-            merged[-1] = (prev_ref, prev_body + "\n" + body)
+
+def _range_ref(prev: str, cur: str) -> str:
+    """併塊後的 ref 寫成範圍：「不得記載事項第一點」＋「…第二點」→「不得記載事項第一點至第二點」。"""
+    a, b = _POINT_REF.match(prev), _POINT_REF.match(cur)
+    if a and b and a["prefix"] == b["prefix"]:
+        return f"{a['prefix']}{a['first']}點至第{b['first']}點"
+    return prev
+
+
+_MERGE_LAYOUTS = {"point", "outline"}  # 其餘切法的每塊都是獨立引用單位，再短也不併
+
+
+def _merge_tiny(pieces: list[Piece]) -> list[Piece]:
+    merged: list[Piece] = []
+    for p in pieces:
+        prev = merged[-1] if merged else None
+        if prev and len(p.body) < MIN_CHUNK_CHARS and p.group == prev.group:
+            # 前言通常只有法規名稱：短的第一點併進來時，改用第一點的 ref
+            ref = p.ref if prev.ref == "前言" else _range_ref(prev.ref, p.ref)
+            merged[-1] = replace(prev, ref=ref, body=prev.body + "\n" + p.body)
         else:
-            merged.append((ref, body))
+            merged.append(p)
     return merged
 
 
-def split_chunks(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """切塊並回報採用的策略：(策略名, [(ref, body), ...])。"""
-    for strategy, splitter in (
-        ("條", _split_by_article),
-        ("附表", _split_by_table),  # 附表優先於列點：附表內文常帶「一、二、…」列點
-        ("點", _split_by_point),
-        ("滑窗", _split_by_window),
-    ):
-        raw = splitter(text)
-        if raw:
-            break
-    chunks = _merge_tiny(raw)
-    if len(chunks) < len(raw):
-        logger.debug("迷你塊合併：%d 塊（<%d字的碎片）併回前塊", len(raw) - len(chunks), MIN_CHUNK_CHARS)
-    capped: list[tuple[str, str]] = []
-    for ref, body in chunks:
-        if len(body) <= MAX_CHUNK_CHARS:
-            capped.append((ref, body))
-        else:
-            subs = _split_by_window(body, size=800)
-            logger.debug("超長塊細分：《%s》%d 字（>%d）→ %d 個「%s·n」子塊",
-                         ref, len(body), MAX_CHUNK_CHARS, len(subs), ref)
-            for i, (_, sub) in enumerate(subs):
-                capped.append((f"{ref}·{i + 1}", sub))
-    return strategy, capped
+def split_chunks(text: str, layout: str | None = None) -> tuple[str, list[Piece]]:
+    """切塊並回報採用的切法：(切法名稱, [Piece, ...])。"""
+    layout = layout or _detect_layout(text)
+    raw = _SPLITTERS[layout](text)
+    pieces = _merge_tiny(raw) if layout in _MERGE_LAYOUTS else raw
+    if len(pieces) < len(raw):
+        logger.debug("迷你塊合併：%d 塊（<%d字的碎片）併回前塊", len(raw) - len(pieces), MIN_CHUNK_CHARS)
+    capped: list[Piece] = []
+    for p in pieces:
+        if len(p.body) <= MAX_CHUNK_CHARS:
+            capped.append(p)
+            continue
+        subs = _split_by_window(p.body, size=800)
+        logger.debug("超長塊細分：《%s》%d 字（>%d）→ %d 個「%s·n」子塊",
+                     p.ref, len(p.body), MAX_CHUNK_CHARS, len(subs), p.ref)
+        capped.extend(replace(p, ref=f"{p.ref}·{i + 1}", body=s.body) for i, s in enumerate(subs))
+    return layout, capped
+
+
+def source_text(rel: str) -> str:
+    """讀一份語料並清成可切塊的純文字（去網頁殼、去整理說明）。"""
+    path = REFERENCE_DIR / rel
+    raw = path.read_text(encoding="utf-8", errors="ignore")
+    return clean_html(raw) if path.suffix == ".html" else strip_header(raw)
 
 
 def build_chunks(topic: str | None = None) -> list[Chunk]:
@@ -281,26 +537,24 @@ def build_chunks(topic: str | None = None) -> list[Chunk]:
     for rel, name, url, revised, status, entry_topic in CORPUS:
         if topic is not None and entry_topic != topic:
             continue
-        path = REFERENCE_DIR / rel
-        raw = path.read_text(encoding="utf-8", errors="ignore")
-        text = clean_html(raw) if path.suffix == ".html" else raw
-        strategy, pieces = split_chunks(text)
+        layout, pieces = split_chunks(source_text(rel), LAYOUTS.get(rel))
         if not pieces:
-            logger.warning("切塊 %s：切出 0 塊，來源可能是空檔或格式異常", path.name)
+            logger.warning("切塊 %s：切出 0 塊，來源可能是空檔或格式異常", rel)
             continue
-        lens = [len(b) for _, b in pieces]
-        logger.info("切塊 %s：主題=%s 策略=%s → %d 塊（長度 min/avg/max = %d/%d/%d 字）",
-                    path.name, entry_topic, strategy,
+        lens = [len(p.body) for p in pieces]
+        logger.info("切塊 %s：主題=%s 切法=%s → %d 塊（長度 min/avg/max = %d/%d/%d 字）",
+                    Path(rel).name, entry_topic, layout,
                     len(pieces), min(lens), sum(lens) // len(lens), max(lens))
-        for ref, body in pieces:
-            src = url
+        for p in pieces:
+            src = p.url or url
             if rel == RENT_TABLES_FILE:
-                src = next((u for k, u in RENT_TABLE_URLS.items() if ref.startswith(k)), url)
+                src = next((u for k, u in RENT_TABLE_URLS.items() if p.ref.startswith(k)), url)
             logger.debug("  chunk[%d]《%s·%s》%d 字｜%s…",
-                         cid, name, ref, len(body), body[:40].replace("\n", "␤"))
+                         cid, name, p.ref, len(p.body), p.body[:40].replace("\n", "␤"))
             chunks.append(Chunk(
-                id=str(cid), law_name=name, ref=ref, text=body,
+                id=str(cid), law_name=name, ref=p.ref, text=p.body,
                 source_url=src, revised=revised, status=status, topic=entry_topic,
+                segments=split_segments(p.body),
             ))
             cid += 1
     logger.info("切塊完成：共 %d 塊（topic=%s）", len(chunks), topic or "全部")

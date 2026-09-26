@@ -124,7 +124,10 @@ def test_benefit_min_years():
 # ---------- 投保薪資分級表（BLI，115 年版）----------
 
 def test_salary_table_bounds():
-    rows = re.findall(r"第(\d+) 級 [\d,]+ 元(?:以下|至 [\d,]+ 元|以上) ([\d,]+) 元", SALARY_TXT)
+    rows = re.findall(
+        r"^第(\d+)級：月薪資總額 [\d,]+ 元(?:以下|至 [\d,]+ 元|以上)，月投保薪資 ([\d,]+) 元。$",
+        SALARY_TXT, re.M,
+    )
     assert len(rows) == 11, "分級表應為 11 級（格式漂移會讓某列靜默漏檢）"
     amounts = [int(a.replace(",", "")) for _, a in rows]
     assert max(amounts) == EI_RULES.benefit.insured_salary_cap
