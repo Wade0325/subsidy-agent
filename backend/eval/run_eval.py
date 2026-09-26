@@ -1,9 +1,10 @@
-"""黃金集評測：量化檢索品質、agent 行為與防護短路。
+"""黃金集評測：量化檢索品質、agent 行為、防護短路與引用準確度。
 
 用法（需先啟用 .venv，且嵌入/重排服務可連線）：
     python -m eval.run_eval                 # 全部
     python -m eval.run_eval --kind retrieval  # 只跑檢索（不燒 LLM 額度）
     python -m eval.run_eval --kind agentic    # 只跑 agent 行為（會呼叫 LLM）
+    python -m eval.run_eval --kind citation --chat-mode fullcontext  # 引用準確度
     python -m eval.run_eval --id rent-amount-table
 
 注意 Qdrant 本地模式是檔案鎖單例：後端在跑時請用 QDRANT_PATH 指向索引副本，
@@ -17,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -29,6 +32,7 @@ from app.envfile import load_env
 load_env()
 
 from app.chat.agentic import agentic_research  # noqa: E402
+from app.chat.generate import chat_completion  # noqa: E402
 from app.chat.guard import screen_input  # noqa: E402
 from app.chat.retrieve import retrieve_multi  # noqa: E402
 from app.chat.understand import understand  # noqa: E402
@@ -44,6 +48,8 @@ class Outcome:
     detail: str
     seconds: float = 0.0
     failures: list[str] = field(default_factory=list)
+    metrics: dict = field(default_factory=dict)  # citation 題的計數，供彙總
+    record: dict = field(default_factory=dict)  # 寫進 --json 的明細（答案、逐句判讀）
 
 
 def _ref_matches(expected: str, law_name: str, ref: str) -> bool:
@@ -144,7 +150,232 @@ def run_guard(case: dict) -> Outcome:
     return Outcome(case["id"], "guard", not failures, detail, time.time() - t0, failures)
 
 
-RUNNERS = {"retrieval": run_retrieval, "agentic": run_agentic, "guard": run_guard}
+# ---------- citation：引用準確度 ----------
+
+# 由 main() 依 --chat-mode／--no-judge 設定
+CHAT_MODE = os.environ.get("RENT_CHAT_MODE", "rag")
+JUDGE = True
+
+# 答案裡的引用標記：[n]、[來源 n]、【n】；階段 3 起加上單位編號 [n.k]
+_MARK = re.compile(r"[\[【]\s*(?:來源\s*)?(\d{1,3})(?:\s*[.．]\s*(\d{1,3}))?\s*[\]】]")
+_SENT_END = re.compile(r"(?<=[。！？\n])")
+_LEADING_MARKS = re.compile(r"^\s*((?:[\[【][^\]】\n]{1,12}[\]】]\s*)+)")
+
+_JUDGE_PROMPT = (
+    "你是法規引用的審查員。判斷【原文】是否足以支持【答案句】。\n"
+    "- 支持：答案句的主要內容（含數字、條件、對象）都能在原文中找到依據\n"
+    "- 部分：只有部分內容有依據，或原文只是相關、沒有直接講到\n"
+    "- 不支持：原文沒有提到答案句的內容，或內容不符\n"
+    "只輸出一個詞：支持、部分或不支持。"
+)
+_judge_cache: dict[tuple[str, str], float | None] = {}
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def _answer_sentences(answer: str) -> list[str]:
+    """答案切句；模型把標記放在句號後面（「…。[1]」）時，歸回前一句。"""
+    out: list[str] = []
+    for seg in _SENT_END.split(answer):
+        lead = _LEADING_MARKS.match(seg)
+        if lead and out and _MARK.search(lead.group(1)):
+            out[-1] += lead.group(1)
+            seg = seg[lead.end():]
+        if seg.strip():
+            out.append(seg)
+    return out
+
+
+def _claim_text(sentence: str) -> str:
+    """去掉標記與 markdown 記號，只留下要判讀的內容。"""
+    text = _MARK.sub("", sentence)
+    text = re.sub(r"[*#>|`]", " ", text)
+    text = re.sub(r"^\s*[-•]\s*", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _judge(claim: str, source: str) -> float | None:
+    """LLM 判讀原文是否支持答案句：支持 1、部分 0.5、不支持 0；呼叫失敗回 None。"""
+    key = (claim, source)
+    if key not in _judge_cache:
+        reply = chat_completion(
+            [
+                {"role": "system", "content": _JUDGE_PROMPT},
+                {"role": "user", "content": f"【答案句】\n{claim}\n\n【原文】\n{source}"},
+            ],
+            temperature=0.0,
+            timeout=60,
+        )
+        score = None
+        if reply:
+            if "不支持" in reply:
+                score = 0.0
+            elif "部分" in reply:
+                score = 0.5
+            elif "支持" in reply:
+                score = 1.0
+        _judge_cache[key] = score
+    return _judge_cache[key]
+
+
+def _highlights(cite: dict, unit: str | None) -> list[str]:
+    """某個標記點開後會標亮的原文。沒有精準標記（前端退回提問關鍵字）時回空。"""
+    quote = cite.get("quote")
+    return [quote] if quote else []
+
+
+def _covers(highlight: str, evidence: str) -> bool:
+    """標亮的原文是否涵蓋依據：包含依據，或是依據中夠長的一段。"""
+    hl, ev = _norm(highlight), _norm(evidence)
+    return bool(hl) and (ev in hl or (hl in ev and len(hl) * 2 >= len(ev)))
+
+
+def _run_chat(question: str, topic: str) -> tuple[str, list[dict], list]:
+    """照 /api/chat 的流程跑一次問答，回傳（答案全文, citations, 檢索命中的 chunk）。"""
+    import app.main as main  # 延後載入：其他 kind 不需要建 FastAPI app
+
+    retrieved: list = []
+    orig_agentic, orig_retrieve = main.agentic_research, main.retrieve_multi
+
+    def spy_agentic(*args, **kwargs):
+        result = orig_agentic(*args, **kwargs)
+        retrieved.extend(h.chunk for h in result.hits)
+        return result
+
+    def spy_retrieve(*args, **kwargs):
+        hits = orig_retrieve(*args, **kwargs)
+        retrieved.extend(h.chunk for h in hits)
+        return hits
+
+    main.agentic_research, main.retrieve_multi = spy_agentic, spy_retrieve
+    try:
+        und = understand(question)
+        events: list[dict] = []
+        if CHAT_MODE == "fullcontext":
+            events = list(main.fullcontext_events(question, topic))
+        if not events:  # 與 api_chat 相同：全語料沒吐字就退回 RAG
+            events = [json.loads(line) for line in main._rag_events(question, topic, und)]
+    finally:
+        main.agentic_research, main.retrieve_multi = orig_agentic, orig_retrieve
+    answer = "".join(e["text"] for e in events if e["type"] == "delta")
+    cites = next((e["citations"] for e in events if e["type"] == "citations"), [])
+    return answer, cites, retrieved
+
+
+def run_citation(case: dict) -> Outcome:
+    t0 = time.time()
+    answer, cites, retrieved = _run_chat(case["question"], case.get("topic", "rent"))
+    by_n = {c["n"]: c for c in cites}
+
+    pairs: list[dict] = []
+    invalid: list[str] = []
+    shown: dict[int, list[str]] = {}  # 每個來源實際被標亮的原文
+    for sentence in _answer_sentences(answer):
+        claim = _claim_text(sentence)
+        for m in _MARK.finditer(sentence):
+            n, unit = int(m.group(1)), m.group(2)
+            cite = by_n.get(n)
+            if cite is None:
+                invalid.append(m.group(0))
+                continue
+            highlights = _highlights(cite, unit)
+            shown.setdefault(n, []).extend(highlights)
+            pairs.append({"claim": claim, "n": n, "unit": unit, "highlights": highlights})
+
+    for pair in pairs:
+        if not JUDGE or not pair["claim"]:
+            continue
+        cite = by_n[pair["n"]]
+        pair["highlight_score"] = (
+            _judge(pair["claim"], "\n".join(pair["highlights"])) if pair["highlights"] else 0.0
+        )
+        # 標亮的原文已支持就不必再判整段；否則看引用的整段是否支持（區分「標錯句」與「引錯條」）
+        pair["source_score"] = (
+            1.0 if pair["highlight_score"] == 1.0 else _judge(pair["claim"], cite["text"])
+        )
+
+    used = {p["n"] for p in pairs}
+    evidence = case.get("evidence", [])
+    ev_rows = []
+    for ev in evidence:
+        law, text = ev["law"], ev["text"]
+        cited = [c for c in cites if c["n"] in used and c["law_name"] == law
+                 and _norm(text) in _norm(c["text"])]
+        ev_rows.append({
+            "law": law,
+            "text": text,
+            "cited": bool(cited),
+            "highlighted": any(_covers(h, text) for c in cited for h in shown.get(c["n"], [])),
+            "retrieved": any(ch.law_name == law and _norm(text) in _norm(ch.text) for ch in retrieved),
+        })
+
+    judged = [p for p in pairs if p.get("highlight_score") is not None]
+    hl_sum = sum(p["highlight_score"] for p in judged)
+    src_sum = sum(p["source_score"] or 0.0 for p in judged)
+    metrics = {
+        "pairs": len(judged),
+        "highlight": hl_sum,
+        "source": src_sum,
+        "evidence": len(ev_rows),
+        "evidence_highlighted": sum(r["highlighted"] for r in ev_rows),
+        "evidence_cited": sum(r["cited"] for r in ev_rows),
+        "evidence_retrieved": sum(r["retrieved"] for r in ev_rows),
+        "invalid": len(invalid),
+        "listed": len(cites),
+        "used": len(used),
+    }
+    failures = [f"依據未標到：《{r['law']}》{r['text']}" for r in ev_rows if not r["highlighted"]]
+    failures += [f"引用不存在的來源 {m}" for m in invalid]
+    if judged and hl_sum / len(judged) < 0.8:
+        failures.append(f"標記精準率 {hl_sum / len(judged):.0%} < 80%")
+    if not pairs:
+        failures.append("答案沒有任何引用標記")
+    detail = (
+        f"標記 {hl_sum:.1f}/{len(judged)}｜來源 {src_sum:.1f}/{len(judged)}｜"
+        f"依據標到 {metrics['evidence_highlighted']}/{len(ev_rows)}｜"
+        f"列出 {len(cites)} 用到 {len(used)}"
+    )
+    return Outcome(
+        case_id=case["id"],
+        kind="citation",
+        passed=not failures,
+        detail=detail,
+        seconds=time.time() - t0,
+        failures=failures,
+        metrics=metrics,
+        record={"answer": answer, "pairs": pairs, "evidence": ev_rows, "invalid": invalid},
+    )
+
+
+def _citation_summary(outcomes: list[Outcome]) -> list[str]:
+    total = {k: sum(o.metrics.get(k, 0) for o in outcomes) for k in (
+        "pairs", "highlight", "source", "evidence", "evidence_highlighted",
+        "evidence_cited", "evidence_retrieved", "invalid", "listed", "used",
+    )}
+
+    def ratio(num: str, den: str) -> str:
+        return f"{total[num] / total[den]:.0%}" if total[den] else "—"
+
+    lines = [
+        f"引用（{CHAT_MODE}）標記精準率 {ratio('highlight', 'pairs')}"
+        f"｜來源正確率 {ratio('source', 'pairs')}（{total['pairs']} 個標記）",
+        f"依據標到率 {ratio('evidence_highlighted', 'evidence')}"
+        f"｜依據引用率 {ratio('evidence_cited', 'evidence')}"
+        + (f"｜依據檢索命中率 {ratio('evidence_retrieved', 'evidence')}" if CHAT_MODE == "rag" else "")
+        + f"（{total['evidence']} 條依據）",
+        f"無效編號 {total['invalid']}｜列出來源 {total['listed']}、答案用到 {total['used']}",
+    ]
+    return lines
+
+
+RUNNERS = {
+    "retrieval": run_retrieval,
+    "agentic": run_agentic,
+    "guard": run_guard,
+    "citation": run_citation,
+}
 
 
 def main() -> int:
@@ -152,7 +383,16 @@ def main() -> int:
     ap.add_argument("--kind", choices=sorted(RUNNERS), help="只跑某一類")
     ap.add_argument("--id", help="只跑某一題")
     ap.add_argument("--json", help="把結果寫成 JSON 供前後比對")
+    ap.add_argument("--chat-mode", choices=["fullcontext", "rag"],
+                    help="citation 題的問答模式（預設取 RENT_CHAT_MODE）")
+    ap.add_argument("--no-judge", action="store_true",
+                    help="citation 題不做 LLM 判讀，只算依據命中")
     args = ap.parse_args()
+
+    global CHAT_MODE, JUDGE
+    if args.chat_mode:
+        CHAT_MODE = args.chat_mode
+    JUDGE = not args.no_judge
 
     cases = yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))["cases"]
     if args.kind:
@@ -180,6 +420,9 @@ def main() -> int:
         sub = [o for o in outcomes if o.kind == kind]
         ok = sum(o.passed for o in sub)
         print(f"{kind:10s} {ok}/{len(sub)} 通過")
+        if kind == "citation":
+            for line in _citation_summary(sub):
+                print(f"           {line}")
     total_ok = sum(o.passed for o in outcomes)
     total_time = sum(o.seconds for o in outcomes)
     print(f"{'總計':10s} {total_ok}/{len(outcomes)} 通過｜耗時 {total_time:.0f}s")
@@ -191,7 +434,7 @@ def main() -> int:
                     {
                         "id": o.case_id, "kind": o.kind, "passed": o.passed,
                         "detail": o.detail, "seconds": round(o.seconds, 1),
-                        "failures": o.failures,
+                        "failures": o.failures, "metrics": o.metrics, **o.record,
                     }
                     for o in outcomes
                 ],

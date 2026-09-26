@@ -8,6 +8,8 @@
 #   expect_refs   期望命中的依據，格式「法規名|條號」；條號寫 * 代表只比對法規名
 #   expect_tools  期望 agent 至少呼叫過的工具
 #   max_searches  search_law 呼叫次數上限（規則查詢是本地讀表，不計入）
+#   evidence      （citation 題）正確回答應引用的原文：law＝法規名稱，text＝原文片段
+#                 （去空白後比對）。黃色標記要涵蓋這段原文才算標對
 #   note          這題在測什麼、為什麼收進來
 
 cases:
@@ -153,3 +155,136 @@ cases:
     question: 65歲以上的長者有租金補貼加碼嗎？
     forbid_fills: ["age"]
     note: 詢問制度句中的數字不得被當成使用者自身年齡（回歸題）
+
+  # ---- 引用準確度（kind: citation）----
+  # 跑完整問答（前置理解 → 檢索或全語料 → 生成 → 引用），量兩件事：
+  # 1. 標記精準率：答案每句的 [n] 標記，黃色標出的原文是否支持那句話（LLM 判讀）
+  # 2. 依據標記命中率：evidence 列的原文是否被某個引用的黃色標記涵蓋
+  # 用 --chat-mode 切換 fullcontext／rag。
+  - id: cite-single-youth
+    kind: citation
+    topic: rent
+    question: 單身青年租金補貼有加碼嗎？加碼幾倍？
+    evidence:
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 單身青年：一點二倍}
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 單身青年：指成年未達四十歲單身者}
+
+  - id: cite-documents
+    kind: citation
+    topic: rent
+    question: 租金補貼申請要準備哪些文件？
+    evidence:
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 申請書應由申請人簽名或蓋章}
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 定期租賃契約影本或電子契約}
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 載有申請人戶名及帳號之金融機構帳戶證明文件}
+    note: 條列題：同一條的不同款要標到各自那一款，不是只標開頭那句
+
+  - id: cite-landlord-tax
+    kind: citation
+    topic: rent
+    question: 房東不讓我報稅可以申請租金補貼嗎？
+    evidence:
+      - {law: 住宅租賃定型化契約應記載及不得記載事項, text: 不得記載承租人不得申請租金補貼}
+      - {law: 住宅租賃定型化契約應記載及不得記載事項, text: 不得記載承租人不得申報租賃費用支出}
+    note: 基準測試時 RAG 完全沒撈到定型化契約，答案改以作業規定第五點硬套（引用錯誤）
+
+  - id: cite-landlord-benefit
+    kind: citation
+    topic: rent
+    question: 房東把房子租給領租金補貼的房客，有什麼稅賦優惠？
+    evidence:
+      - {law: 住宅法, text: 每屋每月租金收入免稅額度不得超過新臺幣一萬五千元}
+      - {law: 住宅法, text: 得按自用住宅用地稅率課徵}
+
+  - id: cite-taipei-limit
+    kind: citation
+    topic: rent
+    question: 台北市租金補貼每月最多多少？
+    evidence:
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 臺北市：八千元／五千元／三千元}
+
+  - id: cite-taipei-income
+    kind: citation
+    topic: rent
+    question: 臺北市租金補貼的所得標準是多少？
+    evidence:
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 臺北市：一般 六萬一千一百三十七元}
+
+  - id: cite-newlywed
+    kind: citation
+    topic: rent
+    question: 新婚家庭租金補貼加碼幾倍？
+    evidence:
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 登記結婚：一點三倍}
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 登記結婚：一點五倍}
+
+  - id: cite-ltc-respite
+    kind: citation
+    topic: ltc
+    question: 長照的喘息服務一年有多少額度？
+    evidence:
+      - {law: 長期照顧服務申請及給付辦法附表, text: "32,340"}
+      - {law: 長期照顧服務申請及給付辦法附表, text: "48,510"}
+    note: 附表二從 PDF 擷取，欄位表頭順序錯亂，模型容易對錯欄
+
+  - id: cite-ltc-copay
+    kind: citation
+    topic: ltc
+    question: 長照部分負擔比例是多少？
+    evidence:
+      - {law: 長期照顧服務申請及給付辦法附表, text: 0 5 16 0 10 30 0 9 27}
+      - {law: 長期照顧服務申請及給付辦法, text: 第一類：列冊之低收入戶、中低收入戶}
+    note: 基準測試時兩種模式都把附表五的欄位對錯（表頭順序錯亂）
+
+  - id: cite-ltc-level
+    kind: citation
+    topic: ltc
+    question: 長照需要等級幾級以上才能申請給付？
+    evidence:
+      - {law: 長期照顧服務申請及給付辦法, text: 第一級為身體或心智未失能者，不納入本辦法給付範圍}
+
+  - id: cite-ltc-residential
+    kind: citation
+    topic: ltc
+    question: 住進長照住宿式機構，政府補助多少？
+    evidence:
+      - {law: 長照服務項目與給付, text: 最高每人每年6萬元之補助}
+      - {law: 長照服務項目與給付, text: 調增補助為每人每年12萬元}
+
+  - id: cite-pioneer-reward
+    kind: citation
+    topic: career
+    question: 產業新尖兵學習獎勵金每月多少？
+    evidence:
+      - {law: 失業青年職前訓練獎勵要點, text: 每月發給新臺幣八千元}
+      - {law: 失業青年職前訓練獎勵要點, text: 每月發給新臺幣三千元}
+
+  - id: cite-pioneer-eligibility
+    kind: citation
+    topic: career
+    question: 產業新尖兵計畫的補助對象是誰？
+    evidence:
+      - {law: 產業新尖兵計畫, text: 年滿十五歲至二十九歲之本國籍失業或待業青年}
+
+  - id: cite-ui-wait
+    kind: citation
+    topic: career
+    question: 失業給付要等多久才能領？
+    evidence:
+      - {law: 就業保險法, text: 求職登記之第十五日起算}
+      - {law: 就業保險法, text: 自求職登記之日起十四日內仍無法推介就業或安排職業訓練}
+
+  - id: cite-ui-amount
+    kind: citation
+    topic: career
+    question: 失業給付每個月可以領多少？
+    evidence:
+      - {law: 就業保險法, text: 平均月投保薪資百分之六十按月發給}
+
+  - id: cite-ui-duration
+    kind: citation
+    topic: career
+    question: 失業給付最多可以領幾個月？
+    evidence:
+      - {law: 就業保險法, text: 最長發給六個月}
+      - {law: 就業保險法, text: 最長發給九個月}
