@@ -120,3 +120,15 @@ def test_ltc_tables_are_split_per_care_code_with_prices():
     assert "機構住宿式喘息服務：給（支）付價格 2,310 元" in ga05.text
     assert "【喘息服務】" in ga05.text
     assert sum(ref.startswith("附表四·") and ref[4:6].isalpha() for ref in chunks) >= 150
+
+
+def test_ltc_table_links_point_to_pages_that_show_the_numbers():
+    chunks = {c.ref: c for c in build_chunks("ltc") if c.law_name == "長期照顧服務申請及給付辦法附表"}
+    # 附表二各等級額度：1966「申請長照服務」頁直接列出
+    assert chunks["附表二"].source_url == "https://1966.gov.tw/LTC/cp-6533-70777-207.html"
+    # 喘息、專業服務的代碼在 1966 服務頁連同價格列出
+    assert chunks["附表四·GA05"].source_url == "https://1966.gov.tw/LTC/cp-6454-70075-207.html"
+    assert chunks["附表四·CB02"].source_url == "https://1966.gov.tw/LTC/cp-6451-70123-207.html"
+    # 輔具頁只列代碼沒有價格：維持法規頁
+    assert chunks["附表四·EC11"].source_url.startswith("https://law.moj.gov.tw/")
+    assert chunks["附表五"].source_url.startswith("https://law.moj.gov.tw/")

@@ -17,6 +17,7 @@ import html as htmllib
 import logging
 import re
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 from app.chat.models import Chunk
@@ -125,6 +126,14 @@ RENT_TABLE_URLS = {
     "附表四": "https://has.nlma.gov.tw/house300e/front/infoExtend",
     "附表五": "https://has.nlma.gov.tw/house300e/front/infoExtend",
 }
+
+# 長照附表 chunk 的顯示來源：連結點開要看得到那個數字（law.moj 法規頁只有附件下載連結）。
+# 附表二各等級額度在 1966「申請長照服務」頁直接列出；附表四的照顧組合，1966 各服務頁
+# 有列出價格的代碼改指該頁（見 _ltc_code_urls）；附表五各服務的部分負擔比率沒有中央
+# 網頁逐項列出，維持法規頁
+LTC_TABLES_FILE = "laws/L0070059_長照給付辦法附表.txt"
+LTC_1966_FILE = "laws/MOHW_長照服務項目與給付_1966.txt"
+LTC_TABLE_URLS = {"附表二": "https://1966.gov.tw/LTC/cp-6533-70777-207.html"}
 
 # 需要指定切法的檔案；其餘依內容判斷（見 _detect_layout）
 LAYOUTS = {
@@ -530,6 +539,40 @@ def source_text(rel: str) -> str:
     return clean_html(raw) if path.suffix == ".html" else strip_header(raw)
 
 
+_CARE_CODE = re.compile(r"\b([A-Z]{2}\d{2}[a-z]?)\b")
+
+
+_PRICE = re.compile(r"[\d,]+\s*元")
+
+
+@lru_cache(maxsize=1)
+def _ltc_code_urls() -> dict[str, str]:
+    """1966 專區服務頁上連同價格列出的照顧組合代碼 → 該頁網址。
+
+    只收有價格表的頁（金額數至少是代碼數的一半）：輔具頁只列代碼與品項、沒有價格，
+    連過去也查不到數字（2026-09-26 查證 EC11、EH01）。喘息頁的表格是轉置的（先列
+    全部代碼、再列名稱與價格），所以以整頁判斷，不逐筆找。"""
+    mapping: dict[str, str] = {}
+    for piece in _split_sections(source_text(LTC_1966_FILE)):
+        codes = _CARE_CODE.findall(piece.body)
+        if piece.url and codes and len(_PRICE.findall(piece.body)) * 2 >= len(codes):
+            for code in codes:
+                mapping.setdefault(code, piece.url)
+    return mapping
+
+
+def _source_url(rel: str, ref: str, default: str) -> str:
+    """附表 chunk 改指「逐字列出該數字」的官方網頁；其餘用整份文件的網址。"""
+    if rel == RENT_TABLES_FILE:
+        return next((u for k, u in RENT_TABLE_URLS.items() if ref.startswith(k)), default)
+    if rel == LTC_TABLES_FILE:
+        if ref in LTC_TABLE_URLS:
+            return LTC_TABLE_URLS[ref]
+        code = ref.partition("·")[2]
+        return _ltc_code_urls().get(code, default)
+    return default
+
+
 def build_chunks(topic: str | None = None) -> list[Chunk]:
     """組裝語料 chunks；topic 指定時只回傳該主題（None＝全部，RAG 索引用）。"""
     chunks: list[Chunk] = []
@@ -546,9 +589,7 @@ def build_chunks(topic: str | None = None) -> list[Chunk]:
                     Path(rel).name, entry_topic, layout,
                     len(pieces), min(lens), sum(lens) // len(lens), max(lens))
         for p in pieces:
-            src = p.url or url
-            if rel == RENT_TABLES_FILE:
-                src = next((u for k, u in RENT_TABLE_URLS.items() if p.ref.startswith(k)), url)
+            src = p.url or _source_url(rel, p.ref, url)
             logger.debug("  chunk[%d]《%s·%s》%d 字｜%s…",
                          cid, name, p.ref, len(p.body), p.body[:40].replace("\n", "␤"))
             chunks.append(Chunk(
