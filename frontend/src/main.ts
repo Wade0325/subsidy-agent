@@ -1783,11 +1783,14 @@ function showBackendDown(): void {
   );
 }
 
+// preventDefault：瀏覽器自己還會再印一次，連錯誤的訊息一起
 window.addEventListener("error", (event) => {
+  event.preventDefault();
   console.error(`[fatal] 未捕捉錯誤：${errorKind(event.error)}（${event.filename}:${event.lineno}）`);
   showFatalError(String(event.error?.message ?? event.message));
 });
 window.addEventListener("unhandledrejection", (event) => {
+  event.preventDefault();
   console.error(`[fatal] 未處理的 Promise 拒絕：${errorKind(event.reason)}`);
 });
 

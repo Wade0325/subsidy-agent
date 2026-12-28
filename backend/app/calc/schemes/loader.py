@@ -24,6 +24,6 @@ def load_scheme_rules(scheme_id: str, model: type[M]) -> M:
     """讀取該方案最新版規則表（檔名排序最大者）並以 Pydantic 驗證。"""
     paths = sorted(RULES_DIR.glob(f"{scheme_id}-v*.yaml"))
     if not paths:
-        raise FileNotFoundError(f"找不到方案 {scheme_id} 的規則表（{RULES_DIR}）")
+        raise FileNotFoundError(f"找不到方案 {scheme_id} 的規則表（calc/schemes/rules/）")
     data = yaml.safe_load(paths[-1].read_text(encoding="utf-8"))
     return model.model_validate(data)

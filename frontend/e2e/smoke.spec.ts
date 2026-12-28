@@ -218,6 +218,22 @@ test("瀏覽器的主控台不印填的內容與提問", async ({ page }) => {
   for (const value of ["38765", "臺北市", "age = 37"]) expect(text).not.toContain(value);
 });
 
+test("沒接住的錯誤只印種類，瀏覽器也不會自己印出訊息", async ({ page }) => {
+  const printed: string[] = [];
+  page.on("console", (m) => printed.push(m.text()));
+  page.on("pageerror", (e) => printed.push(String(e))); // 瀏覽器自己印的
+  await gotoChat(page);
+  await page.evaluate(() => {
+    setTimeout(() => void Promise.reject(new RangeError("月薪 38765 元")));
+    setTimeout(() => {
+      throw new TypeError("月薪 38765 元");
+    });
+  });
+  await expect.poll(() => printed.join("\n")).toContain("未處理的 Promise 拒絕：RangeError");
+  await expect.poll(() => printed.join("\n")).toContain("未捕捉錯誤：TypeError");
+  expect(printed.join("\n")).not.toContain("38765");
+});
+
 test("右欄「重新試算」：資料齊全前停用，按下在聊天室送出最新結果", async ({ page }) => {
   const errors = trackErrors(page);
   await gotoChat(page);

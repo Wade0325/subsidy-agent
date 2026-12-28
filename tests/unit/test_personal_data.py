@@ -39,6 +39,8 @@ def _kinds(text: str) -> list[str]:
     ("172.31" + ".0.9", "內部網路位址"),
     ("100.101" + ".102.103", "內部網路位址"),
     ("10.10" + ".10.2/24", "內部網路位址"),
+    ("10.10" + ".10.2/32", "內部網路位址"),
+    ("10.10" + ".10.2/31", "內部網路位址"),
     (f"http://{LAN}/2024/x", "內部網路位址"),
     (f"http://{LAN}/99", "內部網路位址"),
     ("http://gpu.tail1234" + ".ts.net:8081", "內部網路位址"),
@@ -61,9 +63,20 @@ def _kinds(text: str) -> list[str]:
     ("hf_" + "a1B2" * 9, "金鑰"),
     ("tskey-auth-" + "a1B2" * 3 + "-c3D4" * 3, "金鑰"),
     ("-----BEGIN OPENSSH" + " PRIVATE KEY-----", "金鑰"),
+    ("-----BEGIN PGP" + " PRIVATE KEY BLOCK-----", "金鑰"),
 ])
 def test_finds_personal_and_sensitive_data(text, kind):
     assert _kinds(text) == [kind]
+
+
+@pytest.mark.parametrize("escape", [r"\n", r"\t", r"\u8a71"])
+@pytest.mark.parametrize("text, kind", [
+    (EMAIL, "信箱"), (PHONE, "手機"), (NATIONAL_ID, "身分證字號"), (LAN, "內部網路位址"),
+    (WINDOWS_HOME, "使用者資料夾"), ("/home" + "/wang", "使用者資料夾"), (KEY, "金鑰"),
+])
+def test_finds_it_right_after_an_escape_in_a_string(escape, text, kind):
+    # JSON 與程式裡的字串：跳脫字元的最後一個字是英數字
+    assert _kinds(f'{{"message": "電話{escape}{text}"}}') == [kind]
 
 
 @pytest.mark.parametrize("text", [
@@ -91,6 +104,8 @@ def test_finds_personal_and_sensitive_data(text, kind):
     "/home/runner/work",
     "/home/node/app",
     r"C:\Users\someone\repo",
+    r"C:\Users\runneradmin\AppData\Local\Temp",
+    r"C:\Users\RUNNER~1\AppData\Local\Temp",
     r"C:\Users\%USERNAME%\repo",
     r"C:\Users\…\repo",
     "/Users/$USER/repo",
@@ -279,6 +294,13 @@ class TestCommits:
         assert personal_data.main(["commits", base, head]) == 0
         head = commit(repo, {"docs/x.md": EMAIL})
         assert personal_data.main(["commits", base, head]) == 1
+
+    def test_people_who_send_a_pr_from_a_fork_do_not_choose_for_others(self, repo, monkeypatch, capsys):
+        monkeypatch.setenv("HEAD_REPO", "someone/fork")
+        base = git(repo, "rev-parse", "HEAD")
+        head = commit(repo, {"docs/x.md": "x"}, email=EMAIL, message=f"標題\n\nwang{EMAIL} 回報的")
+        assert personal_data.main(["commits", base, head]) == 1
+        assert "的訊息第 3 行：信箱" in capsys.readouterr().out
 
     def test_unknown_revision_blocks(self, repo, capsys):
         assert personal_data.main(["commits", "no-such-base", "HEAD"]) == 1

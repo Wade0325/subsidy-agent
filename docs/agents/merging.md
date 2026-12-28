@@ -3,9 +3,9 @@
 開始改動前讀一次，合併前再讀一次。push、開 PR 與合併都由代理自己做，不必先問。
 
 1. **開工**：從 `origin/main` 開新分支。在 worktree 裡不帶使用者的 `backend/.env`（API 金鑰會產生費用），也不連使用者正在用的向量庫。
-2. **commit 與 push 前**：git 的 pre-commit（`.githooks/pre-commit`）在每次 commit 前跑快的檢查（資料夾分類、個人資料、lint、型別檢查與棘輪），pre-push（`.githooks/pre-push`）在每次 push 前檢查要推的每一個 commit；clone 之後執行一次 `git config core.hooksPath .githooks` 啟用，worktree 共用這個設定。不准跳過 hook 或檢查：不用 `--no-verify`（`git commit -n`）、不改 `core.hooksPath`、不用 `-c core.hooksPath=…` 之類的方式；檢查因為 main 上的問題失敗時，合併 main 或等修正的 PR，不繞過。
+2. **commit 與 push 前**：git 的 pre-commit（`.githooks/pre-commit`）在每次 commit 前跑快的檢查（資料夾分類、個人資料與敏感資料、lint、型別檢查與棘輪），pre-push（`.githooks/pre-push`）在每次 push 前檢查要推的每一個 commit；clone 之後執行一次 `git config core.hooksPath .githooks` 啟用，worktree 共用這個設定。不准跳過 hook 或檢查：不用 `--no-verify`（`git commit -n`）、不改 `core.hooksPath`、不用 `-c core.hooksPath=…` 之類的方式；檢查因為 main 上的問題失敗時，合併 main 或等修正的 PR，不繞過。
    - 上傳的檔案放在資料夾分類（`tools/folders.py`）裡可以上傳的資料夾。被擋下的檔案移出 commit、留在本機；要上傳的新資料夾或根目錄的檔案，先在那裡分類。
-   - 個人資料的檢查（`tools/personal_data.py`）擋下時，照它印的做法改寫還沒推的 commit；誤判就把規則改準（單向門）。截圖與 PDF 它看不出來，打開看過再 commit。
+   - 個人資料與敏感資料的檢查（`tools/personal_data.py`）擋下時，照它印的做法改寫還沒推的 commit；誤判就把規則改準（單向門）。截圖與 PDF 它看不出來，打開看過再 commit。
    - 完整的 `tools/check.py` 交給 PR 上的 CI 跑，代理自己不跑，在雲端容器或使用者的電腦上都一樣。開發中照常跑和改動有關的單項（`tools/check.py <項目>`）或單一測試檔。CI 只在 PR、push 到 main 與每週排程時跑，光 push 分支不會跑，所以 push 之後就開 PR，結果在第 5 步看。使用者要求現在就在雲端容器或自己的電腦上跑完整檢查時，照做。
    - skill 或其他指示要求「跑一次完整測試」時，在這個 repo 指的就是 PR 上的 `check`：commit、push、開 PR，`check` 綠燈才算全綠。
    - 只改 `docs/` 底下與根目錄 `*.md` 的 PR，CI 會跳過測試，但有測試讀 `README.md` 與這份文件。這種 PR 開之前，自己跑一次 `tools/check.py pytest`。

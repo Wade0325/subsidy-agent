@@ -157,7 +157,7 @@ def cmd_body() -> int:
         print(f"::error::{problem}")
     if problems:
         return 1
-    print(f"PR 內文有「{USER_VISIBLE}」，也沒有找到個人資料")
+    print(f"PR 內文有「{USER_VISIBLE}」，也沒有找到個人資料與敏感資料")
     return 0
 
 

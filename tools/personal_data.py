@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from ipaddress import ip_interface, ip_network
 from pathlib import Path
@@ -18,9 +18,8 @@ from tools import uploads
 
 PUBLIC_DOMAINS = (".example.com", ".example.net", ".example.org", ".github.com", ".gov.tw")
 INTERNAL_NETWORKS = tuple(ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"))
-PLACEHOLDER_USERS = frozenset({"someone", "user", "runner", "vscode", "node"})
-
-EMAIL = "信箱"
+# runner 開頭的是 GitHub 的 Linux 與 Windows 主機
+PLACEHOLDER_USERS = frozenset({"someone", "user", "vscode", "node", "runner", "runneradmin", "runner~1"})
 
 
 def _public_email(m: re.Match[str]) -> bool:
@@ -33,8 +32,8 @@ def _not_an_internal_host(m: re.Match[str]) -> bool:
         address = ip_interface(m[1] + (m[2] or ""))
     except ValueError:
         return True  # 版本號之類的
-    if m[2] and address.ip == address.network.network_address:
-        return True  # 一整個網段，例如 10.0.0.0/8
+    if address.network.prefixlen < 31 and address.ip == address.network.network_address:
+        return True  # 一整個網段，例如 10.0.0.0/8；/31 與 /32 指的是主機自己
     return not any(address.ip in network for network in INTERNAL_NETWORKS)
 
 
@@ -51,28 +50,33 @@ class Rule:
 
 _SEP = r"(?:[\\/]{1,2}|%5[Cc]|%2[Ff])"
 
-# 開頭的 (?<!…) 讓很長的一行只掃一次
+
+def _start(before: str) -> str:
+    """前面不能緊接 before 裡的字元，很長的一行才只掃一次；緊接在 \\n、\\t、\\u8a71 這類跳脫字元後面的還是開頭。"""
+    return rf"(?:(?<![{before}])|(?<=\\[nrt])|(?<=\\u[0-9A-Fa-f]{{4}}))"
+
+
 RULES = (
     # @2x.png 是高解析度圖片的檔名
-    Rule(EMAIL, re.compile(
+    Rule("信箱", re.compile(
         r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@(?![0-9]x\.)(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})"), _public_email),
     Rule("手機", re.compile(
-        r"(?<![0-9A-Za-z.])((?:\+?886[ -]?|0)9(?:[0-9]{2}[ -]?[0-9]{3}[ -]?[0-9]{3}|[ -]?[0-9]{4}[ -]?[0-9]{4}))"
-        r"(?![0-9A-Za-z])")),
-    Rule("身分證字號", re.compile(r"(?<![0-9A-Za-z])([A-Za-z][1289][0-9]{8})(?![0-9A-Za-z])")),
+        _start("0-9A-Za-z.")
+        + r"((?:\+?886[ -]?|0)9(?:[0-9]{2}[ -]?[0-9]{3}[ -]?[0-9]{3}|[ -]?[0-9]{4}[ -]?[0-9]{4}))(?![0-9A-Za-z])")),
+    Rule("身分證字號", re.compile(_start("0-9A-Za-z") + r"([A-Za-z][1289][0-9]{8})(?![0-9A-Za-z])")),
     Rule("內部網路位址", re.compile(
-        r"(?<![0-9A-Za-z.])([0-9]{1,3}(?:\.[0-9]{1,3}){3})"
+        _start("0-9A-Za-z.") + r"([0-9]{1,3}(?:\.[0-9]{1,3}){3})"
         r"(/(?:3[0-2]|[12]?[0-9])(?![0-9A-Za-z/]|\.[0-9]))?(?![0-9A-Za-z]|\.[0-9])"), _not_an_internal_host),
     Rule("內部網路位址", re.compile(r"(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+ts\.net)(?![A-Za-z0-9-])")),
     Rule("使用者資料夾", re.compile(
-        rf"(?:(?<![A-Za-z0-9])[A-Za-z](?::|%3[Aa]){_SEP}[Uu]sers"  # C:\Users
+        rf"(?:{_start('A-Za-z0-9')}[A-Za-z](?::|%3[Aa]){_SEP}[Uu]sers"  # C:\Users
         rf"|wsl(?:\.localhost|\$){_SEP}[^\\/\s]+{_SEP}home"  # \\wsl.localhost\Ubuntu\home
-        r"|(?<![A-Za-z0-9_.])(?:(?:/mnt)?/[a-z])?/(?:Users|home))"  # /home、/Users、/c/Users、/mnt/c/Users
+        rf"|{_start('A-Za-z0-9_.')}(?:(?:/mnt)?/[a-z])?/(?:Users|home))"  # /home、/Users、/c/Users、/mnt/c/Users
         rf"{_SEP}([^\\/\s\"'`<>|:*?,;()\[\]{{}}，。、；：（）「」]+)"), _placeholder_user),
     Rule("金鑰", re.compile(
-        r"(?<![A-Za-z0-9])(sk-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|gh[a-z]_[A-Za-z0-9]{30,}"
+        _start("A-Za-z0-9") + r"(sk-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|gh[a-z]_[A-Za-z0-9]{30,}"
         r"|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|hf_[A-Za-z0-9]{30,}"
-        r"|tskey-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")),
+        r"|tskey-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----)")),
 )
 
 
@@ -83,10 +87,12 @@ class Found:
     kind: str
 
 
-def find(text: str) -> list[Found]:
+def find(text: str, allowed: Collection[str] = ()) -> list[Found]:
+    """allowed 是另外准許的值，用小寫寫。"""
     return sorted(
         Found(text.count("\n", 0, m.start(1)) + 1, m.start(1) - text.rfind("\n", 0, m.start(1)), rule.kind)
-        for rule in RULES for m in rule.pattern.finditer(text) if not rule.public(m))
+        for rule in RULES for m in rule.pattern.finditer(text)
+        if not rule.public(m) and m[1].lower() not in allowed)
 
 
 def masked(text: str) -> str:
@@ -109,8 +115,7 @@ def _index_blobs() -> dict[tuple[str, str], None]:
 
 def _changed_blobs(revs: Sequence[str]) -> dict[tuple[str, str], None]:
     fields = uploads.fields(uploads.git(
-        "log", "--format=", "--raw", "--no-abbrev", "-z", "-m", "--no-renames",
-        "--diff-filter=ACMRT", "--no-show-signature", *revs))
+        "log", "--format=", "--raw", "--no-abbrev", "-z", *uploads.CHANGED_FILES, *revs))
     return dict.fromkeys((path, info.split()[3])
                          for info, path in zip(fields[::2], fields[1::2], strict=True))
 
@@ -161,7 +166,7 @@ _IDENTITY_REMEDY = """作者的名稱與信箱是公開的。改用 https://gith
 def _report(checked: str, problems: Sequence[Problem], remedies: Sequence[str],
             revs: Sequence[str] | None = None) -> int:
     if not problems:
-        print(f"個人資料：{checked}裡沒有找到")
+        print(f"個人資料與敏感資料：{checked}裡沒有找到")
         return 0
 
     def describe(problem: Problem) -> str:
@@ -169,31 +174,31 @@ def _report(checked: str, problems: Sequence[Problem], remedies: Sequence[str],
             return f"  {problem.text}"
         return f"  {problem.text}（commit {uploads.commits_touching(problem.path, revs)}）"
 
-    print("個人資料（tools/personal_data.py）：找到不能上 GitHub 的內容")
+    print("個人資料與敏感資料（tools/personal_data.py）：找到不能上 GitHub 的內容")
     uploads.print_listed(map(describe, problems), len(problems))
     print("\n".join(remedies))
     return 1
 
 
 def _check_commits(revs: Sequence[str], remedy: str, *, emails: bool = True, shas: Sequence[str] = ()) -> int:
-    """emails 是要不要查作者自己的信箱；shas 是要推的 ref 指到的東西，可能是 tag。"""
+    """emails 是要不要查作者與提交者自己的信箱，別人的一律查；shas 是要推的 ref 指到的東西，可能是 tag。"""
     commits = uploads.fields(uploads.git(
-        "log", "-z", "--format=%h%x01%an <%ae>%n%cn <%ce>%x01%B", "--no-show-signature", *revs))
+        "log", "-z", "--format=%h%x01%an <%ae>%n%cn <%ce>%x01%ae%x01%ce%x01%B", "--no-show-signature", *revs))
     identity: list[Problem] = []
     content = _tag_problems(shas)
     for commit in commits:
-        sha, people, message = commit.split("\x01")
+        sha, people, author, committer, message = commit.split("\x01")
         if emails:
             identity += dict.fromkeys(Problem(f"commit {sha} 的作者或提交者：{f.kind}") for f in find(people))
-        content += [Problem(f"commit {sha} 的訊息第 {f.line} 行：{f.kind}")
-                    for f in find(message) if emails or f.kind != EMAIL]
+        own = () if emails else (author.lower(), committer.lower())  # 訊息裡的 Signed-off-by 也是自己寫的
+        content += [Problem(f"commit {sha} 的訊息第 {f.line} 行：{f.kind}") for f in find(message, own)]
     blobs = _changed_blobs(revs)
     content += _file_problems(blobs)
     remedies = [remedy, *([_EXAMPLE_HINT] if content else []), *([_IDENTITY_REMEDY] if identity else [])]
     return _report(f"{len(blobs)} 個檔案與 {len(commits)} 個 commit ", [*identity, *content], remedies, revs)
 
 
-@uploads.fail_closed("個人資料")
+@uploads.fail_closed("個人資料與敏感資料")
 def main(argv: Sequence[str] | None = None, stdin: TextIO | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:

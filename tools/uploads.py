@@ -11,6 +11,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MAX_LISTED = 30
 
+# git log 列出每個 commit 新增或改過的檔案：合併時才改的也算，改名的當成新檔案。
+# 找問題與查是哪個 commit 放進來的要用同一組，才對得起來
+CHANGED_FILES = ("-m", "--no-renames", "--diff-filter=ACMRT", "--no-show-signature")
+
 
 def git(*args: str, stdin: bytes | None = None) -> bytes:
     return subprocess.run(["git", *args], cwd=ROOT, input=stdin, capture_output=True, check=True).stdout
@@ -41,8 +45,7 @@ def missing_on(remote: str, shas: Sequence[str]) -> list[str]:
 
 
 def commits_touching(path: str, revs: Sequence[str]) -> str:
-    out = git("--literal-pathspecs", "log", "--format=%h", "-m", "--no-renames",
-              "--diff-filter=ACMRT", "--no-show-signature", *revs, "--", path)
+    out = git("--literal-pathspecs", "log", "--format=%h", *CHANGED_FILES, *revs, "--", path)
     return "、".join(dict.fromkeys(out.decode().split()))
 
 

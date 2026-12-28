@@ -274,4 +274,4 @@ def test_日誌只寫找不到出處的數字有幾個(caplog):
     from app.chat.verify import log_ungrounded
     assert log_ungrounded("你的月薪 38,765 元。", LAW_SOURCES)
     assert "1 個" in caplog.text
-    assert "38,765" not in caplog.text
+    assert "38765" not in caplog.text.replace(",", "")

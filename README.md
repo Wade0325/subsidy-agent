@@ -201,7 +201,7 @@ npm run dev
 
 在 Git Bash、macOS 或 Linux 也可以用 `./start.sh` 一次開兩個，或用 `./start.sh back`、`./start.sh front` 只開一個。
 
-畫面寫「無法連線到試算服務」時，是後端沒有啟動：<http://127.0.0.1:8000/api/health> 要回 `{"ok":true}`。瀏覽器的 Console 會印出每次 API 的往來（`[api →]`、`[api ←]`）與流程（`[flow]`），不印填的內容與提問。
+畫面寫「無法連線到試算服務」時，是後端沒有啟動：<http://127.0.0.1:8000/api/health> 要回 `{"ok":true}`。瀏覽器的 Console 會印出每次 API 的往來（`[api →]`、`[api ←]`）與流程（`[flow]`），不印填的內容與提問；沒接住的錯誤只印種類（`[fatal]`），要看訊息與堆疊時，在 Chrome 開發者工具的 Sources 勾選「Pause on uncaught exceptions」。
 
 #### 環境變數
 
@@ -320,7 +320,7 @@ npx playwright install chromium   # 只要一次；Playwright 升版後再裝一
 npm run test:browser              # 或從 repo 根目錄 backend\.venv\Scripts\python.exe tools/check.py playwright
 ```
 
-clone 之後執行一次下面這行，讓 git 在每次 commit 前跑快的檢查（資料夾分類、個人資料、lint、型別檢查與棘輪；測試交給 CI），並在每次 push 前用前兩項檢查要推的每一個 commit。只影響開發用的 git checkout，發布包的使用者不需要：
+clone 之後執行一次下面這行，讓 git 在每次 commit 前跑快的檢查（資料夾分類、個人資料與敏感資料、lint、型別檢查與棘輪；測試交給 CI），並在每次 push 前用前兩項檢查要推的每一個 commit。只影響開發用的 git checkout，發布包的使用者不需要：
 
 ```powershell
 git config core.hooksPath .githooks
@@ -328,7 +328,7 @@ git config core.hooksPath .githooks
 
 > `tools/check.py` 是唯一的檢查清單，CI 與 pre-commit 跑的也是它。資料夾分類（`tools/folders.py`）列出哪些資料夾的檔案可以上傳到 GitHub；`.env`、向量庫、錄影之類只留本機的檔案，commit 與 push 時都會被擋下。新增最上層的資料夾或根目錄的檔案時，先在那裡分類。型別檢查只擋新增的錯誤：既有的 Python 錯誤記在錯誤清單 `.basedpyright/baseline.json`；ratchet 確認它和前端的 `// @ts-nocheck` 都沒有比 `origin/main` 多。修掉清單裡的錯誤時，basedpyright 會自己改寫錯誤清單，記得把它一起 commit。
 >
-> 個人資料與敏感資料不能上 GitHub，推上去就公開了，之後刪掉也還看得到。`tools/personal_data.py` 檢查檔案、commit 訊息、作者信箱，以及 PR 的標題與內文，找個人信箱、手機、身分證字號、內部網路位址、有使用者名稱的資料夾路徑與金鑰。姓名、地址、圖片與 PDF 裡的字它看不出來，上傳前自己看過。要貼到 issue、PR 或留言的文字，先存成檔案再用 `python -m tools.personal_data file <檔案>` 查一次。從 fork 來的 commit 不查信箱，用哪一個是作者自己的決定。hook 執行的是目前分支裡的檢查，這項檢查加進來之前開的分支，先合併 `main` 再 push。
+> 個人資料與敏感資料不能上 GitHub，推上去就公開了，之後刪掉也還看得到。`tools/personal_data.py` 檢查檔案、commit 訊息、作者信箱，以及 PR 的標題與內文，找個人信箱、手機、身分證字號、內部網路位址、有使用者名稱的資料夾路徑與金鑰。姓名、地址、圖片與 PDF 裡的字它看不出來，上傳前自己看過。要貼到 issue、PR 或留言的文字，先存成檔案再用 `python -m tools.personal_data file <檔案>` 查一次。從 fork 來的 commit 不查作者與提交者自己的信箱，用哪一個是他們的決定。hook 執行的是目前分支裡的檢查，這項檢查加進來之前開的分支，先合併 `main` 再 push。
 
 ### 錄影比對畫面的改動（開發者工具）
 

@@ -96,8 +96,7 @@ def index_paths() -> list[str]:
 
 def changed_paths(revs: Sequence[str]) -> list[str]:
     return list(dict.fromkeys(uploads.fields(uploads.git(
-        "log", "--format=", "--name-only", "-z", "-m", "--no-renames",
-        "--diff-filter=ACMRT", "--no-show-signature", *revs))))
+        "log", "--format=", "--name-only", "-z", *uploads.CHANGED_FILES, *revs))))
 
 
 _INDEX_REMEDY = "只留本機的檔案移出暫存區：git rm --cached -- <檔案>（檔案留在本機），並加進 .gitignore。"
