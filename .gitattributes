@@ -1,0 +1,3 @@
+# git hook 與 shell 腳本由 sh／bash 執行，換成 CRLF 會壞
+.githooks/* text eol=lf
+*.sh text eol=lf

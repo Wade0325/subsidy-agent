@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 
 _LIST_MARK = re.compile(
     r"(?m)^[ \t　]*(?="
@@ -84,7 +85,7 @@ def split_segments(text: str) -> list[tuple[int, int]]:
     cuts.update(m.end() for m in _SENTENCE_END.finditer(text))
     spans: list[tuple[int, int]] = []
     points = sorted(cuts)
-    for a, b in zip(points, points[1:]):
+    for a, b in pairwise(points):
         a, b = _trim(text, a, b)
         if b > a:
             spans.extend(_split_long(text, a, b))

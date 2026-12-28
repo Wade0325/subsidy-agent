@@ -1,0 +1,51 @@
+name: 功能建議
+description: 想要新功能、想加入別的補助，或希望現有的功能改得更好用
+labels: [enhancement, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **這裡的 Issue 是公開的**：任何人都看得到，送出後再修改，原本的內容仍可能留在編輯紀錄裡。
+
+        - 不要貼個人資料：姓名、住址、所得、身心障礙或失能等級之類的內容，和看得到這些內容的截圖。
+        - 不要貼 API 金鑰。
+
+        建議之前，可以先看一下 [README](https://github.com/Wade0325/subsidy-agent#readme)，確認是不是已經有這個功能。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解決什麼問題
+      description: 你在做什麼的時候覺得不方便？
+      placeholder: 例如：健檢沒有我住的縣市自己加碼的補助。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎麼做
+      description: 你想像中的做法。不確定的話，寫出你希望得到的結果就好。想加入別的補助時，附上官方的規定連結。
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 現在怎麼應付
+      description: 目前用什麼方法繞過，或改用其他工具。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 和哪個部分有關
+      options:
+        - 補助健檢
+        - 租金補貼試算
+        - 法規問答
+        - 新的補助方案
+        - 安裝與啟動
+        - 其他
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 送出前確認
+      options:
+        - label: 這份回報沒有個人資料與 API 金鑰。
+          required: true

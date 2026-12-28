@@ -1168,11 +1168,11 @@ function renderSourcesPanel(citations: Citation[]): void {
 // 行文中的引用標記：後端改寫後的最終版是 [n] 或 [n.k1,k2]（n＝來源、k＝句段）。
 // 必須每次產生新實例：帶 g 旗標的 regex 有 lastIndex 狀態，共用會互相干擾。
 const citationMarker = (): RegExp =>
-  /[\[【]\s*(?:來源\s*)?(\d{1,3})(?:[.．](\d{1,3}(?:\s*,\s*\d{1,3})*))?\s*[\]】]/g;
+  /[[【]\s*(?:來源\s*)?(\d{1,3})(?:[.．](\d{1,3}(?:\s*,\s*\d{1,3})*))?\s*[\]】]/g;
 // 串流中途是模型的原始寫法（[3.2]、【來源 3】、[3.2, 4.1]），編號尚未對應到來源：
 // 先藏起來，等最終版答案再轉成 chip
 const rawCitationMarker = (): RegExp =>
-  /[\[【]\s*(?:來源\s*)?\d{1,3}(?:[.．]\d{1,3})?(?:\s*[-~～,，、]\s*(?:來源\s*)?\d{1,3}(?:[.．]\d{1,3})?)*\s*[\]】]/g;
+  /[[【]\s*(?:來源\s*)?\d{1,3}(?:[.．]\d{1,3})?(?:\s*[-~～,，、]\s*(?:來源\s*)?\d{1,3}(?:[.．]\d{1,3})?)*\s*[\]】]/g;
 const FINAL_MARKER = /^\[(\d{1,3})(?:\.(\d{1,3}(?:,\d{1,3})*))?\]$/;
 
 // 極簡 markdown 渲染：只支援「### 標題」「- 條列」「**粗體**」「| 表格 |」四種語法
@@ -1181,7 +1181,7 @@ const FINAL_MARKER = /^\[(\d{1,3})(?:\.(\d{1,3}(?:,\d{1,3})*))?\]$/;
 function renderMarkdown(el: HTMLElement, answer: string, byN: Map<number, Citation>): boolean {
   // 提示詞已禁止，但模型仍偶爾給規則查詢結果自創「[規則查詢結果]」「[RULES]」
   // 這類非數字方括號標註；chip 只認數字編號，這些一律濾掉不顯示
-  answer = answer.replace(/\s*[\[【](?:RULES|規則[^\]】]{0,8})[\]】]/g, "");
+  answer = answer.replace(/\s*[[【](?:RULES|規則[^\]】]{0,8})[\]】]/g, "");
   el.replaceChildren();
   let inlined = false;
   const appendText = (parent: HTMLElement, text: string) => {
@@ -1740,6 +1740,7 @@ function buildLayout(): void {
   };
   themeToggle.onclick = () => {
     const dark = document.documentElement.classList.toggle("dark");
+    // eslint-disable-next-line no-restricted-syntax -- 深色或淺色主題
     localStorage.setItem("theme", dark ? "dark" : "light");
     syncThemeKnob();
   };
@@ -1754,6 +1755,7 @@ function buildLayout(): void {
   };
   thinkingToggle.onclick = () => {
     thinkingMode = !thinkingMode;
+    // eslint-disable-next-line no-restricted-syntax -- 思考模式的開關
     localStorage.setItem("thinking", thinkingMode ? "1" : "0");
     logFlow(`思考模式 ${thinkingMode ? "開" : "關"}`);
     syncThinkingToggle();

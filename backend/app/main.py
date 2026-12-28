@@ -42,6 +42,7 @@ from app.schemas.calc_io import CalcInput, CalcResult
 from app.schemas.chat_io import ChatIn, Citation
 from app.schemas.profile import Profile
 from app.schemas.scan_io import ScanResponse, SchemeResult
+from app.version import read_version
 
 logging.basicConfig(
     level=logging.INFO,
@@ -49,7 +50,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("rent.api")
 
-app = FastAPI(title="補貼查詢助手 API", version="0.1.0")
+app = FastAPI(title="補貼查詢助手 API", version=read_version())
 
 # 本機開發：允許前端跨域（上線同源服務靜態檔，前端不跨域，此設定僅影響外部呼叫者）。
 app.add_middleware(

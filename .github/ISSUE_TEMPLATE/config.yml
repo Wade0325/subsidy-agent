@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用說明（README）
+    url: https://github.com/Wade0325/subsidy-agent#readme
+    about: 安裝、使用步驟、資料與隱私，以及已知限制。
+  - name: 下載最新版（GitHub Releases）
+    url: https://github.com/Wade0325/subsidy-agent/releases
+    about: 回報之前，可以先確認問題在最新版還會不會發生。

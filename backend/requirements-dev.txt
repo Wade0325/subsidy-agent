@@ -1,0 +1,6 @@
+# 開發與驗證工具（測試、lint、型別檢查）；不進 Docker image，也不進發布包。
+# 安裝：backend/.venv 的 python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+pytest==9.1.1
+ruff==0.17.0
+basedpyright==1.40.2
+httpx==0.29.0 # fastapi.testclient 要用（tests/integration/）

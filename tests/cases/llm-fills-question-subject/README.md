@@ -3,7 +3,7 @@
 - **發現日期**：2026-07-16
 - **修復 commit**：`d9738a0` 新增前置理解 pass：LLM 先分意圖與擷取欄位，再決定是否檢索
 - **回歸測試**：
-  - 後端 `backend/tests/test_understand.py`（monkeypatch `chat_completion`，不打真 API）
+  - 後端 `tests/unit/test_understand.py`（monkeypatch `chat_completion`，不打真 API）
   - 前端 `frontend/e2e/smoke.spec.ts`「詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上）」
 
 ## 症狀

@@ -44,7 +44,7 @@ def encode_documents(texts: list[str]) -> list[tuple[list[int], list[float]]]:
     lengths = [sum(c.values()) for c in counts]
     avg = (sum(lengths) / len(lengths)) if lengths else 1.0
     out = []
-    for c, length in zip(counts, lengths):
+    for c, length in zip(counts, lengths, strict=True):
         norm = K1 * (1 - B + B * length / avg)
         weights: dict[int, float] = {}
         for tok, tf in c.items():

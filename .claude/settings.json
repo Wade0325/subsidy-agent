@@ -1,6 +1,18 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "permissions": {
-    "defaultMode": "bypassPermissions"
+    "deny": [
+      "Skill(review)"
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "pstack@cursor-plugins": true
   }
 }

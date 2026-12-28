@@ -57,7 +57,7 @@ def main() -> None:
     cached = {} if "--full" in sys.argv else existing_vectors(client)
     todo = list(dict.fromkeys(c.text for c in chunks if c.text not in cached))
     print(f"沿用既有向量 {len(chunks) - len(todo)} 段，需要嵌入 {len(todo)} 段")
-    fresh = dict(zip(todo, embedder.embed(todo))) if todo else {}
+    fresh = dict(zip(todo, embedder.embed(todo), strict=True)) if todo else {}
     embeddings = [cached.get(c.text) or fresh[c.text] for c in chunks]
     if len({len(v) for v in embeddings}) != 1:
         raise SystemExit("沿用的向量與新嵌入的維度不同（換過嵌入模型？）：請加 --full 整包重算")

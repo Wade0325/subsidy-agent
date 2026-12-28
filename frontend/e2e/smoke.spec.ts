@@ -137,7 +137,6 @@ test("中途可隨時插話問問題，回答後自動回到原題目並繼續",
   // 不回答年齡，改插話問一個問題
   await page.locator("#freetext").fill("押金最多可以收幾個月？");
   await page.locator("#send").click();
-  // RAG 回覆一定帶引用 chip（LLM 生成的措辭會變，不能斷言特定字樣）
   await expect(page.locator("#chat .citation-chip").first()).toBeVisible();
   await expectReasked(page, "你今年幾歲"); // 自動回題：年齡題重新出現
   // 回到年齡題後可正常繼續作答
@@ -222,7 +221,8 @@ test("右欄「重新試算」：資料齊全前停用，按下在聊天室送�
   await expect(page.locator("#chat")).toContainText("約 5,000 元");
   await expect(page.locator("#rerun")).toBeEnabled();
   await page.locator("#rerun").click();
-  await expect(page.locator("#chat").getByText("約 5,000 元")).toHaveCount(2);
+  // 不加 exact 時，一張卡就有兩處符合（金額與計算式）
+  await expect(page.locator("#chat").getByText("約 5,000 元", { exact: true })).toHaveCount(2);
   expect(errors).toEqual([]);
 });
 
@@ -355,9 +355,6 @@ test("離題問題被婉拒且不掛不相干的引用（bug 回歸）", async (
 });
 
 test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上）", async ({ page }) => {
-  // 這題常觸發 agentic 多步檢索（3~4 次工具呼叫），整套併跑時 GPU 排隊可逾
-  // 全域 60s 斷言逾時；單獨放寬此題（罐頭/回歸失敗仍會早早顯形，不受影響）
-  test.setTimeout(240_000);
   const errors = trackErrors(page);
   await gotoChat(page);
   await chooseTopic(page);
@@ -368,9 +365,7 @@ test("詢問制度的問句不得誤填個人資料（bug 回歸：65歲以上�
   await expect(page.locator("#chat")).not.toContainText("作為已了解資訊嗎");
   await expect(page.locator("#panel")).not.toContainText("65 歲");
   // 仍應正常回答問題並回到問卷：縣市題重新出現（尚未作答的當前題）
-  await expect(page.locator("#chat").getByText("你在哪個縣市租屋")).toHaveCount(2, {
-    timeout: 150_000,
-  });
+  await expectReasked(page, "你在哪個縣市租屋");
   const ageRow = page.locator("#panel > div", { hasText: "年齡" });
   await expect(ageRow).toContainText("尚未提供");
   expect(errors).toEqual([]);

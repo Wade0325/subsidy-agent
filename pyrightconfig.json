@@ -1,0 +1,8 @@
+{
+  "include": ["backend/app", "backend/eval", "backend/ingest"],
+  "extraPaths": ["backend"],
+  "reportMissingModuleSource": "none",
+  "pythonVersion": "3.12",
+  "pythonPlatform": "All",
+  "typeCheckingMode": "standard"
+}

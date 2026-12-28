@@ -368,7 +368,7 @@ def dispatch(name: str, args: dict, ctx: ToolContext) -> str:
     # 相同結果並繼續卡。明講「已經做過」比靜默重跑更能讓它改變策略。
     signature = _signature(name, args)
     repeated = any(
-        _signature(n, a) == signature for n, a in zip(ctx.calls, ctx.call_args)
+        _signature(n, a) == signature for n, a in zip(ctx.calls, ctx.call_args, strict=True)
     )
     ctx.calls.append(name)
     ctx.call_args.append(args if isinstance(args, dict) else {})

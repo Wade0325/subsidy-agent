@@ -3,7 +3,7 @@
 - **發現日期**：2026-07-16
 - **修復 commit**：`b57d5ff` 補齊作業規定附表一/四/五語料：弱勢加碼與金額級距先前答不出
 - **回歸測試**：
-  - 後端 `backend/tests/test_retrieve.py::test_附表語料涵蓋加碼與級距_bug回歸_65歲弱勢加碼答不出`
+  - 後端 `tests/integration/test_retrieve.py::test_附表語料涵蓋加碼與級距_bug回歸_65歲弱勢加碼答不出`
 
 ## 症狀
 

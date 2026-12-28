@@ -51,7 +51,7 @@ def retrieve_multi(
     vectors = get_embedder().embed_queries(cleaned)
     hybrid = has_sparse(client)
     candidates: dict[str, Chunk] = {}
-    for query, vector in zip(cleaned, vectors):
+    for query, vector in zip(cleaned, vectors, strict=True):
         sparse = encode_query(query) if hybrid else None
         for chunk, _ in search(client, vector, k, topic, sparse):
             candidates.setdefault(chunk.id, chunk)
@@ -68,7 +68,7 @@ def retrieve_multi(
     chunks = list(candidates.values())
     scores = get_reranker().rerank(rerank_query or cleaned[0], [index_text(c) for c in chunks])
     min_score = float(os.environ.get("RENT_RERANK_MIN_SCORE", str(DEFAULT_MIN_SCORE)))
-    ranked = sorted(zip(chunks, scores), key=lambda pair: pair[1], reverse=True)
+    ranked = sorted(zip(chunks, scores, strict=True), key=lambda pair: pair[1], reverse=True)
     hits = [
         RetrievedChunk(chunk=chunk, score=float(score))
         for chunk, score in ranked[:n]

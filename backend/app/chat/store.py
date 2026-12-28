@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from pathlib import Path
 
 from qdrant_client import QdrantClient
@@ -36,6 +37,7 @@ SPARSE = "bm25"  # 稀疏向量名稱（中文 BM25，見 lexical.py）
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "qdrant_data"
 
 _client: QdrantClient | None = None
+_client_lock = threading.Lock()
 
 
 def get_client() -> QdrantClient:
@@ -44,13 +46,14 @@ def get_client() -> QdrantClient:
     QDRANT_URL 設定則連遠端 server；否則本地路徑（可用 QDRANT_PATH 覆寫）。
     """
     global _client
-    if _client is None:
-        url = os.environ.get("QDRANT_URL")
-        if url:
-            _client = QdrantClient(url=url)
-        else:
-            _client = QdrantClient(path=os.environ.get("QDRANT_PATH", str(DEFAULT_PATH)))
-    return _client
+    with _client_lock:  # 啟動後同時進來的頭幾個請求會各開一個，後開的撞上檔案鎖
+        if _client is None:
+            url = os.environ.get("QDRANT_URL")
+            if url:
+                _client = QdrantClient(url=url)
+            else:
+                _client = QdrantClient(path=os.environ.get("QDRANT_PATH", str(DEFAULT_PATH)))
+        return _client
 
 
 def index_text(chunk: Chunk) -> str:

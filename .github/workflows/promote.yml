@@ -1,0 +1,113 @@
+name: 轉正式版
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 要轉的測試版的版本號，例如 v0.1.1.106
+        required: true
+        type: string
+      result:
+        description: 發布前固定流程的結果
+        required: true
+        type: choice
+        options:
+          - 通過：轉成正式版
+          - 未通過：標成請勿使用
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: 只從 main 執行、看選了哪個結果
+        id: stage
+        env:
+          REF: ${{ github.ref }}
+          RESULT: ${{ inputs.result }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::只能從 main 執行：Run workflow 的分支要選 main（這次是 $REF）"
+            exit 1
+          fi
+          case "$RESULT" in
+            "通過：轉成正式版") stage=official ;;
+            "未通過：標成請勿使用") stage=failed ;;
+            *) echo "::error::結果「$RESULT」不是兩個選項之一"; exit 1 ;;
+          esac
+          echo "stage=$stage" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 確認是還在測試中的版本
+        id: before
+        env:
+          STAGE: ${{ steps.stage.outputs.stage }}
+        run: |
+          set -euo pipefail
+          python3 -m tools.release_assets title "$VERSION" > /dev/null
+          gh api "repos/$GH_REPO/releases/tags/$VERSION" > "$RUNNER_TEMP/before.json"
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 -m tools.release_assets check-promotion "$VERSION" "$RUNNER_TEMP/before.json" \
+            "$RUNNER_TEMP/releases.json" --stage "$STAGE"
+          echo "id=$(jq -r .id "$RUNNER_TEMP/before.json")" >> "$GITHUB_OUTPUT"
+
+      - name: 寫新的標題與說明
+        env:
+          STAGE: ${{ steps.stage.outputs.stage }}
+        run: |
+          set -euo pipefail
+          git show "$VERSION:README.md" > "$RUNNER_TEMP/README.md"
+          previous=$(python3 -m tools.release_assets previous "$VERSION" "$RUNNER_TEMP/releases.json" --stage "$STAGE")
+          range=(-f tag_name="$VERSION")
+          if [ -n "$previous" ]; then range+=(-f previous_tag_name="$previous"); fi
+          gh api --method POST "repos/$GH_REPO/releases/generate-notes" "${range[@]}" --jq .body \
+            > "$RUNNER_TEMP/changes.md"
+          python3 -m tools.release_assets notes "$VERSION" "$GH_REPO" "$RUNNER_TEMP/notes.md" --stage "$STAGE" \
+            --changes "$RUNNER_TEMP/changes.md" --readme "$RUNNER_TEMP/README.md"
+          python3 -m tools.release_assets title "$VERSION" --stage "$STAGE" > "$RUNNER_TEMP/title.txt"
+          echo "變更清單從 ${previous:-最早的 commit} 算起"
+
+      - name: 改 release 並確認
+        env:
+          STAGE: ${{ steps.stage.outputs.stage }}
+          RELEASE_ID: ${{ steps.before.outputs.id }}
+        run: |
+          set -euo pipefail
+          title=$(cat "$RUNNER_TEMP/title.txt")
+          if [ "$STAGE" = "official" ]; then
+            gh api --method PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -f name="$title" \
+              -F body=@"$RUNNER_TEMP/notes.md" -F prerelease=false -f make_latest=true > "$RUNNER_TEMP/after.json"
+            for attempt in 1 2 3 4 5; do
+              gh api "repos/$GH_REPO/releases/latest" > "$RUNNER_TEMP/latest.json"
+              if [ "$(jq -r .tag_name "$RUNNER_TEMP/latest.json")" = "$VERSION" ]; then break; fi
+              echo "第 $attempt 次查 Latest 還不是 $VERSION，3 秒後再查"
+              sleep 3
+            done
+            python3 -m tools.release_assets verify-promotion "$VERSION" "$RUNNER_TEMP/before.json" \
+              "$RUNNER_TEMP/after.json" --stage official --latest "$RUNNER_TEMP/latest.json"
+          else
+            gh api --method PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -f name="$title" \
+              -F body=@"$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/after.json"
+            python3 -m tools.release_assets verify-promotion "$VERSION" "$RUNNER_TEMP/before.json" \
+              "$RUNNER_TEMP/after.json" --stage failed
+          fi
+          url=$(jq -r .html_url "$RUNNER_TEMP/after.json")
+          echo "$url"
+          echo "### $title：$url" >> "$GITHUB_STEP_SUMMARY"

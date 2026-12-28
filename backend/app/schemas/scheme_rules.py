@@ -1,7 +1,7 @@
 """各方案規則表的資料結構（純資料、無邏輯，比照 schemas/rules.py）。
 
 對應 app/calc/schemes/rules/*.yaml；數字與法規原文的對帳
-在 tests/test_rules_conformance_*.py。
+在 tests/unit/test_rules_conformance_*.py。
 """
 
 from __future__ import annotations

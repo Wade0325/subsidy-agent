@@ -4,7 +4,7 @@
 - Citer：引用記錄器。各方案在「判定當下」記引用 key，結束時解析成
   EstimateCitation——不像舊 cite.py 回頭比對 reason 字串（文案一改引用就
   默默消失的坑）。QUOTES 的引句必須逐字存在於語料 chunk 原文，由
-  tests/test_scheme_cite.py 把關。
+  tests/unit/test_scheme_cite.py 把關。
 """
 
 from __future__ import annotations

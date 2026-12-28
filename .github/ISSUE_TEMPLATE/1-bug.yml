@@ -1,0 +1,93 @@
+name: Bug 回報
+description: 啟動失敗、錯誤訊息、按了沒反應、畫面不正常
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **這裡的 Issue 是公開的**：任何人都看得到，送出後再修改，原本的內容仍可能留在編輯紀錄裡。
+
+        - 不要貼個人資料：姓名、住址、所得、身心障礙或失能等級之類的內容，和看得到這些內容的截圖。需要舉例時改成假的數字。
+        - 不要貼 API 金鑰。
+
+        金額算錯、答案或引用的法規不對，請改用「金額或答案不對」範本。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 發生了什麼事
+      description: 你看到了什麼？有錯誤訊息的話照抄。
+      placeholder: 例如：按「掃描可申請的補助」之後，一直停在「掃描中…」。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎麼重現
+      description: 從開啟程式開始，一步一步寫你做了什麼。填了哪些欄位很重要，內容可以改成假的。
+      placeholder: |
+        1. 在補助健檢頁填了年齡與租屋縣市
+        2. 按「掃描可申請的補助」
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你預期的結果
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 啟動後視窗裡「補貼查詢助手 v…」那一行，或解壓縮資料夾裡 README.txt 的第一行。
+      placeholder: 例如 v0.1.1.106
+    validations:
+      required: true
+  - type: dropdown
+    id: run-mode
+    attributes:
+      label: 怎麼執行
+      options:
+        - 發布包（解壓縮後執行 start.bat 或 start.py）
+        - 從原始碼執行（開發用）
+        - Docker 模式（開發用）
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 在哪裡遇到
+      options:
+        - 安裝與啟動
+        - 補助健檢頁
+        - 問答與試算頁
+        - 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: llm
+    attributes:
+      label: 有沒有設定問答用的 API 金鑰
+      description: 也就是 backend/.env 裡的 DASHSCOPE_API_KEY 或 RENT_LLM_API_KEY。只選有或沒有，不要貼金鑰。
+      options:
+        - 沒有設定
+        - 有設定
+        - 不確定
+  - type: input
+    id: environment
+    attributes:
+      label: 作業系統、Python 與瀏覽器
+      description: Python 的版本也寫在啟動後視窗裡「補貼查詢助手 v…」那一行。
+      placeholder: 例如 Windows 11 24H2、Python 3.14.2、Chrome 143
+  - type: textarea
+    id: logs
+    attributes:
+      label: 視窗裡的訊息
+      description: >-
+        貼上視窗最後的幾行。視窗會印出你在問答頁輸入的內容，和試算時填的年齡、婚姻與所得，貼上之前先刪掉。
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 送出前確認
+      options:
+        - label: 這份回報沒有個人資料與 API 金鑰。
+          required: true

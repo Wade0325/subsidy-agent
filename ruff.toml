@@ -1,0 +1,14 @@
+target-version = "py312"
+
+[lint]
+select = [
+    "E4", "E7", "E9",
+    "F",
+    "B",
+]
+ignore = [
+    "B008",  # FastAPI 的 Depends()/Body() 寫在預設參數是官方慣用法
+]
+
+[lint.per-file-ignores]
+"backend/app/main.py" = ["E402"]  # 要先載入 backend/.env，後面匯入的模組才讀得到

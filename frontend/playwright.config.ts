@@ -1,35 +1,40 @@
-import { defineConfig } from "@playwright/test";
+import path from "node:path";
+import { defineConfig, devices } from "@playwright/test";
+import { findPython } from "./recordings/lib/python.js";
 
-// 自動啟動後端(8000)與前端(5174)，跑完自動關閉；已在跑則沿用。
+const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+const PORT = 5179;
+const BACKEND_PORT = 8179;
+
 export default defineConfig({
   testDir: "./e2e",
-  timeout: 120_000,
-  // 真模型 RAG（嵌入+重排走遠端 GPU ≈7~10s）＋ qwen3.7-plus 生成 ≈10~17s，
-  // 單輪 /api/chat 總延遲 20~27s；agentic 多步檢索（如「65歲以上」題會跑
-  // 3~4 次工具呼叫）實測可達 40~45s，斷言逾時需留餘裕
-  expect: { timeout: 60_000 },
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: 0,
+  reporter: "list",
+  expect: { timeout: 10_000 },
   use: {
-    baseURL: "http://127.0.0.1:5174",
-    trace: "on-first-retry",
-    screenshot: "only-on-failure",
-    launchOptions: { args: ["--no-sandbox", "--disable-dev-shm-usage"] },
+    baseURL: `http://127.0.0.1:${PORT}`,
+    timezoneId: "Asia/Taipei",
+    locale: "zh-TW",
+    trace: "retain-on-failure",
   },
-  reporter: [["list"]],
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // 兩個都不用 url 等：另一份 checkout 先占了埠也會有回應，測到的會是那邊的程式
   webServer: [
     {
-      // RENT_RATE_LIMIT 放寬：整套 e2e 的問答請求會超過預設 10 則/5 分鐘，
-      // 連跑兩輪必觸發限流罐頭回覆、引用斷言全滅（限流本身無測試依賴）
-      command:
-        "cd ../backend && RENT_RATE_LIMIT=1000 ../.venv/bin/uvicorn app.main:app --port 8000 --log-level info",
-      url: "http://127.0.0.1:8000/api/health",
-      reuseExistingServer: true,
-      timeout: 60_000,
+      // 真的後端，LLM 是假的，法規索引建在 test-results/（每次開跑時 Playwright 會先清空它）
+      command: `"${findPython(REPO_ROOT)}" -m tools.recording_app --port ${BACKEND_PORT} --data frontend/test-results/app-${Date.now()}`,
+      cwd: REPO_ROOT,
+      wait: { stderr: /Uvicorn running on/ },
+      timeout: 120_000,
+      env: { PYTHONIOENCODING: "utf-8" },
     },
     {
-      command: "vite --port 5174 --host 127.0.0.1",
-      url: "http://127.0.0.1:5174",
-      reuseExistingServer: true,
-      timeout: 60_000,
+      command: `node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${PORT} --strictPort`,
+      wait: { stdout: /ready in/ },
+      timeout: 120_000,
+      env: { VITE_PROXY_TARGET: `http://127.0.0.1:${BACKEND_PORT}` },
     },
   ],
 });

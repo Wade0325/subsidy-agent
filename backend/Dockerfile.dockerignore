@@ -1,0 +1,12 @@
+# 只放行映像要的：.env、虛擬環境、向量庫與 node_modules 都不送進 build context
+*
+!backend/app
+!backend/ingest
+!backend/eval
+!backend/requirements.txt
+!backend/docker-entrypoint.sh
+!reference
+**/__pycache__
+**/*.py[cod]
+**/.env
+**/.env.*

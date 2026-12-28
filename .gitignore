@@ -1,37 +1,47 @@
 # Python
-.venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
+.venv/
+venv/
 
-# Node / 前端建置
+# Node／前端
 node_modules/
 dist/
 .vite/
+.cache/
+test-results/
+playwright-report/
+blob-report/
 
-# Qdrant 本地向量庫（建庫產物，可重建）
+# 環境變數（含 API 金鑰，絕不進版控；範本見 backend/.env.example）
+.env
+.env.*
+!.env.example
+
+# 本地向量庫（建庫產物，可重建）
 qdrant_data/
 
-# 環境變數（含 API 金鑰，絕不入版控；範本見 backend/.env.example）
-.env
-backend/.env
+# 發布包的建置產物
+/build/
 
-# Claude Code 本機個人設定
-.claude/settings.local.json
+# 模型權重
+/models/
 
-# Playwright
-frontend/test-results/
-frontend/playwright-report/
-frontend/blob-report/
-frontend/.cache/
-
-# OS / 編輯器
-.DS_Store
-Thumbs.db
-
-# Playwright（根目錄執行時的輸出）
-test-results/
-
-# Playwright MCP 瀏覽器操作的快照與截圖（手動測試產物）
+# 操作瀏覽器時留下的快照與截圖（可能拍到填入的個人資料）
 .playwright-mcp/
 /*.png
+
+# Claude Code 的個人設定與 worktree
+.claude/settings.local.json
+.claude/worktrees/
+
+# 研究區放在 repo 外（見 CLAUDE.md）
+/lab/
+
+# 作業系統與編輯器
+.DS_Store
+Thumbs.db
+.idea/
+.cursor/

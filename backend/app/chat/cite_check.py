@@ -217,6 +217,22 @@ def fill_missing(answer: str, sources: dict[int, Chunk], scorer: Scorer | None =
     return marks
 
 
+def _rate(scorer: Scorer, item: Item, claim: _Features, claim_compact: str, grouped: bool) -> float:
+    # 一段話掛好幾個句段時，每個句段只涵蓋其中一部分：改看句段的內容有多少
+    # 出現在這段話裡（share）；開頭片語原樣出現在話裡也算有貢獻
+    s = scorer.share(claim, item) if grouped else scorer.score(claim, item)
+    return max(s, KEEP) if scorer.head_in(claim_compact, item) else s
+
+
+def _remaining(scorer: Scorer, claim: _Features, used: set[Item]) -> _Features:
+    """這段話還沒被已保留句段涵蓋的部分（改指時新句段要補的是這些）。"""
+    done = [scorer.segments[item] for item in used if item in scorer.segments]
+    return _Features(
+        claim.bigrams - frozenset().union(*(f.bigrams for f in done)),
+        claim.numbers - frozenset().union(*(f.numbers for f in done)),
+    )
+
+
 def check_marks(
     answer: str, marks: list[Mark], sources: dict[int, Chunk], scorer: Scorer | None = None
 ) -> list[Mark]:
@@ -239,25 +255,13 @@ def check_marks(
         entries = [(i, item) for i in idxs for item in marks[i].items if item[0] in sources]
         grouped = len(entries) > 1
 
-        def rate(item: Item) -> float:
-            # 一段話掛好幾個句段時，每個句段只涵蓋其中一部分：改看句段的內容有多少
-            # 出現在這段話裡（share）；開頭片語原樣出現在話裡也算有貢獻
-            s = scorer.share(claim, item) if grouped else scorer.score(claim, item)
-            return max(s, KEEP) if scorer.head_in(claim_compact, item) else s
-
-        scores = {e: rate(e[1]) for e in entries if e[1][1] is not None}
+        scores = {
+            e: _rate(scorer, e[1], claim, claim_compact, grouped) for e in entries if e[1][1] is not None
+        }
         # 組內各句段只要有貢獻（≥ DROP）就保留；單一標記要夠吻合（≥ KEEP）才直接保留
         bar = DROP if grouped else KEEP
         used = {item for (_, item), s in scores.items() if s >= bar}
         covered_texts = {scorer.texts[item] for item in used}
-
-        def remaining() -> _Features:
-            """這段話還沒被已保留句段涵蓋的部分（改指時新句段要補的是這些）。"""
-            done = [scorer.segments[item] for item in used if item in scorer.segments]
-            return _Features(
-                claim.bigrams - frozenset().union(*(f.bigrams for f in done)),
-                claim.numbers - frozenset().union(*(f.numbers for f in done)),
-            )
 
         for i, (n, k) in entries:
             if k is None:  # 只寫來源：補上該來源中最吻合、且這段話還沒標過的句段
@@ -279,7 +283,7 @@ def check_marks(
             # 改指：先找同一來源的其他句段，再找答案已引用的其他來源，最後才找全部候選。
             # 新句段要補上這段話還沒被涵蓋的部分，且不能與已保留的句段同一句話
             # （住宅法第 15、23 條都有「每屋每月…一萬五千元」，曾被改成重複的兩個標記）
-            target = remaining() if grouped else claim
+            target = _remaining(scorer, claim, used) if grouped else claim
             pools = [
                 scorer.items_of(n),
                 [it for m in sorted(cited_sources - {n}) for it in scorer.items_of(m)],

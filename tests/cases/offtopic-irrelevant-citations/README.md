@@ -3,7 +3,7 @@
 - **發現日期**：2026-07-15
 - **修復 commit**：`3698465` 修離題問題掛不相干引用：檢索加相關性門檻
 - **回歸測試**：
-  - 後端 `backend/tests/test_retrieve.py::test_低於相關性門檻一律過濾`、`test_門檻可由環境變數調整`
+  - 後端 `tests/integration/test_retrieve.py::test_低於相關性門檻一律過濾`、`test_門檻可由環境變數調整`
   - 前端 `frontend/e2e/smoke.spec.ts`「離題問題被婉拒且不掛不相干的引用（bug 回歸）」
 
 ## 症狀
