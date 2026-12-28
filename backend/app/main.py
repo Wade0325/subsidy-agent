@@ -168,7 +168,6 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
     逐句核對出處的 delta → citations（答案實際引用的來源與句段，附改寫後的完整答案）→ done。"""
     queries = und.queries if (und and und.queries) else [message]
     logger.info("問答檢索：%d 條查詢、主題 %s", len(queries), topic)
-    logger.debug("提問：%s；查詢：%s", message, queries)
     id_groups: list[tuple[str, list[str]]] = []
     rule_facts: list[str] = []
     try:
@@ -279,6 +278,7 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
                 f"你問得有點快，請休息一下再問（每 {RATE_WINDOW // 60} 分鐘限 {RATE_LIMIT} 則）。"
             )
             return
+        logger.debug("提問：%s", message)
         screen = screen_input(message)
         if screen.blocked:
             logger.warning("阻擋疑似提示注入（樣式：%s）", screen.reason)
@@ -350,6 +350,6 @@ def api_scan(payload: Profile) -> ScanResponse:
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if FRONTEND_DIST.is_dir():
     app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
-    logger.info("已掛載前端靜態檔：%s", FRONTEND_DIST)
+    logger.info("已掛載前端靜態檔（frontend/dist）")
 else:
-    logger.info("未掛載前端靜態檔（%s 不存在，開發模式請用 vite dev server）", FRONTEND_DIST)
+    logger.info("未掛載前端靜態檔（frontend/dist 不存在，開發模式請用 vite dev server）")

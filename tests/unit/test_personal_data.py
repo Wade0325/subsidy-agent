@@ -4,7 +4,7 @@ import subprocess
 import pytest
 from tests.support.git_repo import commit, git, new_repo, push, with_push_hook
 
-from tools import folders, personal_data
+from tools import personal_data, uploads
 
 ZERO = "0" * 40
 
@@ -13,7 +13,7 @@ EMAIL = "somebody" + "@gmail.com"
 PHONE = "0912" + "345678"
 NATIONAL_ID = "A12345" + "6789"
 LAN = "192.168" + ".1.20"
-WINDOWS_HOME = "C:" + "\\Users\\wang"
+WINDOWS_HOME = "C:" + "\\Users\\王明"
 KEY = "sk-" + "a1b2c3d4" * 4
 
 
@@ -28,27 +28,38 @@ def _kinds(text: str) -> list[str]:
     (PHONE, "手機"),
     ("0912" + "-345-678", "手機"),
     ("0912" + "-345678", "手機"),
+    ("09" + "-12345678", "手機"),
     ("+886 912" + " 345 678", "手機"),
+    ("+886-9" + "-1234-5678", "手機"),
     (f"身分證{NATIONAL_ID}，", "身分證字號"),
+    (NATIONAL_ID.lower(), "身分證字號"),
     ("A80000" + "0014", "身分證字號"),
     (LAN, "內部網路位址"),
     ("http://10.0" + ".0.5:8080/v1", "內部網路位址"),
     ("172.31" + ".0.9", "內部網路位址"),
     ("100.101" + ".102.103", "內部網路位址"),
+    ("10.10" + ".10.2/24", "內部網路位址"),
+    (f"http://{LAN}/2024/x", "內部網路位址"),
+    (f"http://{LAN}/99", "內部網路位址"),
     ("http://gpu.tail1234" + ".ts.net:8081", "內部網路位址"),
-    (WINDOWS_HOME + "\\repo", "使用者資料夾"),
+    (WINDOWS_HOME, "使用者資料夾"),
     (("C:" + "\\Users\\wang\\repo").replace("\\", "\\\\"), "使用者資料夾"),
     ("c:" + "/users/wang/repo", "使用者資料夾"),
+    ("file:///c%3A/Users" + "/wang/repo", "使用者資料夾"),
     ("/c/Users" + "/wang", "使用者資料夾"),
     ("/mnt/c/Users" + "/wang", "使用者資料夾"),
     ("檔案在/home" + "/wang/repo", "使用者資料夾"),
     ("/Users" + "/wang/repo", "使用者資料夾"),
+    ("\\\\wsl.localhost\\Ubuntu\\home" + "\\wang\\repo", "使用者資料夾"),
+    ("\\\\wsl$\\Ubuntu\\home" + "\\wang", "使用者資料夾"),
     (f"DASHSCOPE_API_KEY={KEY}", "金鑰"),
+    ("gsk_" + "a1B2" * 13, "金鑰"),
     ("ghp_" + "a1B2" * 9, "金鑰"),
     ("github_pat_" + "a1B2" * 12, "金鑰"),
     ("AKIA" + "ABCD1234" * 2, "金鑰"),
     ("AIza" + "a1B2c" * 7, "金鑰"),
     ("hf_" + "a1B2" * 9, "金鑰"),
+    ("tskey-auth-" + "a1B2" * 3 + "-c3D4" * 3, "金鑰"),
     ("-----BEGIN OPENSSH" + " PRIVATE KEY-----", "金鑰"),
 ])
 def test_finds_personal_and_sensitive_data(text, kind):
@@ -62,11 +73,15 @@ def test_finds_personal_and_sensitive_data(text, kind):
     "git@github.com:Wade0325/subsidy-agent.git",
     "service@mail.moi.gov.tw",
     "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+    "logo@2x.png",
     "http://127.0.0.1:8000",
     "0.0.0.0",
     "8.8.8.8",
     "10.0.19045",
+    "10.1.2.3.4",
     "192.168.0.0/16",
+    "內部網段是 10.0.0.0/8。",
+    "10.0.0.0/8.",
     "192.168.x.x",
     "1922、1966、02-2312-3456",
     "0.0912345678",
@@ -74,8 +89,10 @@ def test_finds_personal_and_sensitive_data(text, kind):
     "D0070206",
     "/home/<帳號>/repo",
     "/home/runner/work",
+    "/home/node/app",
     r"C:\Users\someone\repo",
     r"C:\Users\%USERNAME%\repo",
+    r"C:\Users\…\repo",
     "/Users/$USER/repo",
     "https://www.example.com/home/wang",
     "GET /users/wang",
@@ -86,10 +103,14 @@ def test_public_values_and_placeholders_pass(text):
     assert _kinds(text) == []
 
 
-def test_reports_the_line_and_only_the_first_two_characters():
-    # CI 的執行紀錄也是公開的
+def test_says_where_it_is():
     [found] = personal_data.find(f"第一行\n第二行 {EMAIL}\n")
-    assert (found.line, found.kind, found.shown) == (2, "信箱", "so…")
+    assert (found.line, found.column, found.kind) == (2, 5, "信箱")
+
+
+def test_masks_the_whole_value():
+    assert personal_data.masked(f"申請/{NATIONAL_ID}_{PHONE}.txt") == "申請/…_….txt"
+    assert personal_data.masked("docs/x.md") == "docs/x.md"
 
 
 def test_long_lines_do_not_take_forever():
@@ -100,12 +121,13 @@ def test_long_lines_do_not_take_forever():
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     repo = new_repo(tmp_path / "repo")
-    monkeypatch.setattr(folders, "ROOT", repo)
+    monkeypatch.setattr(uploads, "ROOT", repo)
     return repo
 
 
-def _push(sha: str) -> int:
-    return personal_data.main(["push", "origin"], stdin=io.StringIO(f"refs/heads/topic {sha} refs/heads/topic {ZERO}\n"))
+def _push(*shas: str) -> int:
+    refs = "".join(f"refs/heads/topic {sha} refs/heads/topic {ZERO}\n" for sha in shas)
+    return personal_data.main(["push", "origin"], stdin=io.StringIO(refs))
 
 
 class TestIndex:
@@ -113,9 +135,7 @@ class TestIndex:
         (repo / "notes.md").write_text(f"第一行\n{PHONE}\n", encoding="utf-8")
         git(repo, "add", "notes.md")
         assert personal_data.main([]) == 1
-        out = capsys.readouterr().out
-        assert "notes.md 第 2 行：手機（09…）" in out
-        assert PHONE not in out
+        assert "notes.md:2:1 手機" in capsys.readouterr().out
 
     def test_reads_what_is_staged_not_what_is_on_disk(self, repo):
         (repo / "notes.md").write_text(PHONE, encoding="utf-8")
@@ -126,9 +146,7 @@ class TestIndex:
     def test_checks_file_names_too(self, repo, capsys):
         commit(repo, {f"reference/申請書_{NATIONAL_ID}.txt": "x"})
         assert personal_data.main([]) == 1
-        out = capsys.readouterr().out
-        assert "檔名：身分證字號（A1…）" in out
-        assert NATIONAL_ID not in out
+        assert "reference/申請書_….txt 的檔名：身分證字號" in capsys.readouterr().out
 
     def test_skips_the_contents_of_binary_files(self, repo):
         (repo / "photo.png").write_bytes(b"\x89PNG\0" + EMAIL.encode())
@@ -140,7 +158,14 @@ class TestIndex:
         (repo / "output.txt").write_bytes(f"第一行\r\n{PHONE}\r\n".encode("utf-16"))
         git(repo, "add", "output.txt")
         assert personal_data.main([]) == 1
-        assert "output.txt 第 2 行：手機（09…）" in capsys.readouterr().out
+        assert "output.txt:2:" in capsys.readouterr().out
+
+    def test_counts_every_problem_even_when_the_list_is_cut_short(self, repo, capsys):
+        commit(repo, {"docs/x.md": f"{PHONE}\n" * (uploads.MAX_LISTED + 5)})
+        assert personal_data.main([]) == 1
+        out = capsys.readouterr().out
+        assert out.count("手機") == uploads.MAX_LISTED
+        assert "還有 5 個" in out
 
     def test_passes_a_clean_repo(self, repo, capsys):
         commit(repo, {"docs/空的.md": "", "docs/x.md": "t@example.com"})
@@ -155,10 +180,9 @@ class TestPush:
         head = commit(repo, {"docs/x.md": "x"})
         assert _push(head) == 1
         out = capsys.readouterr().out
-        assert f"commit {git(repo, 'rev-parse', '--short', head)} 的作者或提交者：信箱（so…）" in out
+        assert f"commit {git(repo, 'rev-parse', '--short', head)} 的作者或提交者：信箱" in out
         assert "--reset-author" in out
         assert "@example.com" not in out  # 舉例用的提示，不是要拿來當作者信箱
-        assert EMAIL not in out
 
     def test_lists_each_commit_once(self, repo, capsys):
         # 作者與提交者通常是同一個人
@@ -169,7 +193,7 @@ class TestPush:
         head = commit(repo, {"docs/x.md": "x"}, message=f"標題\n\n打 {PHONE} 找我")
         assert _push(head) == 1
         out = capsys.readouterr().out
-        assert "的訊息第 3 行：手機（09…）" in out
+        assert "的訊息第 3 行：手機" in out
         assert "--reset-author" not in out
 
     def test_blocks_a_file_that_a_later_commit_cleaned_up(self, repo, capsys):
@@ -177,9 +201,18 @@ class TestPush:
         head = commit(repo, {"docs/x.md": "<內部網路位址>"})
         assert _push(head) == 1
         out = capsys.readouterr().out
-        assert "docs/x.md 第 1 行：內部網路位址（19…）" in out
+        assert "docs/x.md:1:1 內部網路位址" in out
         assert git(repo, "rev-parse", "--short", added) in out
         assert "push 已經取消" in out
+
+    def test_never_repeats_what_it_found(self, repo, capsys):
+        # CI 的執行紀錄也是公開的
+        secrets = (EMAIL, PHONE, NATIONAL_ID, LAN, WINDOWS_HOME, KEY)
+        text = "\n".join(secrets)
+        assert _push(commit(repo, {f"docs/{NATIONAL_ID}.md": text}, message=text, email=EMAIL)) == 1
+        out = capsys.readouterr().out
+        for secret in (*secrets, "somebody", "王明"):
+            assert secret not in out
 
     def test_checks_files_changed_while_resolving_a_merge(self, repo):
         git(repo, "checkout", "-q", "-b", "side")
@@ -197,6 +230,18 @@ class TestPush:
         assert _push(head) == 1
         git(repo, "update-ref", "refs/remotes/origin/old", old)
         assert _push(head) == 0
+
+    def test_checks_every_ref(self, repo):
+        clean = commit(repo, {"docs/x.md": "x"})
+        git(repo, "checkout", "-q", "-b", "other")
+        assert _push(clean, commit(repo, {"docs/y.md": PHONE})) == 1
+
+    def test_checks_the_person_who_made_an_annotated_tag(self, repo, capsys):
+        # commit 已經在遠端上，新的只有 tag
+        git(repo, "tag", "-a", "v1", "-m", "x", email=EMAIL)
+        tag = git(repo, "rev-parse", "v1")
+        assert _push(tag) == 1
+        assert f"tag {tag[:7]} 第 4 行：信箱" in capsys.readouterr().out
 
     def test_passes_clean_commits(self, repo, capsys):
         assert _push(commit(repo, {"docs/x.md": "x"})) == 0
@@ -223,8 +268,8 @@ class TestCommits:
         head = commit(repo, remove=("docs/x.md",), email=EMAIL)
         assert personal_data.main(["commits", base, head]) == 1
         out = capsys.readouterr().out
-        assert "docs/x.md 第 1 行：金鑰（sk…）" in out
-        assert "的作者或提交者：信箱（so…）" in out
+        assert "docs/x.md:1:1 金鑰" in out
+        assert "的作者或提交者：信箱" in out
         assert "撤銷" in out
 
     def test_people_who_send_a_pr_from_a_fork_choose_their_own_email(self, repo, monkeypatch):
@@ -245,8 +290,7 @@ class TestFile:
         body = tmp_path / "body.md"
         body.write_text(f"## 證據\n\n{WINDOWS_HOME}\\repo", encoding="utf-8")
         assert personal_data.main(["file", str(body)]) == 1
-        out = capsys.readouterr().out
-        assert "body.md 第 3 行：使用者資料夾（wa…）" in out
+        assert "body.md:3:10 使用者資料夾" in capsys.readouterr().out
 
         body.write_text("## 證據\n", encoding="utf-8")
         assert personal_data.main(["file", str(body)]) == 0
@@ -265,7 +309,7 @@ def test_pre_push_hook_stops_the_push(tmp_path):
     commit(work, {"README.md": "x"}, email=EMAIL)
     code, output = push(work)
     assert code != 0, output
-    assert "信箱（so…）" in output
+    assert "的作者或提交者：信箱" in output
     refs = subprocess.run(["git", "for-each-ref"], cwd=remote, check=True, capture_output=True)
     assert refs.stdout == b""
 
@@ -276,4 +320,4 @@ def test_pre_push_hook_reports_both_checks_at_once(tmp_path):
     code, output = push(work)
     assert code != 0, output
     assert "backend/app.db：資料庫" in output
-    assert "docs/x.md 第 1 行：手機（09…）" in output
+    assert "docs/x.md:1:1 手機" in output

@@ -68,8 +68,8 @@ def _writes_an_exception(call, caught):
     source = ast.unparse(call)
     if not source.startswith("logger.") or source.startswith("logger.debug("):
         return False
-    # 型別、logs.failure 的結果與單一屬性（例如 exc.code）可以寫
-    names = re.sub(r"(?:logs\.failure|type)\(\w+\)|\w+\.\w+", "", source)
+    # 型別、logs.failure 的結果與 HTTP 狀態碼可以寫
+    names = re.sub(r"(?:logs\.failure|type)\(\w+\)|\b\w+\.code\b", "", source)
     return source.startswith("logger.exception(") or "exc_info=" in source or any(
         re.search(rf"\b{name}\b", names) for name in caught)
 
@@ -83,7 +83,7 @@ def test_logs_never_include_the_message_of_an_exception():
                        if isinstance(node, ast.Call) and _writes_an_exception(node, caught)]
     assert violations == [], (
         f"日誌直接寫了例外：{violations}。例外的訊息常帶著使用者填的內容，而視窗的訊息會被貼到公開的 Issue"
-        "（docs/adr/0005）：改寫 app.logs.failure(exc)，它只寫型別與位置。")
+        "（docs/adr/0005）：改寫 app.logs.failure(exc)，它只寫型別與位置，系統與網路的錯誤才加上原因。")
 
 
 # 前端手寫的型別 → 後端對應的模型；問答與試算的引用共用一個前端型別

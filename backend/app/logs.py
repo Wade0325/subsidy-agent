@@ -20,7 +20,7 @@ def setup() -> None:
         level=logging.INFO,
         format="%(asctime)s | %(levelname)-5s | %(name)s | %(message)s",
     )
-    logging.getLogger("rent").setLevel(os.environ.get("RENT_LOG_LEVEL") or "INFO")
+    logging.getLogger("rent").setLevel((os.environ.get("RENT_LOG_LEVEL") or "INFO").upper())
     logging.getLogger("uvicorn.error").addFilter(_without_exception_message)
 
 

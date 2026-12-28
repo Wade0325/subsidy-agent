@@ -13,6 +13,21 @@ def _raised(error: Exception) -> Exception:
         return exc
 
 
+@pytest.fixture
+def rent_logger():
+    logger = logging.getLogger("rent")
+    level = logger.level
+    yield logger
+    logger.setLevel(level)
+
+
+@pytest.mark.parametrize("value, level", [("", logging.INFO), ("DEBUG", logging.DEBUG), ("debug", logging.DEBUG)])
+def test_the_level_comes_from_the_environment(value, level, rent_logger, monkeypatch):
+    monkeypatch.setenv("RENT_LOG_LEVEL", value)
+    logs.setup()
+    assert rent_logger.level == level
+
+
 def test_an_error_shows_where_it_happened_but_not_its_message():
     # 例外的訊息常帶著填的內容，例如 float("38765 元") 與 Pydantic 的 input_value
     text = logs.failure(_raised(ValueError("could not convert string to float: '38765 元'")))

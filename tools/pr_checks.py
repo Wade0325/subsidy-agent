@@ -62,8 +62,8 @@ def body_problem(body: str | None) -> str | None:
 
 
 def personal_data_problem(title: str | None, body: str | None) -> str | None:
-    found = [f"標題的{f.kind}（{f.shown}）" for f in personal_data.find(title or "")]
-    found += [f"內文第 {f.line} 行的{f.kind}（{f.shown}）" for f in personal_data.find(body or "")]
+    found = [f"標題的{f.kind}" for f in personal_data.find(title or "")]
+    found += [f"內文第 {f.line} 行的{f.kind}" for f in personal_data.find(body or "")]
     if not found:
         return None
     return (f"PR 裡有個人資料或敏感資料：{'、'.join(found)}。改掉之後，再按內文上方的「edited」把舊的版本刪掉"

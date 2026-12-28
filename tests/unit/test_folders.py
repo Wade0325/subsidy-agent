@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from tests.support.git_repo import commit, git, new_repo, push, with_push_hook
 
-from tools import folders, release_zip
+from tools import folders, release_zip, uploads
 
 ROOT = Path(__file__).resolve().parents[2]
 ZERO = "0" * 40
@@ -82,7 +82,7 @@ def test_runtime_data_kept_out_of_the_release_zip_is_blocked_too():
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     repo = new_repo(tmp_path / "repo")
-    monkeypatch.setattr(folders, "ROOT", repo)
+    monkeypatch.setattr(uploads, "ROOT", repo)
     return repo
 
 
@@ -119,9 +119,15 @@ class TestIndex:
         assert "2 個檔案都可以上傳" in capsys.readouterr().out
 
     def test_lists_at_most_max_listed_files(self, repo, capsys):
-        commit(repo, {f"frontend/node_modules/m{i}.js": "x" for i in range(folders.MAX_LISTED + 5)})
+        commit(repo, {f"frontend/node_modules/m{i}.js": "x" for i in range(uploads.MAX_LISTED + 5)})
         assert folders.main([]) == 1
         assert "還有 5 個" in capsys.readouterr().out
+
+    def test_does_not_repeat_personal_data_in_a_file_name(self, repo, capsys):
+        national_id = "A12345" + "6789"  # 整串寫在一起的話，這個檔案過不了檢查
+        commit(repo, {f"{national_id}/{national_id}.txt": "x"})
+        assert folders.main([]) == 1
+        assert "…/….txt：…/ 還沒分類" in capsys.readouterr().out
 
 
 class TestPush:

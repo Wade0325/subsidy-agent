@@ -328,7 +328,7 @@ git config core.hooksPath .githooks
 
 > `tools/check.py` 是唯一的檢查清單，CI 與 pre-commit 跑的也是它。資料夾分類（`tools/folders.py`）列出哪些資料夾的檔案可以上傳到 GitHub；`.env`、向量庫、錄影之類只留本機的檔案，commit 與 push 時都會被擋下。新增最上層的資料夾或根目錄的檔案時，先在那裡分類。型別檢查只擋新增的錯誤：既有的 Python 錯誤記在錯誤清單 `.basedpyright/baseline.json`；ratchet 確認它和前端的 `// @ts-nocheck` 都沒有比 `origin/main` 多。修掉清單裡的錯誤時，basedpyright 會自己改寫錯誤清單，記得把它一起 commit。
 >
-> 個人資料與敏感資料不能上 GitHub，推上去就公開了，之後刪掉也還看得到。`tools/personal_data.py` 檢查檔案、commit 訊息、作者信箱，以及 PR 的標題與內文，找個人信箱、手機、身分證字號、內部網路位址、有使用者名稱的資料夾路徑與金鑰。姓名、地址、圖片與 PDF 裡的字它看不出來，上傳前自己看過。要貼到 issue、PR 或留言的文字，先存成檔案再用 `python -m tools.personal_data file <檔案>` 查一次。
+> 個人資料與敏感資料不能上 GitHub，推上去就公開了，之後刪掉也還看得到。`tools/personal_data.py` 檢查檔案、commit 訊息、作者信箱，以及 PR 的標題與內文，找個人信箱、手機、身分證字號、內部網路位址、有使用者名稱的資料夾路徑與金鑰。姓名、地址、圖片與 PDF 裡的字它看不出來，上傳前自己看過。要貼到 issue、PR 或留言的文字，先存成檔案再用 `python -m tools.personal_data file <檔案>` 查一次。從 fork 來的 commit 不查信箱，用哪一個是作者自己的決定。hook 執行的是目前分支裡的檢查，這項檢查加進來之前開的分支，先合併 `main` 再 push。
 
 ### 錄影比對畫面的改動（開發者工具）
 

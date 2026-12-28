@@ -3,6 +3,7 @@ import {
   apiGetMeta,
   apiPostChatStream,
   apiPostEstimate,
+  errorKind,
   type CalcResult,
   type Citation,
   type CorpusTopic,
@@ -1783,11 +1784,11 @@ function showBackendDown(): void {
 }
 
 window.addEventListener("error", (event) => {
-  console.error("[fatal] 未捕捉錯誤", event.error);
+  console.error(`[fatal] 未捕捉錯誤：${errorKind(event.error)}（${event.filename}:${event.lineno}）`);
   showFatalError(String(event.error?.message ?? event.message));
 });
 window.addEventListener("unhandledrejection", (event) => {
-  console.error("[fatal] 未處理的 Promise 拒絕", event.reason);
+  console.error(`[fatal] 未處理的 Promise 拒絕：${errorKind(event.reason)}`);
 });
 
 async function boot(): Promise<void> {
@@ -1813,6 +1814,6 @@ async function boot(): Promise<void> {
 try {
   void boot();
 } catch (error) {
-  console.error("[fatal] boot 失敗", error);
+  console.error(`[fatal] boot 失敗：${errorKind(error)}`);
   showFatalError(String(error));
 }

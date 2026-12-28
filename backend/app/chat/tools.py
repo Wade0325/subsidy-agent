@@ -359,6 +359,11 @@ _HANDLERS = {
 }
 
 
+def logged_name(name: str) -> str:
+    """不存在的工具，名稱是模型編的，可能有提問的內容。"""
+    return name if name in _HANDLERS else "（不存在的工具）"
+
+
 def _signature(name: str, args: dict) -> tuple[str, str]:
     return name, json.dumps(args, sort_keys=True, ensure_ascii=False)
 
@@ -374,7 +379,7 @@ def dispatch(name: str, args: dict, ctx: ToolContext) -> str:
     ctx.calls.append(name)
     ctx.call_args.append(args if isinstance(args, dict) else {})
     if repeated:
-        logger.info("重複的工具呼叫 %s，直接短路", name)
+        logger.info("重複的工具呼叫 %s，直接短路", logged_name(name))
         return _error(
             "你已經用完全相同的參數呼叫過這個工具了",
             hint="重複呼叫不會得到不同結果。請改查別的面向、改用別的工具，或依現有資料收工。",

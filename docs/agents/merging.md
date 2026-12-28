@@ -15,13 +15,13 @@
    - 不要在 worktree 啟動第二套 Docker stack：容器名稱與埠號是固定的，會和使用者正在跑的那套衝突。
 4. **PR 內文**：照 `.github/pull_request_template.md` 的段落寫；用 `--body-file` 開 PR 時範本不會自動套用，用 `pr` skill 時照範本開頭寫的對應。CI 檢查「使用者看得到的變更」那一段有內容。內文、issue 與留言一貼上去就公開：先寫成檔案，用 `python -m tools.personal_data file <檔案>` 查過再用 `--body-file` 送出。
    - 改到畫面時，「畫面」貼錄影比對的步驟摘要（輸出的 `summary.md`），寫出不同的地方是不是預期的；手動操作的部分寫出點了什麼、看到什麼。`logs/` 有本機的路徑，不貼。沒有改到畫面就寫「無畫面變更」。
-   - 動到下列路徑的 PR 是單向門，內文要標明：`CLAUDE.md`、`docs/agents/`、`.githooks/`、`.gitattributes`、`.github/`、`.gitignore`、進版控的 `.claude/` 檔案；閘門的設定 `tools/check.py`、`tools/folders.py`、`tools/personal_data.py`、`tools/typecheck_py.py`、`tools/ratchet.py`、`ruff.toml`、`pytest.ini`、`frontend/eslint.config.js`、`pyrightconfig.json`、`.basedpyright/baseline.json`、`frontend/tsconfig.json`；錄影比對的判定 `frontend/recordings/compare.js`、`frontend/recordings/lib/`；依賴 `backend/requirements*.txt`、`frontend/package.json`、`frontend/package-lock.json`；發布包 `tools/release_zip.py`、`tools/release/`；版本號的算法 `tools/versioning.py`（建了的 tag 不能移動或刪除）。CI 照這份清單在 PR 上留言列出動到的檔案（`tools/pr_checks.py`）。單向門一樣由代理自己驗證、自己合併：在「證據」寫明怎麼驗證，例如用全新的無頭 session 實測設定與 hook。
+   - 動到下列路徑的 PR 是單向門，內文要標明：`CLAUDE.md`、`docs/agents/`、`.githooks/`、`.gitattributes`、`.github/`、`.gitignore`、進版控的 `.claude/` 檔案；閘門的設定 `tools/check.py`、`tools/folders.py`、`tools/personal_data.py`、`tools/uploads.py`、`tools/typecheck_py.py`、`tools/ratchet.py`、`ruff.toml`、`pytest.ini`、`frontend/eslint.config.js`、`pyrightconfig.json`、`.basedpyright/baseline.json`、`frontend/tsconfig.json`；錄影比對的判定 `frontend/recordings/compare.js`、`frontend/recordings/lib/`；依賴 `backend/requirements*.txt`、`frontend/package.json`、`frontend/package-lock.json`；發布包 `tools/release_zip.py`、`tools/release/`；版本號的算法 `tools/versioning.py`（建了的 tag 不能移動或刪除）。CI 照這份清單在 PR 上留言列出動到的檔案（`tools/pr_checks.py`）。單向門一樣由代理自己驗證、自己合併：在「證據」寫明怎麼驗證，例如用全新的無頭 session 實測設定與 hook。
 5. **合併**：ruleset 是唯一的關卡，對代理沒有例外。
    1. 等 `gh pr checks <PR> --watch` 全綠，綠燈之後才回報；紅燈就讀 CI 的日誌自己修，在自己的環境只重跑失敗的那一項（`tools/check.py <項目>`），push 後回到 1。等很久時放到背景執行並設逾時；結束前停掉自己啟動的背景指令。
       - 「Claude 審查」（`.github/workflows/claude-review.yml`）也在這些檢查裡：PR 開啟或草稿轉為 ready 時，它在 PR 上留行內留言與一則總結。綠燈之後逐條處理：改掉，或回覆不改的理由（行內留言回在那則底下，總結裡的寫成 PR 的一則留言）。為了審查改了程式時，貼上 `agent:review` 標籤重審一次，再處理一次重審報的，就可以合併。
       - 審查沒跑完時，留言會寫原因（例如額度用完或 token 到期）：貼 `agent:review` 再試一次；還是沒跑完就告訴使用者，等它跑完再合併。檢查裡沒有「Claude 審查」時（例如開 PR 時有衝突，GitHub 不觸發），解完衝突後貼 `agent:review`。
    2. 狀態是 `BEHIND` 時執行 `gh pr update-branch`，回到 1。
-   3. `gh pr merge --squash`，不加 `--admin` 或 `--delete-branch`。PR 有好幾個 commit 時，commit 訊息用 `--subject` 與 `--body` 自己寫：標題是 PR 標題加 `(#<PR>)`，內文用幾行寫做了什麼（預設會把每個 commit 的訊息整串接起來）；只有一個 commit 時用預設的。auto 模式的分類器擋下合併時，不換別的方法繞過，請使用者明確說「合併 #<PR>」。
+   3. `gh pr merge --squash`，不加 `--admin` 或 `--delete-branch`。PR 有好幾個 commit 時，commit 訊息用 `--subject` 與 `--body-file` 自己寫，和 PR 內文一樣先查過：標題是 PR 標題加 `(#<PR>)`，內文用幾行寫做了什麼（預設會把每個 commit 的訊息整串接起來）；只有一個 commit 時用預設的。auto 模式的分類器擋下合併時，不換別的方法繞過，請使用者明確說「合併 #<PR>」。
    4. 遠端分支沒有自動刪除時，手動刪掉。要移除 worktree 時，先跑 `git -C <worktree> status --ignored --porcelain`，把被忽略、但還要留的產出（例如誤寫在 worktree 裡的研究筆記）搬到研究區；`git worktree remove` 會不經警告就刪掉它們。
 
 例外：

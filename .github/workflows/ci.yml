@@ -265,7 +265,7 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          python3 tools/folders.py commits "$BASE_SHA" "$HEAD_SHA"
+          python3 -m tools.folders commits "$BASE_SHA" "$HEAD_SHA"
           python3 -m tools.personal_data commits "$BASE_SHA" "$HEAD_SHA"
 
   pr-body:

@@ -46,7 +46,7 @@ def with_push_hook(tmp_path: Path) -> tuple[Path, Path]:
     remote, work = tmp_path / "remote.git", tmp_path / "work"
     git(tmp_path, "init", "-q", "--bare", str(remote))
     git(tmp_path, "init", "-q", "-b", "main", str(work))
-    for name in (".githooks/pre-push", "tools/folders.py", "tools/personal_data.py"):
+    for name in (".githooks/pre-push", "tools/folders.py", "tools/personal_data.py", "tools/uploads.py"):
         (work / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, work / name)
     (work / ".githooks" / "pre-push").chmod(0o755)

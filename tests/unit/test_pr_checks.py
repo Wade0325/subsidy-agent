@@ -190,7 +190,7 @@ class TestBodyCommand:
 
         assert pr_checks.main(["body"]) == 1
         out = capsys.readouterr().out
-        assert "手機（09…）" in out
+        assert "手機" in out
         assert phone not in out
 
     def test_other_events_are_not_checked(self, pr, monkeypatch):

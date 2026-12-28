@@ -97,6 +97,12 @@ def test_the_window_never_shows_what_was_asked_or_answered(mode, monkeypatch, ca
         assert "38765" not in caplog.text.replace(",", "")
 
 
+def test_the_question_is_there_when_a_developer_asks_for_it(mode, caplog):
+    with caplog.at_level(logging.DEBUG, "rent"):
+        _ask("我月薪 38765 元，押金最多可以收幾個月？")
+    assert "提問：我月薪 38765 元" in caplog.text
+
+
 @pytest.mark.parametrize("broken, logged", [
     ("app.main.retrieve_multi", "檢索失敗"),
     ("app.main.stream_grounded", "LLM 串流生成失敗"),

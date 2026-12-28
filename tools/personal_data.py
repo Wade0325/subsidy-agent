@@ -1,108 +1,116 @@
 """找要上 GitHub 的文字裡有沒有個人資料與敏感資料，包括 commit 的作者信箱。
 
-圖片與 PDF 裡的字、姓名與地址查不到，要自己看過。只印開頭兩個字：CI 的執行紀錄也是公開的。
+姓名、地址、圖片與 PDF 裡的字找不到，要自己看過。只印在哪裡、是哪一種，不印內容：CI 的執行紀錄也是公開的。
 """
 
 from __future__ import annotations
 
 import os
 import re
-import subprocess
 import sys
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from ipaddress import ip_address, ip_network
+from ipaddress import ip_interface, ip_network
 from pathlib import Path
 from typing import TextIO
 
-from tools import folders
+from tools import uploads
 
-PUBLIC_DOMAINS = ("example.com", "example.net", "example.org", "github.com", "gov.tw")
+PUBLIC_DOMAINS = (".example.com", ".example.net", ".example.org", ".github.com", ".gov.tw")
 INTERNAL_NETWORKS = tuple(ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"))
-PLACEHOLDER_USERS = frozenset({"someone", "runner", "vscode"})
+PLACEHOLDER_USERS = frozenset({"someone", "user", "runner", "vscode", "node"})
 
 EMAIL = "信箱"
 
 
-def _public_email(address: str) -> bool:
-    local, _, domain = address.lower().rpartition("@")
-    return local in ("noreply", "no-reply") or f".{domain}".endswith(tuple(f".{d}" for d in PUBLIC_DOMAINS))
+def _public_email(m: re.Match[str]) -> bool:
+    local, _, domain = m[1].lower().rpartition("@")
+    return local in ("noreply", "no-reply") or f".{domain}".endswith(PUBLIC_DOMAINS)
 
 
-def _not_internal(address: str) -> bool:
+def _not_an_internal_host(m: re.Match[str]) -> bool:
     try:
-        ip = ip_address(address)
+        address = ip_interface(m[1] + (m[2] or ""))
     except ValueError:
-        return True
-    return not any(ip in network for network in INTERNAL_NETWORKS)
+        return True  # 版本號之類的
+    if m[2] and address.ip == address.network.network_address:
+        return True  # 一整個網段，例如 10.0.0.0/8
+    return not any(address.ip in network for network in INTERNAL_NETWORKS)
 
 
-def _placeholder_user(name: str) -> bool:
-    return name.lower() in PLACEHOLDER_USERS or name[0] in "$%."
+def _placeholder_user(m: re.Match[str]) -> bool:
+    return m[1].lower() in PLACEHOLDER_USERS or m[1][0] in "$%.…"
 
 
 @dataclass(frozen=True)
 class Rule:
     kind: str
-    pattern: re.Pattern[str]  # 第一組是要遮住的部分
-    public: Callable[[str], bool] = lambda value: False
+    pattern: re.Pattern[str]  # 第一組是要遮住的內容
+    public: Callable[[re.Match[str]], bool] = lambda m: False
 
 
+_SEP = r"(?:[\\/]{1,2}|%5[Cc]|%2[Ff])"
+
+# 開頭的 (?<!…) 讓很長的一行只掃一次
 RULES = (
-    # 開頭的 (?<!…) 也讓很長的一行只掃一次
-    Rule(EMAIL, re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})"),
-         _public_email),
-    Rule("手機", re.compile(r"(?<![0-9A-Za-z.])((?:\+?886[ -]?|0)9[0-9]{2}[ -]?[0-9]{3}[ -]?[0-9]{3})(?![0-9A-Za-z])")),
-    Rule("身分證字號", re.compile(r"(?<![0-9A-Za-z])([A-Z][1289][0-9]{8})(?![0-9A-Za-z])")),
-    # 後面接「/數字」的是網段，不是哪一台機器
-    Rule("內部網路位址", re.compile(r"(?<![0-9A-Za-z.])([0-9]{1,3}(?:\.[0-9]{1,3}){3})(?![0-9A-Za-z]|[./][0-9])"),
-         _not_internal),
+    # @2x.png 是高解析度圖片的檔名
+    Rule(EMAIL, re.compile(
+        r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@(?![0-9]x\.)(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})"), _public_email),
+    Rule("手機", re.compile(
+        r"(?<![0-9A-Za-z.])((?:\+?886[ -]?|0)9(?:[0-9]{2}[ -]?[0-9]{3}[ -]?[0-9]{3}|[ -]?[0-9]{4}[ -]?[0-9]{4}))"
+        r"(?![0-9A-Za-z])")),
+    Rule("身分證字號", re.compile(r"(?<![0-9A-Za-z])([A-Za-z][1289][0-9]{8})(?![0-9A-Za-z])")),
+    Rule("內部網路位址", re.compile(
+        r"(?<![0-9A-Za-z.])([0-9]{1,3}(?:\.[0-9]{1,3}){3})"
+        r"(/(?:3[0-2]|[12]?[0-9])(?![0-9A-Za-z/]|\.[0-9]))?(?![0-9A-Za-z]|\.[0-9])"), _not_an_internal_host),
     Rule("內部網路位址", re.compile(r"(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+ts\.net)(?![A-Za-z0-9-])")),
     Rule("使用者資料夾", re.compile(
-        r"(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]{1,2}[Uu]sers|(?<![A-Za-z0-9_.])(?:(?:/mnt)?/[a-z])?/(?:Users|home))"
-        r"[\\/]{1,2}([^\\/\s\"'`<>|:*?,;()\[\]{}，。、；：（）「」]+)"), _placeholder_user),
+        rf"(?:(?<![A-Za-z0-9])[A-Za-z](?::|%3[Aa]){_SEP}[Uu]sers"  # C:\Users
+        rf"|wsl(?:\.localhost|\$){_SEP}[^\\/\s]+{_SEP}home"  # \\wsl.localhost\Ubuntu\home
+        r"|(?<![A-Za-z0-9_.])(?:(?:/mnt)?/[a-z])?/(?:Users|home))"  # /home、/Users、/c/Users、/mnt/c/Users
+        rf"{_SEP}([^\\/\s\"'`<>|:*?,;()\[\]{{}}，。、；：（）「」]+)"), _placeholder_user),
     Rule("金鑰", re.compile(
-        r"(?<![A-Za-z0-9])(sk-[A-Za-z0-9_-]{20,}|gh[a-z]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
-        r"|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|hf_[A-Za-z0-9]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")),
+        r"(?<![A-Za-z0-9])(sk-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|gh[a-z]_[A-Za-z0-9]{30,}"
+        r"|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|hf_[A-Za-z0-9]{30,}"
+        r"|tskey-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")),
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)
 class Found:
     line: int
+    column: int
     kind: str
-    shown: str
 
 
 def find(text: str) -> list[Found]:
-    found = [Found(text.count("\n", 0, m.start(1)) + 1, rule.kind, f"{m[1][:2]}…")
-             for rule in RULES for m in rule.pattern.finditer(text) if not rule.public(m[1])]
-    return sorted(found, key=lambda f: f.line)
+    return sorted(
+        Found(text.count("\n", 0, m.start(1)) + 1, m.start(1) - text.rfind("\n", 0, m.start(1)), rule.kind)
+        for rule in RULES for m in rule.pattern.finditer(text) if not rule.public(m))
 
 
 def masked(text: str) -> str:
     for rule in RULES:
         text = rule.pattern.sub(
-            lambda m, rule=rule: m[0] if rule.public(m[1]) else m[0].replace(m[1], f"{m[1][:2]}…"), text)
+            lambda m, rule=rule: m[0] if rule.public(m) else m[0].replace(m[1], "…"), text)
     return text
 
 
-def _git(*args: str, stdin: bytes | None = None) -> bytes:
-    return subprocess.run(["git", *args], cwd=folders.ROOT, input=stdin, capture_output=True, check=True).stdout
-
-
-def _fields(out: bytes) -> list[str]:
-    return [field for field in out.decode("utf-8", errors="replace").split("\0") if field]
+@dataclass(frozen=True)
+class Problem:
+    text: str
+    path: str = ""  # 檔案才有，用來查是哪個 commit 放進來的
 
 
 def _index_blobs() -> dict[tuple[str, str], None]:
-    entries = (entry.split("\t", 1) for entry in _fields(_git("ls-files", "-s", "-z")))
+    entries = (entry.split("\t", 1) for entry in uploads.fields(uploads.git("ls-files", "-s", "-z")))
     return dict.fromkeys((path, info.split()[1]) for info, path in entries)
 
 
 def _changed_blobs(revs: Sequence[str]) -> dict[tuple[str, str], None]:
-    fields = _fields(_git("log", "--format=", "--raw", "--no-abbrev", "-z", "-m", "--no-renames",
-                          "--diff-filter=ACMRT", "--no-show-signature", *revs))
+    fields = uploads.fields(uploads.git(
+        "log", "--format=", "--raw", "--no-abbrev", "-z", "-m", "--no-renames",
+        "--diff-filter=ACMRT", "--no-show-signature", *revs))
     return dict.fromkeys((path, info.split()[3])
                          for info, path in zip(fields[::2], fields[1::2], strict=True))
 
@@ -114,32 +122,26 @@ def _text(content: bytes) -> str:
     return "" if b"\0" in content else content.decode("utf-8", errors="replace")
 
 
-def _file_problems(blobs: Iterable[tuple[str, str]], revs: Sequence[str] | None = None) -> list[str]:
+def _file_problems(blobs: Iterable[tuple[str, str]]) -> list[Problem]:
     blobs = list(blobs)
-    out = _git("cat-file", "--batch", stdin="".join(f"{blob}\n" for _, blob in blobs).encode())
+    out = uploads.git("cat-file", "--batch", stdin="".join(f"{blob}\n" for _, blob in blobs).encode())
     problems, start = [], 0
     for path, _ in blobs:
         header_end = out.index(b"\n", start)
         _, _, size = out[start:header_end].split()
         content = out[header_end + 1:header_end + 1 + int(size)]
         start = header_end + 1 + int(size) + 1
-        found = [f"  {masked(path)} 的檔名：{f.kind}（{f.shown}）" for f in find(path)]
-        found += [f"  {masked(path)} 第 {f.line} 行：{f.kind}（{f.shown}）" for f in find(_text(content))]
-        if found and revs is not None:
-            found.append(f"      新增或改過它的 commit：{'、'.join(folders.commits_touching(path, revs))}")
-        problems += found
+        name = masked(path)
+        problems += [Problem(f"{name} 的檔名：{f.kind}", path) for f in find(path)]
+        problems += [Problem(f"{name}:{f.line}:{f.column} {f.kind}", path) for f in find(_text(content))]
     return problems
 
 
-def _commit_problems(commits: Sequence[str], *, emails: bool = True) -> tuple[list[str], list[str]]:
-    identity, message = [], []
-    for commit in commits:
-        sha, who, text = commit.split("\x01")
-        if emails:
-            identity += dict.fromkeys(f"  commit {sha} 的作者或提交者：{f.kind}（{f.shown}）" for f in find(who))
-        message += [f"  commit {sha} 的訊息第 {f.line} 行：{f.kind}（{f.shown}）"
-                    for f in find(text) if emails or f.kind != EMAIL]
-    return identity, message
+def _tag_problems(shas: Sequence[str]) -> list[Problem]:
+    """有註解的 tag 自己也有作者與訊息。"""
+    tags = [sha for sha in shas if uploads.git("cat-file", "-t", sha).strip() == b"tag"]
+    return [Problem(f"tag {sha[:7]} 第 {f.line} 行：{f.kind}")
+            for sha in tags for f in find(_text(uploads.git("cat-file", "tag", sha)))]
 
 
 _EXAMPLE_HINT = """舉例時寫成看得出是假的：信箱用 @example.com，路徑用 <使用者名稱>，位址用 <內部網路位址>。"""
@@ -156,56 +158,59 @@ _IDENTITY_REMEDY = """作者的名稱與信箱是公開的。改用 https://gith
   git rebase --exec "git commit --amend --no-edit --reset-author" origin/main"""
 
 
-def _report(checked: str, problems: Sequence[str], *remedies: str) -> int:
+def _report(checked: str, problems: Sequence[Problem], remedies: Sequence[str],
+            revs: Sequence[str] | None = None) -> int:
     if not problems:
         print(f"個人資料：{checked}裡沒有找到")
         return 0
+
+    def describe(problem: Problem) -> str:
+        if not problem.path or revs is None:
+            return f"  {problem.text}"
+        return f"  {problem.text}（commit {uploads.commits_touching(problem.path, revs)}）"
+
     print("個人資料（tools/personal_data.py）：找到不能上 GitHub 的內容")
-    print("\n".join(problems[:folders.MAX_LISTED]))
-    if len(problems) > folders.MAX_LISTED:
-        print(f"  ……還有 {len(problems) - folders.MAX_LISTED} 個")
+    uploads.print_listed(map(describe, problems), len(problems))
     print("\n".join(remedies))
     return 1
 
 
-def _check_commits(revs: Sequence[str], remedy: str, *, emails: bool = True) -> int:
-    commits = _fields(_git("log", "-z", "--format=%h%x01%an <%ae>%n%cn <%ce>%x01%B", "--no-show-signature", *revs))
+def _check_commits(revs: Sequence[str], remedy: str, *, emails: bool = True, shas: Sequence[str] = ()) -> int:
+    """emails 是要不要查作者自己的信箱；shas 是要推的 ref 指到的東西，可能是 tag。"""
+    commits = uploads.fields(uploads.git(
+        "log", "-z", "--format=%h%x01%an <%ae>%n%cn <%ce>%x01%B", "--no-show-signature", *revs))
+    identity: list[Problem] = []
+    content = _tag_problems(shas)
+    for commit in commits:
+        sha, people, message = commit.split("\x01")
+        if emails:
+            identity += dict.fromkeys(Problem(f"commit {sha} 的作者或提交者：{f.kind}") for f in find(people))
+        content += [Problem(f"commit {sha} 的訊息第 {f.line} 行：{f.kind}")
+                    for f in find(message) if emails or f.kind != EMAIL]
     blobs = _changed_blobs(revs)
-    identity, message = _commit_problems(commits, emails=emails)
-    content = [*message, *_file_problems(blobs, revs)]
-    return _report(f"{len(blobs)} 個檔案與 {len(commits)} 個 commit ", [*identity, *content],
-                   remedy, *([_EXAMPLE_HINT] if content else []), *([_IDENTITY_REMEDY] if identity else []))
+    content += _file_problems(blobs)
+    remedies = [remedy, *([_EXAMPLE_HINT] if content else []), *([_IDENTITY_REMEDY] if identity else [])]
+    return _report(f"{len(blobs)} 個檔案與 {len(commits)} 個 commit ", [*identity, *content], remedies, revs)
 
 
-def _check_file(name: str) -> int:
-    path = Path(name)
-    problems = [f"  {path.name} 第 {f.line} 行：{f.kind}（{f.shown}）"
-                for f in find(path.read_text(encoding="utf-8"))]
-    return _report(f"{path.name} ", problems, _EXAMPLE_HINT)
-
-
+@uploads.fail_closed("個人資料")
 def main(argv: Sequence[str] | None = None, stdin: TextIO | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    try:
-        if not args:
-            blobs = _index_blobs()
-            return _report(f"{len(blobs)} 個檔案", _file_problems(blobs), _EXAMPLE_HINT)
-        if args[0] == "push" and len(args) == 2:
-            revs = folders.pushed_revs((stdin or sys.stdin).read())
-            return _check_commits([*revs, "--not", f"--remotes={args[1]}"], _PUSH_REMEDY) if revs else 0
-        if args[0] == "commits" and len(args) == 3:
-            # 從 fork 來的 commit，用什麼信箱是作者自己決定的
-            same_repo = os.environ.get("HEAD_REPO") == os.environ.get("REPO")
-            return _check_commits([f"{args[1]}..{args[2]}"], _PR_REMEDY, emails=same_repo)
-        if args[0] == "file" and len(args) == 2:
-            return _check_file(args[1])
-    except subprocess.CalledProcessError as e:
-        stderr = (e.stderr or b"").decode("utf-8", errors="replace").strip()
-        print(f"個人資料：git 失敗，當作不能上傳：{' '.join(map(str, e.cmd))}\n{stderr}")
-        return 1
-    except (OSError, ValueError) as e:
-        print(f"個人資料：{e}，當作不能上傳")
-        return 1
+    if not args:
+        blobs = _index_blobs()
+        return _report(f"{len(blobs)} 個檔案", _file_problems(blobs), [_EXAMPLE_HINT])
+    if args[0] == "push" and len(args) == 2:
+        shas = uploads.pushed_shas((stdin or sys.stdin).read())
+        return _check_commits(uploads.missing_on(args[1], shas), _PUSH_REMEDY, shas=shas) if shas else 0
+    if args[0] == "commits" and len(args) == 3:
+        # 從 fork 來的 commit，用什麼信箱是作者自己決定的
+        same_repo = os.environ.get("HEAD_REPO") == os.environ.get("REPO")
+        return _check_commits([f"{args[1]}..{args[2]}"], _PR_REMEDY, emails=same_repo)
+    if args[0] == "file" and len(args) == 2:
+        path = Path(args[1])
+        found = find(path.read_text(encoding="utf-8"))
+        return _report(f"{path.name} ", [Problem(f"{path.name}:{f.line}:{f.column} {f.kind}") for f in found],
+                       [_EXAMPLE_HINT])
     print("用法：python -m tools.personal_data [push <遠端> | commits <base> <head> | file <檔案>]", file=sys.stderr)
     return 2
 

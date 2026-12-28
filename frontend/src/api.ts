@@ -144,7 +144,7 @@ export interface ScanResponse {
 // 同源；開發時由 Vite proxy 轉發 /api 到後端 8000
 const API_BASE = "";
 
-// 主控台只印往來的路徑、狀態與時間：送出與收到的內容有個人資料（ADR 0005），要看時用開發者工具的 Network
+// 主控台只印往來的路徑、狀態、時間與錯誤的種類：送出與收到的內容有個人資料（ADR 0005），要看時用開發者工具的 Network
 function logRequest(method: string, path: string): void {
   console.info(`%c[api →] ${method} ${path}`, "color:#2f6b4f;font-weight:bold");
 }
@@ -157,8 +157,13 @@ function logResponse(method: string, path: string, status: number, ms: number): 
   );
 }
 
+// 錯誤的訊息可能帶著內容，例如 JSON.parse 會引用壞掉的那一段
+export function errorKind(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
+}
+
 function logError(method: string, path: string, error: unknown): void {
-  console.error(`[api ✗] ${method} ${path} 連線失敗`, error);
+  console.error(`[api ✗] ${method} ${path} 失敗：${errorKind(error)}`);
 }
 
 async function apiJson<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
@@ -217,7 +222,10 @@ export async function apiPostChatStream(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, topic, thinking }),
     });
-    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok || !response.body) {
+      logResponse("POST", path, response.status, performance.now() - started);
+      throw new Error(`HTTP ${response.status}`);
+    }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";

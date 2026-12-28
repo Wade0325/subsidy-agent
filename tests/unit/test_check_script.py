@@ -194,7 +194,7 @@ def test_python_change_triggers_ruff_and_frontend_change_triggers_eslint(check):
 
 def test_upload_checks_run_before_every_commit_whatever_is_staged(check):
     by_name = {c.name: c for c in check.CHECKS}
-    assert by_name["folders"].cmd[1:] == (str(ROOT / "tools" / "folders.py"),)
+    assert by_name["folders"].cmd[1:] == ("-m", "tools.folders")
     assert by_name["personal-data"].cmd[1:] == ("-m", "tools.personal_data")
     for upload in (by_name["folders"], by_name["personal-data"]):
         assert upload.pre_commit
