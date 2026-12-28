@@ -38,7 +38,9 @@ def _not_an_internal_host(m: re.Match[str]) -> bool:
 
 
 def _placeholder_user(m: re.Match[str]) -> bool:
-    return m[1].lower() in PLACEHOLDER_USERS or m[1][0] in "$%.…"
+    if re.match(r"(?:%[0-9A-Fa-f]{2}){2}", m[1]):
+        return False  # 網址裡的中文名稱，例如 %E7%8E%8B
+    return m[1].lower() in PLACEHOLDER_USERS or m[1][0] in "$%.…"  # %USERNAME%、$USER
 
 
 @dataclass(frozen=True)
@@ -56,16 +58,19 @@ def _start(before: str) -> str:
     return rf"(?:(?<![{before}])|(?<=\\[nrt])|(?<=\\u[0-9A-Fa-f]{{4}}))"
 
 
+# 0.0912… 與 10.1.2.3.4 的中間不算開頭；「Tel.」後面算
+_NUMBER_START = r"(?<![0-9]\.)" + _start("0-9A-Za-z")
+
 RULES = (
     # @2x.png 是高解析度圖片的檔名
     Rule("信箱", re.compile(
         r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@(?![0-9]x\.)(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})"), _public_email),
     Rule("手機", re.compile(
-        _start("0-9A-Za-z.")
+        _NUMBER_START
         + r"((?:\+?886[ -]?|0)9(?:[0-9]{2}[ -]?[0-9]{3}[ -]?[0-9]{3}|[ -]?[0-9]{4}[ -]?[0-9]{4}))(?![0-9A-Za-z])")),
     Rule("身分證字號", re.compile(_start("0-9A-Za-z") + r"([A-Za-z][1289][0-9]{8})(?![0-9A-Za-z])")),
     Rule("內部網路位址", re.compile(
-        _start("0-9A-Za-z.") + r"([0-9]{1,3}(?:\.[0-9]{1,3}){3})"
+        _NUMBER_START + r"([0-9]{1,3}(?:\.[0-9]{1,3}){3})"
         r"(/(?:3[0-2]|[12]?[0-9])(?![0-9A-Za-z/]|\.[0-9]))?(?![0-9A-Za-z]|\.[0-9])"), _not_an_internal_host),
     Rule("內部網路位址", re.compile(r"(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+ts\.net)(?![A-Za-z0-9-])")),
     Rule("使用者資料夾", re.compile(

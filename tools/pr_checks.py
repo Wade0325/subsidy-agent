@@ -62,12 +62,17 @@ def body_problem(body: str | None) -> str | None:
 
 
 def personal_data_problem(title: str | None, body: str | None) -> str | None:
-    found = [f"標題的{f.kind}" for f in personal_data.find(title or "")]
-    found += [f"內文第 {f.line} 行的{f.kind}" for f in personal_data.find(body or "")]
-    if not found:
+    in_title = [f"標題的{f.kind}" for f in personal_data.find(title or "")]
+    in_body = [f"內文第 {f.line} 行的{f.kind}" for f in personal_data.find(body or "")]
+    if not in_title and not in_body:
         return None
-    return (f"PR 裡有個人資料或敏感資料：{'、'.join(found)}。改掉之後，再按內文上方的「edited」把舊的版本刪掉"
-            "（任何人都看得到編輯紀錄）；金鑰立刻撤銷、換新的。")
+    remedies = []
+    if in_title:
+        remedies.append("舊的標題會留在時間軸上，要拿掉得聯絡 GitHub Support")
+    if in_body:
+        remedies.append("按內文上方的「edited」把舊的版本刪掉")
+    return (f"PR 裡有個人資料或敏感資料：{'、'.join([*in_title, *in_body])}。改掉之後任何人都還看得到舊的："
+            f"{'；'.join(remedies)}。金鑰立刻撤銷、換新的。")
 
 
 def one_way_door_patterns(merging_md: str) -> list[str]:

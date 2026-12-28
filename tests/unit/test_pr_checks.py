@@ -181,8 +181,11 @@ class TestBodyCommand:
         assert pr_checks.main(["body"]) == 1
         assert "::error::PR 內文沒有「使用者看得到的變更」" in capsys.readouterr().out
 
-    @pytest.mark.parametrize("field", ["title", "body"])
-    def test_personal_data_fails_without_repeating_it(self, pr, capsys, field):
+    @pytest.mark.parametrize("field, remedy, other", [
+        ("title", "GitHub Support", "edited"),  # 舊標題留在時間軸上，不在內文的編輯紀錄裡
+        ("body", "edited", "GitHub Support"),
+    ])
+    def test_personal_data_fails_without_repeating_it(self, pr, capsys, field, remedy, other):
         phone = "0912" + "345678"  # 整串寫在一起的話，這個檔案過不了檢查
         text = {"title": "標題", "body": "## 使用者看得到的變更\n\n無\n"}
         text[field] += phone
@@ -190,8 +193,8 @@ class TestBodyCommand:
 
         assert pr_checks.main(["body"]) == 1
         out = capsys.readouterr().out
-        assert "手機" in out
-        assert phone not in out
+        assert "手機" in out and remedy in out
+        assert phone not in out and other not in out
 
     def test_other_events_are_not_checked(self, pr, monkeypatch):
         gh = pr(FakeGh())

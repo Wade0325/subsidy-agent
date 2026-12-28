@@ -79,11 +79,15 @@ FILLED = {
     ("/api/estimate", {**FILLED, "monthly_income_total": 3876500}),  # 超過門檻：不符原因會寫出所得
 ])
 def test_the_window_never_shows_what_was_filled_in(path, filled, caplog):
+    client.post(path, json=filled)  # 第一次會讀語料，日誌裡的字數可能剛好有 37
+    caplog.clear()
     with caplog.at_level(logging.INFO):
         assert client.post(path, json=filled).status_code == 200
     assert "monthly_income_total" in caplog.text  # 填了哪些欄位還是看得到
+    # 「←」那一行有耗時，可能剛好是 37.x ms
+    text = "".join(message for message in caplog.messages if not message.startswith("←")).replace(",", "")
     for value in ("38765", "臺北市", "37"):
-        assert value not in "".join(caplog.messages).replace(",", "")
+        assert value not in text
 
 
 def test_a_crash_is_logged_without_the_values_in_its_message(monkeypatch, caplog):

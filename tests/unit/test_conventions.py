@@ -66,7 +66,7 @@ def test_only_the_chat_package_connects_to_services():
 
 def _writes_an_exception(call, caught):
     source = ast.unparse(call)
-    if not source.startswith("logger.") or source.startswith("logger.debug("):
+    if not source.startswith("logger."):
         return False
     # 型別、logs.failure 的結果與 HTTP 狀態碼可以寫
     names = re.sub(r"(?:logs\.failure|type)\(\w+\)|\b\w+\.code\b", "", source)

@@ -4,7 +4,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 ## Conventions
 
-Everything here is public the moment it is posted, and deleting it later does not take it back. Write every body and comment to a file, check it with `python -m tools.personal_data file <file>`, then post it with `--body-file`. The check cannot see names, addresses, or text in images: read those yourself.
+Everything here is public the moment it is posted, and deleting it later does not take it back. Write every title, body and comment to a file, check it with `python -m tools.personal_data file <file>`, then post the body with `--body-file` and copy the checked title into `--title`. The check cannot see names, addresses, or text in images: read those yourself.
 
 - **Create an issue**: `gh issue create --title "..." --body-file <file>`.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.

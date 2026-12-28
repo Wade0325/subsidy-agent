@@ -391,5 +391,4 @@ def dispatch(name: str, args: dict, ctx: ToolContext) -> str:
         return handler(args, ctx)
     except Exception as exc:  # noqa: BLE001 — 工具錯誤回給模型自行修正，不中斷迴圈
         logger.warning("工具 %s 執行失敗：%s", name, logs.failure(exc))
-        logger.debug("工具 %s 的錯誤", name, exc_info=exc)
         return _error(f"工具執行失敗：{exc}")
