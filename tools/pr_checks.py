@@ -10,6 +10,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from tools import personal_data
+
 ROOT = Path(__file__).resolve().parent.parent
 MERGING = ROOT / "docs" / "agents" / "merging.md"
 
@@ -57,6 +59,20 @@ def body_problem(body: str | None) -> str | None:
     if not section:
         return f"PR 內文的「{USER_VISIBLE}」是空的：寫出使用者看得到的變更，沒有就寫「無」。"
     return None
+
+
+def personal_data_problem(title: str | None, body: str | None) -> str | None:
+    in_title = [f"標題的{f.kind}" for f in personal_data.find(title or "")]
+    in_body = [f"內文第 {f.line} 行的{f.kind}" for f in personal_data.find(body or "")]
+    if not in_title and not in_body:
+        return None
+    remedies = []
+    if in_title:
+        remedies.append("舊的標題會留在時間軸上，要拿掉得聯絡 GitHub Support")
+    if in_body:
+        remedies.append("按內文上方的「edited」把舊的版本刪掉")
+    return (f"PR 裡有個人資料或敏感資料：{'、'.join([*in_title, *in_body])}。改掉之後任何人都還看得到舊的："
+            f"{'；'.join(remedies)}。金鑰立刻撤銷、換新的。")
 
 
 def one_way_door_patterns(merging_md: str) -> list[str]:
@@ -140,11 +156,13 @@ def cmd_body() -> int:
     if not _is_pull_request():
         return 0
     pr = json.loads(_gh("api", f"repos/{_env('REPO')}/pulls/{_env('PR_NUMBER')}"))
-    problem = body_problem(pr.get("body"))
-    if problem:
+    problems = [p for p in (body_problem(pr.get("body")), personal_data_problem(pr.get("title"), pr.get("body")))
+                if p]
+    for problem in problems:
         print(f"::error::{problem}")
+    if problems:
         return 1
-    print(f"PR 內文有「{USER_VISIBLE}」")
+    print(f"PR 內文有「{USER_VISIBLE}」，也沒有找到個人資料與敏感資料")
     return 0
 
 
@@ -202,7 +220,7 @@ def cmd_paths() -> int:
 def main(argv: Sequence[str]) -> int:
     commands = {"body": cmd_body, "paths": cmd_paths}
     if len(argv) != 1 or argv[0] not in commands:
-        print(f"用法：python tools/pr_checks.py {{{'|'.join(commands)}}}", file=sys.stderr)
+        print(f"用法：python -m tools.pr_checks {{{'|'.join(commands)}}}", file=sys.stderr)
         return 2
     try:
         return commands[argv[0]]()

@@ -31,14 +31,15 @@ def _ran(tmp_path):
     return log.read_text(encoding="utf-8") if log.exists() else ""
 
 
-def test_checks_are_folders_lint_typecheck_test_ratchet_in_order(check):
+def test_checks_are_uploads_lint_typecheck_test_ratchet_in_order(check):
     assert [c.name for c in check.CHECKS] == [
-        "folders", "ruff", "basedpyright", "pytest", "eslint", "tsc", "vitest", "playwright", "ratchet"]
+        "folders", "personal-data", "ruff", "basedpyright", "pytest", "eslint", "tsc", "vitest", "playwright",
+        "ratchet"]
 
 
 def test_python_checks_use_running_interpreter_from_repo_root(check):
     by_name = {c.name: c for c in check.CHECKS}
-    for name in ("folders", "ruff", "basedpyright", "pytest", "ratchet"):
+    for name in ("folders", "personal-data", "ruff", "basedpyright", "pytest", "ratchet"):
         assert by_name[name].cmd[0] == sys.executable
         assert by_name[name].cwd == ROOT
     assert by_name["eslint"].cwd == ROOT / "frontend"
@@ -191,12 +192,14 @@ def test_python_change_triggers_ruff_and_frontend_change_triggers_eslint(check):
     assert not by_name["playwright"].runs_for("backend/app/main.py")
 
 
-def test_folders_runs_before_every_commit_whatever_is_staged(check):
-    folders = {c.name: c for c in check.CHECKS}["folders"]
-    assert folders.pre_commit
-    assert folders.cmd[1:] == (str(ROOT / "tools" / "folders.py"),)
-    for path in ("docs/x.md", "README.md", "backend/.env", "backend/qdrant_data/meta.json"):
-        assert folders.runs_for(path)
+def test_upload_checks_run_before_every_commit_whatever_is_staged(check):
+    by_name = {c.name: c for c in check.CHECKS}
+    assert by_name["folders"].cmd[1:] == ("-m", "tools.folders")
+    assert by_name["personal-data"].cmd[1:] == ("-m", "tools.personal_data")
+    for upload in (by_name["folders"], by_name["personal-data"]):
+        assert upload.pre_commit
+        for path in ("docs/x.md", "README.md", "backend/.env", "backend/qdrant_data/meta.json"):
+            assert upload.runs_for(path)
 
 
 def test_type_checks_run_when_their_config_changes(check):

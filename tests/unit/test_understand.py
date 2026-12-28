@@ -57,3 +57,13 @@ def test_非法輸出回_None_或安全預設(monkeypatch):
     assert u.intent == "question"  # 非法 intent 落回 question
     assert u.fills == {}  # age 超界剔除
     assert u.queries == []  # 非 list 安全處理
+
+
+def test_日誌不寫提問與模型的輸出(monkeypatch, caplog):
+    _fake(monkeypatch, {"intent": "question", "fills": {}, "need_retrieval": True, "queries": ["月薪 38765 元 租金補貼"]})
+    with caplog.at_level("INFO"):
+        understand("我月薪 38765 元，可以申請嗎？")
+        _fake(monkeypatch, "使用者的月薪是 38765 元")
+        understand("我月薪 38765 元")
+    assert len(caplog.messages) == 2
+    assert "38765" not in caplog.text

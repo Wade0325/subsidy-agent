@@ -16,6 +16,7 @@ import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from app import logs
 from app.calc.loader import latest_ruleset
 from app.chat.models import RetrievedChunk
 from app.chat.retrieve import retrieve_multi
@@ -243,7 +244,7 @@ def _tool_search_law(args: dict, ctx: ToolContext) -> str:
     fresh = [h for h in hits if h.chunk.id not in ctx.seen_chunks]
     ctx.seen_chunks.update(h.chunk.id for h in hits)
     if hits and not fresh:
-        logger.info("查詢 %r 未帶來新資料（全部已見過）", query)
+        logger.info("這次查詢未帶來新資料（全部已見過）")
         return _json({
             "count": len(hits),
             "note": "這次檢索沒有帶來任何新段落，全部都是先前已經看過的內容。"
@@ -358,6 +359,11 @@ _HANDLERS = {
 }
 
 
+def logged_name(name: str) -> str:
+    """不存在的工具，名稱是模型編的，可能有提問的內容。"""
+    return name if name in _HANDLERS else "（不存在的工具）"
+
+
 def _signature(name: str, args: dict) -> tuple[str, str]:
     return name, json.dumps(args, sort_keys=True, ensure_ascii=False)
 
@@ -373,7 +379,7 @@ def dispatch(name: str, args: dict, ctx: ToolContext) -> str:
     ctx.calls.append(name)
     ctx.call_args.append(args if isinstance(args, dict) else {})
     if repeated:
-        logger.info("重複的工具呼叫 %s%s，直接短路", name, args)
+        logger.info("重複的工具呼叫 %s，直接短路", logged_name(name))
         return _error(
             "你已經用完全相同的參數呼叫過這個工具了",
             hint="重複呼叫不會得到不同結果。請改查別的面向、改用別的工具，或依現有資料收工。",
@@ -384,5 +390,5 @@ def dispatch(name: str, args: dict, ctx: ToolContext) -> str:
     try:
         return handler(args, ctx)
     except Exception as exc:  # noqa: BLE001 — 工具錯誤回給模型自行修正，不中斷迴圈
-        logger.warning("工具 %s 執行失敗：%s", name, exc)
+        logger.warning("工具 %s 執行失敗：%s", name, logs.failure(exc))
         return _error(f"工具執行失敗：{exc}")

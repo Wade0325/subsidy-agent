@@ -44,6 +44,7 @@ def configure_environment(environ: MutableMapping[str, str], data: Path, llm: di
     environ["QDRANT_PATH"] = str(data / "qdrant_data")
     environ["RENT_CHAT_MODE"] = chat_mode
     environ["RENT_RATE_LIMIT"] = "1000"
+    environ["RENT_LOG_LEVEL"] = "WARNING"
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -62,7 +63,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     sys.path.insert(0, str(repo / "backend"))
     os.chdir(repo / "backend")
 
-    logging.getLogger("rent").setLevel(logging.WARNING)
+    logging.getLogger("rent").setLevel(logging.WARNING)  # 建索引時還沒有人讀 RENT_LOG_LEVEL
 
     from app import envfile
     envfile.ENV_PATH = data / "no-env-file"

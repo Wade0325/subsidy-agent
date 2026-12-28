@@ -27,4 +27,4 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 tools/pr_checks.py paths
+        run: python3 -m tools.pr_checks paths

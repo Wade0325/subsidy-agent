@@ -13,7 +13,7 @@ def test_drops_the_users_keys_and_services(tmp_path):
     recording_app.configure_environment(environ, tmp_path, {"RENT_LLM_API_KEY": "fake"}, "rag")
     assert environ == {
         "PATH": "x", "RENT_LLM_API_KEY": "fake", "QDRANT_PATH": str(tmp_path / "qdrant_data"),
-        "RENT_CHAT_MODE": "rag", "RENT_RATE_LIMIT": "1000",
+        "RENT_CHAT_MODE": "rag", "RENT_RATE_LIMIT": "1000", "RENT_LOG_LEVEL": "WARNING",
     }
 
 

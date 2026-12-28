@@ -196,6 +196,44 @@ test("走完整份問卷並得到精算結果（臺北單身青年→3,600 元�
   expect(errors).toEqual([]);
 });
 
+test("瀏覽器的主控台不印填的內容與提問", async ({ page }) => {
+  // 主控台的內容可能被貼到公開的 Issue；38765 只出現在使用者輸入的文字裡
+  const printed: string[] = [];
+  page.on("console", (m) => printed.push(m.text()));
+  await gotoChat(page);
+  await chooseTopic(page);
+  await clickPill(page, "臺北市");
+  await fillNumber(page, "37");
+  await clickPill(page, "未婚 / 單身");
+  const incomeRow = page.locator("#panel > div", { hasText: "家庭月所得" });
+  await incomeRow.getByRole("button", { name: "新增" }).click();
+  await page.locator("#field-modal input").fill("38765");
+  await page.locator("#field-modal").getByRole("button", { name: "確定" }).click();
+  await expect(page.locator("#panel")).toContainText("38,765");
+  await fillNumber(page, "月薪 38765 元，押金最多可以收幾個月？");
+  await expect(page.locator("#chat .citation-chip").first()).toBeVisible();
+
+  const text = printed.join("\n").replaceAll(",", "");
+  expect(text).toContain("回答 age"); // 走過的步驟還是看得到
+  for (const value of ["38765", "臺北市", "age = 37"]) expect(text).not.toContain(value);
+});
+
+test("沒接住的錯誤只印種類，瀏覽器也不會自己印出訊息", async ({ page }) => {
+  const printed: string[] = [];
+  page.on("console", (m) => printed.push(m.text()));
+  page.on("pageerror", (e) => printed.push(String(e))); // 瀏覽器自己印的
+  await gotoChat(page);
+  await page.evaluate(() => {
+    setTimeout(() => void Promise.reject(new RangeError("月薪 38765 元")));
+    setTimeout(() => {
+      throw new TypeError("月薪 38765 元");
+    });
+  });
+  await expect.poll(() => printed.join("\n")).toContain("未處理的 Promise 拒絕：RangeError");
+  await expect.poll(() => printed.join("\n")).toContain("未捕捉錯誤：TypeError");
+  expect(printed.join("\n")).not.toContain("38765");
+});
+
 test("右欄「重新試算」：資料齊全前停用，按下在聊天室送出最新結果", async ({ page }) => {
   const errors = trackErrors(page);
   await gotoChat(page);

@@ -268,3 +268,10 @@ def test_拒絕判定的免責句不得誤擋(answer):
 def test_否定的判定仍是判定():
     from app.chat.verify import case_specific_claims
     assert case_specific_claims("您不符合申請資格。")
+
+
+def test_日誌只寫找不到出處的數字有幾個(caplog):
+    from app.chat.verify import log_ungrounded
+    assert log_ungrounded("你的月薪 38,765 元。", LAW_SOURCES)
+    assert "1 個" in caplog.text
+    assert "38765" not in caplog.text.replace(",", "")

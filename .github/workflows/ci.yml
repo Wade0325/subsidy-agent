@@ -256,13 +256,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: 全部檔案
-        run: python3 tools/check.py folders
+        run: python3 tools/check.py folders personal-data
       - name: PR 的每一個 commit
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 tools/folders.py commits "$BASE_SHA" "$HEAD_SHA"
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          python3 -m tools.folders commits "$BASE_SHA" "$HEAD_SHA"
+          python3 -m tools.personal_data commits "$BASE_SHA" "$HEAD_SHA"
 
   pr-body:
     runs-on: ubuntu-latest
@@ -274,13 +278,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 檢查 PR 內文
+      - name: 檢查 PR 的標題與內文
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 tools/pr_checks.py body
+        run: python3 -m tools.pr_checks body
 
   check:
     if: always()

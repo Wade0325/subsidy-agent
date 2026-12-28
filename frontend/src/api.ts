@@ -144,33 +144,31 @@ export interface ScanResponse {
 // 同源；開發時由 Vite proxy 轉發 /api 到後端 8000
 const API_BASE = "";
 
-function logRequest(method: string, path: string, body?: unknown): void {
+// 主控台只印往來的路徑、狀態、時間與錯誤的種類：送出與收到的內容有個人資料（ADR 0005），要看時用開發者工具的 Network
+function logRequest(method: string, path: string): void {
   console.info(`%c[api →] ${method} ${path}`, "color:#2f6b4f;font-weight:bold");
-  if (body !== undefined) console.debug("[api →] payload", body);
 }
 
-function logResponse(
-  method: string,
-  path: string,
-  status: number,
-  ms: number,
-  data: unknown,
-): void {
+function logResponse(method: string, path: string, status: number, ms: number): void {
   const ok = status >= 200 && status < 300;
   console.info(
     `%c[api ←] ${method} ${path} ${status} (${ms.toFixed(0)}ms)`,
     `color:${ok ? "#2f6b4f" : "#c0392b"};font-weight:bold`,
   );
-  console.debug("[api ←] data", data);
+}
+
+// 錯誤的訊息可能帶著內容，例如 JSON.parse 會引用壞掉的那一段
+export function errorKind(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
 }
 
 function logError(method: string, path: string, error: unknown): void {
-  console.error(`[api ✗] ${method} ${path} 連線失敗`, error);
+  console.error(`[api ✗] ${method} ${path} 失敗：${errorKind(error)}`);
 }
 
 async function apiJson<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const started = performance.now();
-  logRequest(method, path, body);
+  logRequest(method, path);
   try {
     const response = await fetch(
       API_BASE + path,
@@ -183,7 +181,7 @@ async function apiJson<T>(method: "GET" | "POST", path: string, body?: unknown):
           },
     );
     const data = (await response.json()) as T;
-    logResponse(method, path, response.status, performance.now() - started, data);
+    logResponse(method, path, response.status, performance.now() - started);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return data;
   } catch (error) {
@@ -217,18 +215,20 @@ export async function apiPostChatStream(
 ): Promise<{ generated: boolean }> {
   const path = "/api/chat";
   const started = performance.now();
-  logRequest("POST", path, { message, topic, thinking });
+  logRequest("POST", path);
   try {
     const response = await fetch(API_BASE + path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, topic, thinking }),
     });
-    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok || !response.body) {
+      logResponse("POST", path, response.status, performance.now() - started);
+      throw new Error(`HTTP ${response.status}`);
+    }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let deltaCount = 0;
     let generated = false;
     for (;;) {
       const { done, value } = await reader.read();
@@ -247,18 +247,11 @@ export async function apiPostChatStream(
         if (event.type === "understanding") {
           handlers.onUnderstanding?.({ intent: event.intent, fills: event.fills ?? {} });
         } else if (event.type === "citations") handlers.onCitations(event.citations, event.answer);
-        else if (event.type === "delta") {
-          deltaCount++;
-          handlers.onDelta(event.text);
-        } else if (event.type === "done") {
-          generated = event.generated ?? false;
-        }
+        else if (event.type === "delta") handlers.onDelta(event.text);
+        else if (event.type === "done") generated = event.generated ?? false;
       }
     }
-    logResponse("POST", path, response.status, performance.now() - started, {
-      streamed_deltas: deltaCount,
-      generated,
-    });
+    logResponse("POST", path, response.status, performance.now() - started);
     return { generated };
   } catch (error) {
     logError("POST", path, error);

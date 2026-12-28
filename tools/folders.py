@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 from typing import TextIO
 
-ROOT = Path(__file__).resolve().parent.parent
+from tools import personal_data, uploads
 
 UPLOAD_FOLDERS = (
     "backend/", "frontend/", "tests/", "tools/", "docs/", "reference/",
@@ -92,44 +90,14 @@ def problem(path: str) -> str | None:
     return None if folder in UPLOAD_FOLDERS else f"{folder} {UNCLASSIFIED}"
 
 
-def _git(*args: str) -> str:
-    out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=True).stdout
-    return out.decode("utf-8", errors="replace")
-
-
-def _split(out: str) -> list[str]:
-    return list(dict.fromkeys(p for p in out.split("\0") if p))
-
-
 def index_paths() -> list[str]:
-    return _split(_git("ls-files", "-z"))
+    return list(dict.fromkeys(uploads.fields(uploads.git("ls-files", "-z"))))
 
 
 def changed_paths(revs: Sequence[str]) -> list[str]:
-    return _split(_git("log", "--format=", "--name-only", "-z", "-m", "--no-renames",
-                       "--diff-filter=ACMRT", "--no-show-signature", *revs))
+    return list(dict.fromkeys(uploads.fields(uploads.git(
+        "log", "--format=", "--name-only", "-z", *uploads.CHANGED_FILES, *revs))))
 
-
-def commits_touching(path: str, revs: Sequence[str]) -> list[str]:
-    out = _git("--literal-pathspecs", "log", "--format=%h", "-m", "--no-renames",
-               "--diff-filter=ACMRT", "--no-show-signature", *revs, "--", path)
-    return list(dict.fromkeys(out.split()))
-
-
-def pushed_revs(refs: str) -> list[str]:
-    revs = []
-    for line in refs.splitlines():
-        fields = line.split()
-        if not fields:
-            continue
-        if len(fields) != 4:
-            raise ValueError(f"看不懂 git 給 pre-push 的這一行：{line!r}")
-        if set(fields[1]) != {"0"}:
-            revs.append(fields[1])
-    return revs
-
-
-MAX_LISTED = 30
 
 _INDEX_REMEDY = "只留本機的檔案移出暫存區：git rm --cached -- <檔案>（檔案留在本機），並加進 .gitignore。"
 
@@ -149,43 +117,37 @@ def _report(paths: Sequence[str], where: str, remedy: str,
     if not blocked:
         print(f"資料夾分類：{len(paths)} 個檔案都可以上傳")
         return 0
+
+    def describe(item: tuple[str, str]) -> str:
+        path, reason = item
+        line = "  " + personal_data.masked(f"{path}：{reason}")
+        if revs is None:
+            return line
+        return f"{line}\n      新增或改過它的 commit：{uploads.commits_touching(path, revs)}"
+
     print(f"資料夾分類（tools/folders.py）：{where}裡有 {len(blocked)} 個檔案不能上傳")
-    for path, reason in blocked[:MAX_LISTED]:
-        print(f"  {path}：{reason}")
-        if revs is not None:
-            print(f"      新增或改過它的 commit：{'、'.join(commits_touching(path, revs))}")
-    if len(blocked) > MAX_LISTED:
-        print(f"  ……還有 {len(blocked) - MAX_LISTED} 個")
+    uploads.print_listed(map(describe, blocked), len(blocked))
     print(remedy)
     if any(UNCLASSIFIED in reason for _, reason in blocked):
         print(_CLASSIFY_HINT)
     return 1
 
 
+@uploads.fail_closed("資料夾分類")
 def main(argv: Sequence[str] | None = None, stdin: TextIO | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    try:
-        if not args:
-            return _report(index_paths(), "暫存區（下一個 commit）", _INDEX_REMEDY)
-        if args == ["push"]:
-            revs = pushed_revs((stdin or sys.stdin).read())
-            if not revs:
-                return 0
-            selection = [*revs, "--not", "--remotes"]
-            return _report(changed_paths(selection), "要推的 commit ",
-                           _PUSH_REMEDY, selection)
-        if args[0] == "commits" and len(args) == 3:
-            selection = [f"{args[1]}..{args[2]}"]
-            return _report(changed_paths(selection), "這個 PR 的 commit ",
-                           _PR_REMEDY, selection)
-    except subprocess.CalledProcessError as e:
-        stderr = (e.stderr or b"").decode("utf-8", errors="replace").strip()
-        print(f"資料夾分類：git 失敗，當作不能上傳：{' '.join(map(str, e.cmd))}\n{stderr}")
-        return 1
-    except ValueError as e:
-        print(f"資料夾分類：{e}，當作不能上傳")
-        return 1
-    print("用法：python tools/folders.py [push | commits <base> <head>]", file=sys.stderr)
+    if not args:
+        return _report(index_paths(), "暫存區（下一個 commit）", _INDEX_REMEDY)
+    if args[0] == "push" and len(args) == 2:
+        shas = uploads.pushed_shas((stdin or sys.stdin).read())
+        if not shas:
+            return 0
+        revs = uploads.missing_on(args[1], shas)
+        return _report(changed_paths(revs), "要推的 commit ", _PUSH_REMEDY, revs)
+    if args[0] == "commits" and len(args) == 3:
+        revs = [f"{args[1]}..{args[2]}"]
+        return _report(changed_paths(revs), "這個 PR 的 commit ", _PR_REMEDY, revs)
+    print("用法：python -m tools.folders [push <遠端> | commits <base> <head>]", file=sys.stderr)
     return 2
 
 

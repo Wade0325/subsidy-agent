@@ -111,14 +111,14 @@
 
 - **補助健檢填的資料**：
   - 存在瀏覽器裡（localStorage，沒有加密），用同一個瀏覽器的人看得到。
-  - 按「掃描」時送到後端計算，算完就丟，不保存；執行紀錄只寫填了哪些欄位，不寫內容。
-- **問卷的回答**：只留在開著的網頁裡，重新整理就沒了。試算時送到後端計算，不保存；啟動時的那個視窗會印出試算用的條件（縣市、年齡、所得等）。
+  - 按「掃描」時送到後端計算，算完就丟，不保存。
+- **問卷的回答**：只留在開著的網頁裡，重新整理就沒了。試算時送到後端計算，算完就丟，不保存。
 - **打字問的內容**：
-  - 直接回答目前題目的簡短文字（例如「28」「台北」）在瀏覽器裡就處理掉了，其他的會送到後端，並印在啟動時的那個視窗。
+  - 直接回答目前題目的簡短文字（例如「28」「台北」）在瀏覽器裡就處理掉了，其他的會送到後端。
   - **填了 AI 的金鑰時，這些內容會送到你設定的供應商**，預設是阿里雲百煉的國際站。不要在問題裡寫姓名、身分證字號或住址。供應商怎麼處理收到的內容，以它的條款為準。
   - 健檢與問卷填的資料不會跟著問題一起送出去。
   - 自己設定了嵌入或重排服務時，問題也會送到那些服務。
-- **執行紀錄**：只印在視窗裡，不寫成檔案。回報問題要貼上之前，先刪掉個人資料。
+- **執行紀錄**：只印在啟動時的那個視窗，不寫成檔案。裡面有填了哪些欄位、處理到哪一步與錯誤的種類，沒有你填的內容、提問與 AI 的回答（自己設了開發用的 `RENT_LOG_LEVEL=DEBUG` 才會印出後兩者）。資料夾路徑可能有你電腦的使用者名稱，回報問題要貼上之前先換掉。
 - **畫面上寫的「不會上傳」**：指的是不會送到你的電腦以外、也不會保存。如果你用的是別人架設的網站，按「掃描」、試算或提問時，內容會送到那個人的伺服器。
 - **清掉資料**：在瀏覽器的設定裡清除這個網站的資料，再刪掉解壓縮的資料夾。
 
@@ -173,6 +173,9 @@ Issue 是公開的，任何人都看得到：
 git clone https://github.com/Wade0325/subsidy-agent.git
 cd subsidy-agent
 git config core.hooksPath .githooks            # commit 與 push 前的檢查，見「執行測試」
+# commit 的作者名稱與信箱是公開的：用 https://github.com/settings/emails 上寫的 noreply 信箱，不用個人信箱
+git config user.name "<GitHub 帳號>"
+git config user.email "<ID>+<GitHub 帳號>@users.noreply.github.com"
 
 py -3.12 -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
@@ -198,7 +201,7 @@ npm run dev
 
 在 Git Bash、macOS 或 Linux 也可以用 `./start.sh` 一次開兩個，或用 `./start.sh back`、`./start.sh front` 只開一個。
 
-畫面寫「無法連線到試算服務」時，是後端沒有啟動：<http://127.0.0.1:8000/api/health> 要回 `{"ok":true}`。瀏覽器的 Console 會印出每次 API 的往來（`[api →]`、`[api ←]`）與流程（`[flow]`）。
+畫面寫「無法連線到試算服務」時，是後端沒有啟動：<http://127.0.0.1:8000/api/health> 要回 `{"ok":true}`。瀏覽器的 Console 會印出每次 API 的往來（`[api →]`、`[api ←]`）與流程（`[flow]`），不印填的內容與提問；沒接住的錯誤只印種類（`[fatal]`），要看訊息與堆疊時，在 Chrome 開發者工具的 Sources 勾選「Pause on uncaught exceptions」。
 
 #### 環境變數
 
@@ -212,6 +215,7 @@ npm run dev
 | `RENT_RAG_AGENTIC` | `1` 開啟代理檢索 |
 | `RENT_EMBED_URL`、`RENT_RERANK_URL` | 嵌入與重排服務（llama.cpp server）的位址，沒有時用內建的替身。換了嵌入服務要用 `python -m ingest.build_index --full` 重建索引 |
 | `QDRANT_PATH`、`QDRANT_URL` | 索引的資料夾，或改連 Qdrant server |
+| `RENT_LOG_LEVEL` | `DEBUG` 讓視窗也印出提問、改寫的查詢與模型的輸出；印出來的內容不要貼到 GitHub |
 
 本機的索引同一時間只能有一個程式開著：後端在執行時，不能另外跑建索引或評測，除非用 `QDRANT_PATH` 指到別的資料夾。
 
@@ -304,7 +308,7 @@ subsidy-agent/
 ### 執行測試
 
 ```powershell
-backend\.venv\Scripts\python.exe tools/check.py           # 依序跑 folders → ruff → basedpyright → pytest → ESLint → tsc → vitest → Playwright → ratchet
+backend\.venv\Scripts\python.exe tools/check.py           # 依序跑 folders → personal-data → ruff → basedpyright → pytest → ESLint → tsc → vitest → Playwright → ratchet
 backend\.venv\Scripts\python.exe tools/check.py pytest    # 只跑指定的項目
 ```
 
@@ -316,13 +320,15 @@ npx playwright install chromium   # 只要一次；Playwright 升版後再裝一
 npm run test:browser              # 或從 repo 根目錄 backend\.venv\Scripts\python.exe tools/check.py playwright
 ```
 
-clone 之後執行一次下面這行，讓 git 在每次 commit 前跑快的檢查（資料夾分類、lint、型別檢查與棘輪；測試交給 CI），並在每次 push 前照資料夾分類檢查要推的每一個 commit。只影響開發用的 git checkout，發布包的使用者不需要：
+clone 之後執行一次下面這行，讓 git 在每次 commit 前跑快的檢查（資料夾分類、個人資料與敏感資料、lint、型別檢查與棘輪；測試交給 CI），並在每次 push 前用前兩項檢查要推的每一個 commit。只影響開發用的 git checkout，發布包的使用者不需要：
 
 ```powershell
 git config core.hooksPath .githooks
 ```
 
 > `tools/check.py` 是唯一的檢查清單，CI 與 pre-commit 跑的也是它。資料夾分類（`tools/folders.py`）列出哪些資料夾的檔案可以上傳到 GitHub；`.env`、向量庫、錄影之類只留本機的檔案，commit 與 push 時都會被擋下。新增最上層的資料夾或根目錄的檔案時，先在那裡分類。型別檢查只擋新增的錯誤：既有的 Python 錯誤記在錯誤清單 `.basedpyright/baseline.json`；ratchet 確認它和前端的 `// @ts-nocheck` 都沒有比 `origin/main` 多。修掉清單裡的錯誤時，basedpyright 會自己改寫錯誤清單，記得把它一起 commit。
+>
+> 個人資料與敏感資料不能上 GitHub，推上去就公開了，之後刪掉也還看得到。`tools/personal_data.py` 檢查檔案、commit 訊息、作者信箱，以及 PR 的標題與內文，找個人信箱、手機、身分證字號、內部網路位址、有使用者名稱的資料夾路徑與金鑰。姓名、地址、圖片與 PDF 裡的字它看不出來，上傳前自己看過。要貼到 issue、PR 或留言的文字，先存成檔案再用 `python -m tools.personal_data file <檔案>` 查一次。從 fork 來的 commit 不查作者與提交者自己的信箱，用哪一個是他們的決定。hook 執行的是目前分支裡的檢查，這項檢查加進來之前開的分支，先合併 `main` 再 push。
 
 ### 錄影比對畫面的改動（開發者工具）
 
@@ -398,7 +404,7 @@ tag 的規則：repo 有一條 ruleset 限制 `v*` tag 的更新與刪除（不�
 ```powershell
 npm run build --prefix frontend        # 改了前端要重跑
 cd backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000      # 正式使用不加 --reload
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --no-access-log   # 不加 --reload；存取紀錄會印出訪客的 IP，所以關掉
 
 # 另開一個終端機；免帳號，網址每次重啟會變
 cloudflared tunnel --url http://127.0.0.1:8000
@@ -406,7 +412,7 @@ cloudflared tunnel --url http://127.0.0.1:8000
 
 開放之前先想清楚這幾件事：
 
-- **別人填的內容會經過你的電腦**：試算的條件與提問會印在執行紀錄裡，不要保存或外流。
+- **別人填的內容會經過你的電腦**：算完就丟，也不會印在執行紀錄裡。不要設 `RENT_LOG_LEVEL=DEBUG`，它會印出別人的提問。
 - **問答會用你的 LLM 額度**：每個 IP 每 5 分鐘限 10 題（`RENT_RATE_LIMIT`、`RENT_RATE_WINDOW`）。它用 `X-Forwarded-For` 的第一段認人，這個標頭可以偽造，擋不住有心人；要長期開放時，在 Cloudflare 另外設限流，並替金鑰設用量上限。
 - **沒有帳號與權限**：拿到網址的人都能用，API 文件（`/docs`）也看得到。
 

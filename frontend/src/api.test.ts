@@ -75,6 +75,42 @@ describe("apiPostChatStream：問答的 NDJSON 串流", () => {
   });
 });
 
+describe("瀏覽器的主控台", () => {
+  // 錯誤物件印出來會連訊息一起，JSON.stringify 卻只給 {}
+  const printed = () =>
+    [console.info, console.debug, console.error]
+      .flatMap((method) => vi.mocked(method).mock.calls.flat())
+      .map((arg) => (arg instanceof Error ? String(arg) : JSON.stringify(arg)))
+      .join("\n");
+
+  it("不印提問、填的內容與後端回的結果", async () => {
+    respondWith(lines({ type: "understanding", intent: "mixed", fills: { age: 37 } }, { type: "done" }), 4096);
+    await apiPostChatStream("我 37 歲，月薪 38765 元", "rent", false, recorder().handlers);
+    respondWith(JSON.stringify({ results: [{ reasons: ["月所得 38765 元超過門檻"] }] }), 4096);
+    await apiPostScan({ age: 37, monthly_income_total: 38765 });
+
+    expect(printed()).toContain("/api/chat 200");
+    expect(printed()).toContain("/api/scan 200");
+    expect(printed()).not.toContain("38765");
+  });
+
+  it.each([
+    ["問答", () => apiPostChatStream("押金？", "rent", false, recorder().handlers)],
+    ["健檢", () => apiPostScan({ age: 37 })],
+  ])("%s 收到壞掉的回應時，只印錯誤的種類", async (_name, call) => {
+    respondWith("月所得 38765 元\n", 4096); // JSON.parse 的錯誤訊息會帶著原文
+    await expect(call()).rejects.toThrow("38765");
+    expect(printed()).toContain("SyntaxError");
+    expect(printed()).not.toContain("38765");
+  });
+
+  it("問答失敗時看得到 HTTP 狀態", async () => {
+    respondWith("{}", 4096, 503);
+    await expect(apiPostChatStream("押金？", "rent", false, recorder().handlers)).rejects.toThrow();
+    expect(printed()).toContain("/api/chat 503");
+  });
+});
+
 describe("後端回錯誤時", () => {
   it.each([
     ["問答", () => apiPostChatStream("押金？", "rent", false, recorder().handlers)],

@@ -7,6 +7,7 @@ import json
 import urllib.error
 import urllib.request
 
+import pytest
 from app.chat.generate import (
     DEFAULT_BASE_URL,
     DEFAULT_MODEL,
@@ -144,3 +145,24 @@ def test_逾時等一般例外也回_None(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", boom)
     assert generate_answer("押金上限？", CHUNKS) is None
+
+
+@pytest.mark.parametrize("body, shown", [
+    ({"error": {"message": "Incorrect API key", "type": "invalid_request_error", "code": "invalid_api_key"}}, "invalid_api_key"),
+    ({"error": {"message": "bad", "type": "BadRequestError", "code": 400}}, "BadRequestError"),
+    # vLLM 的錯誤會把整段提示放在 input 裡送回來
+    ({"message": "[{'loc': 'messages', 'input': '我月薪 38765 元'}]", "code": "我月薪 38765 元"}, "沒有代碼"),
+    ("<html>我月薪 38765 元</html>", "沒有代碼"),
+    (["我月薪 38765 元"], "沒有代碼"),
+])
+def test_呼叫失敗時日誌只寫狀態碼與錯誤代碼(monkeypatch, caplog, body, shown):
+    raw = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+
+    def fail(req, timeout=0):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(raw.encode("utf-8")))
+
+    monkeypatch.setenv("RENT_LLM_API_KEY", "sk-test")
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    assert generate_answer("我月薪 38765 元，押金上限？", CHUNKS) is None
+    assert "HTTP 400" in caplog.text and shown in caplog.text
+    assert "38765" not in caplog.text

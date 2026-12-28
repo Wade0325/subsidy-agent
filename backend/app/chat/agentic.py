@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from app.chat.generate import chat_completion_tools
 from app.chat.models import RetrievedChunk
 from app.chat.retrieve import retrieve_multi
-from app.chat.tools import TOOL_SPECS, ToolContext, dispatch
+from app.chat.tools import TOOL_SPECS, ToolContext, dispatch, logged_name
 
 logger = logging.getLogger("rent.agentic")
 
@@ -107,7 +107,8 @@ def agentic_research(
             break
         tool_calls = reply.get("tool_calls") or []
         if not tool_calls:
-            logger.info("agent 自主停止於第 %d 步：%s", steps, (reply.get("content") or "")[:80])
+            logger.info("agent 自主停止於第 %d 步", steps)
+            logger.debug("agent 停止時的說明：%s", (reply.get("content") or "")[:80])
             break
         messages.append(reply)
         for call in tool_calls:
@@ -127,7 +128,8 @@ def agentic_research(
                 })
                 continue
             args = _parse_args(fn.get("arguments"))
-            logger.info("agent 呼叫工具 %s：%s", name, args)
+            logger.info("agent 呼叫工具 %s", logged_name(name))
+            logger.debug("%s 的參數：%s", name, args)
             messages.append({
                 "role": "tool",
                 "tool_call_id": call.get("id"),
@@ -147,7 +149,7 @@ def agentic_research(
         groups = []
     logger.info(
         "agent 完成：%d 步、工具 %s、命中 %d 條（%d 個面向）",
-        steps, ctx.calls or "無", len(hits), len(groups),
+        steps, "、".join(map(logged_name, ctx.calls)) or "無", len(hits), len(groups),
     )
     return AgentResult(
         hits=hits, groups=groups, rule_facts=ctx.rule_facts,
