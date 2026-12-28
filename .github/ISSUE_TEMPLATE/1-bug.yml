@@ -82,7 +82,8 @@ body:
     attributes:
       label: 視窗裡的訊息
       description: >-
-        貼上視窗最後的幾行。視窗會印出你在問答頁輸入的內容，和試算時填的年齡、婚姻與所得，貼上之前先刪掉。
+        貼上視窗最後的幾行。視窗不會印出你填的內容與提問（除非你自己設了 RENT_LOG_LEVEL=DEBUG），
+        但資料夾路徑可能有你電腦的使用者名稱，貼上之前先換掉。
       render: text
   - type: checkboxes
     id: privacy

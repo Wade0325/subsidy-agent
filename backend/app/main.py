@@ -13,7 +13,7 @@ import json as _json
 import logging
 import os
 import time
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -25,6 +25,7 @@ from app.envfile import load_env
 
 load_env()  # 先於其他模組讀環境變數前載入 backend/.env
 
+from app import logs
 from app.calc.cite import build_estimate_citations
 from app.calc.engine import estimate
 from app.calc.loader import latest_ruleset
@@ -44,10 +45,7 @@ from app.schemas.profile import Profile
 from app.schemas.scan_io import ScanResponse, SchemeResult
 from app.version import read_version
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-5s | %(name)s | %(message)s",
-)
+logs.setup()
 logger = logging.getLogger("rent.api")
 
 app = FastAPI(title="補貼查詢助手 API", version=read_version())
@@ -169,7 +167,8 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
     """RAG 路徑的事件流：檢索（agentic 或一次性）→ citations（檢索命中的預覽）→
     逐句核對出處的 delta → citations（答案實際引用的來源與句段，附改寫後的完整答案）→ done。"""
     queries = und.queries if (und and und.queries) else [message]
-    logger.info("問答檢索：%s（查詢 %s、主題 %s）", message, queries, topic)
+    logger.info("問答檢索：%d 條查詢、主題 %s", len(queries), topic)
+    logger.debug("提問：%s；查詢：%s", message, queries)
     id_groups: list[tuple[str, list[str]]] = []
     rule_facts: list[str] = []
     try:
@@ -179,7 +178,7 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
         else:
             hits = retrieve_multi(queries, rerank_query=message, topic=topic)
     except Exception as exc:  # noqa: BLE001 — 檢索服務故障回覆訊息，不讓串流 500
-        logger.warning("檢索失敗：%s", exc)
+        logger.warning("檢索失敗：%s", logs.failure(exc))
         yield from _canned(RETRIEVAL_DOWN_REPLY)
         return
     if not hits:
@@ -189,7 +188,7 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
         try:
             hits = retrieve_multi(queries, rerank_query=message, topic=None)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("跨主題重試失敗：%s", exc)
+            logger.warning("跨主題重試失敗：%s", logs.failure(exc))
     # rule_facts 非空代表 agent 已用規則查詢工具查到可回答的內容，即使沒有條文命中
     # 也值得作答；兩者皆空才是真的查無（含相關性門檻未過的離題問題）
     if not hits and not rule_facts:
@@ -236,7 +235,7 @@ def _rag_events(message: str, topic: str, und: Understanding | None):
             answer += delta
             yield _ndjson({"type": "delta", "text": delta})
     except Exception as exc:  # noqa: BLE001 — 生成失敗不讓問答掛掉
-        logger.warning("LLM 串流生成失敗：%s", exc)
+        logger.warning("LLM 串流生成失敗：%s", logs.failure(exc))
         if not emitted:
             yield _ndjson({"type": "delta", "text": template})
     if answer:
@@ -271,7 +270,7 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
     message = sanitize_input(payload.message)
     limited = _rate_limited(request)
     if limited:
-        logger.warning("限流：%s 於 %d 秒內超過 %d 次", _client_ip(request), RATE_WINDOW, RATE_LIMIT)
+        logger.warning("限流：同一個來源於 %d 秒內超過 %d 次", RATE_WINDOW, RATE_LIMIT)
 
     def event_stream():
         # 超量也以 NDJSON 罐頭訊息回覆，前端照常顯示、不需特別處理錯誤碼
@@ -310,29 +309,10 @@ def api_chat(payload: ChatIn, request: Request) -> StreamingResponse:
 
 @app.post("/api/estimate", response_model=CalcResult)
 def api_estimate(payload: CalcInput) -> CalcResult:
-    logger.info(
-        "試算輸入：%s%s、%d歲、婚%s/新婚%s、子女%d、弱勢%s、月所得%s、自有%s、合法%s",
-        payload.county,
-        payload.district or "",
-        payload.age,
-        payload.married,
-        payload.newlywed,
-        payload.num_children,
-        payload.disadvantage,
-        payload.monthly_income_total,
-        payload.owns_home,
-        payload.housing_legal,
-    )
+    logger.info("試算：已填欄位 %s", logs.filled(payload))
     result = estimate(payload, latest_ruleset())
     result.citations = build_estimate_citations(payload, result)
-    logger.info(
-        "試算結果：符合=%s、級距=%s、金額=%s、引用=%d、不符原因=%s",
-        result.eligible,
-        result.level,
-        result.estimated_amount,
-        len(result.citations),
-        result.ineligible_reasons or "無",
-    )
+    logger.info("試算結果：引用 %d 條、不符原因 %d 項", len(result.citations), len(result.ineligible_reasons))
     return result
 
 
@@ -340,18 +320,16 @@ def api_estimate(payload: CalcInput) -> CalcResult:
 def api_scan(payload: Profile) -> ScanResponse:
     """補助健檢：依個人資料一次掃描所有方案，回傳每方案三態結果。
 
-    純確定性查表、不經 LLM，故不掛限流。log 只記「填了哪些欄位」與各方案
-    狀態，不印欄位值（個資）。單一方案評估拋錯時記 log 並回該方案評估失敗，
-    不讓整批 500。
+    純確定性查表、不經 LLM，故不掛限流。單一方案評估拋錯時記 log 並回該方案
+    評估失敗，不讓整批 500。
     """
-    filled = [k for k, v in payload.model_dump().items() if v is not None]
-    logger.info("健檢掃描：已填欄位 %s", filled)
+    logger.info("健檢掃描：已填欄位 %s", logs.filled(payload))
     results: list[SchemeResult] = []
     for scheme in ALL_SCHEMES:
         try:
             results.append(scheme.evaluate(payload))
-        except Exception:  # noqa: BLE001 — 單一方案故障不拖垮整批掃描
-            logger.exception("方案 %s 評估失敗", scheme.id)
+        except Exception as exc:  # noqa: BLE001 — 單一方案故障不拖垮整批掃描
+            logger.error("方案 %s 評估失敗：%s", scheme.id, logs.failure(exc))
             results.append(
                 SchemeResult(
                     scheme_id=scheme.id,
@@ -362,7 +340,7 @@ def api_scan(payload: Profile) -> ScanResponse:
                     rule_version="unavailable",
                 )
             )
-    logger.info("健檢結果：%s", {r.scheme_id: r.status for r in results})
+    logger.info("健檢結果：%s", dict(Counter(r.status for r in results)))
     return ScanResponse(results=results)
 
 

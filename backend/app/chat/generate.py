@@ -23,6 +23,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 
+from app import logs
 from app.chat.citations import segments_of
 from app.chat.guard import build_generation_messages
 from app.chat.http import build_request, post_json
@@ -152,6 +153,22 @@ def get_generator() -> OpenAICompatGenerator | None:
     )
 
 
+def _error_code(detail: str) -> str:
+    """供應商回的錯誤代碼，例如 invalid_api_key。不寫它的訊息：有的服務會把整段提示放在裡面送回來。"""
+    try:
+        body = json.loads(detail)
+    except json.JSONDecodeError:
+        body = None
+    if isinstance(body, dict):
+        error = body.get("error")
+        fields = error if isinstance(error, dict) else body
+        for name in ("code", "type"):
+            value = fields.get(name)
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z][\w.-]{0,59}", value, re.ASCII):
+                return value
+    return "沒有代碼"
+
+
 def _complete(messages: list[dict], timeout: int, model: str | None = None, **extra) -> dict | None:
     """所有非串流呼叫的共同入口：未設 key 或呼叫失敗一律回 None，不讓問答掛掉。"""
     generator = get_generator()
@@ -164,12 +181,13 @@ def _complete(messages: list[dict], timeout: int, model: str | None = None, **ex
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
-            detail = exc.read().decode("utf-8", errors="ignore")[:300]
+            detail = exc.read().decode("utf-8", errors="ignore")
         except Exception:  # noqa: BLE001
             pass
-        logger.warning("LLM 呼叫失敗 HTTP %s：%s", exc.code, detail)
+        logger.warning("LLM 呼叫失敗 HTTP %s（%s）", exc.code, _error_code(detail))
+        logger.debug("LLM 的錯誤內容：%s", detail[:300])
     except Exception as exc:  # noqa: BLE001
-        logger.warning("LLM 呼叫失敗：%s", exc)
+        logger.warning("LLM 呼叫失敗：%s", logs.failure(exc))
     return None
 
 

@@ -103,7 +103,8 @@ def understand(message: str) -> Understanding | None:
     try:
         data = json.loads(strip_fences(raw))
     except (json.JSONDecodeError, TypeError):
-        logger.warning("前置理解回傳非 JSON，忽略：%s", raw[:120])
+        logger.warning("前置理解回傳非 JSON（%d 字），忽略", len(raw))
+        logger.debug("前置理解的輸出：%s", raw[:120])
         return None
     if not isinstance(data, dict):
         return None
@@ -124,7 +125,8 @@ def understand(message: str) -> Understanding | None:
         queries = [str(q).strip() for q in queries_raw if str(q).strip()][:3]
     result = Understanding(intent=intent, fills=fills, need_retrieval=need_retrieval, queries=queries)
     logger.info(
-        "理解：intent=%s fills=%s retrieval=%s queries=%s",
-        result.intent, list(result.fills), result.need_retrieval, result.queries,
+        "理解：intent=%s fills=%s retrieval=%s 查詢 %d 條",
+        result.intent, list(result.fills), result.need_retrieval, len(result.queries),
     )
+    logger.debug("改寫的查詢：%s", result.queries)
     return result

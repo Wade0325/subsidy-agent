@@ -107,7 +107,8 @@ def agentic_research(
             break
         tool_calls = reply.get("tool_calls") or []
         if not tool_calls:
-            logger.info("agent 自主停止於第 %d 步：%s", steps, (reply.get("content") or "")[:80])
+            logger.info("agent 自主停止於第 %d 步", steps)
+            logger.debug("agent 停止時的說明：%s", (reply.get("content") or "")[:80])
             break
         messages.append(reply)
         for call in tool_calls:
@@ -127,7 +128,8 @@ def agentic_research(
                 })
                 continue
             args = _parse_args(fn.get("arguments"))
-            logger.info("agent 呼叫工具 %s：%s", name, args)
+            logger.info("agent 呼叫工具 %s", name)
+            logger.debug("%s 的參數：%s", name, args)
             messages.append({
                 "role": "tool",
                 "tool_call_id": call.get("id"),

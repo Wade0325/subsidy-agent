@@ -60,9 +60,10 @@ def retrieve_multi(
     for query in cleaned:
         for chunk in scroll_by_ref(client, extract_refs(query), topic):
             candidates.setdefault(chunk.id, chunk)
-    logger.info("檢索候選：%d 條查詢 %s → %s召回 %d 塊＋條號直取補 %d 塊（topic=%s）",
-                len(cleaned), cleaned, "向量＋BM25 " if hybrid else "向量", n_vector,
+    logger.info("檢索候選：%d 條查詢 → %s召回 %d 塊＋條號直取補 %d 塊（topic=%s）",
+                len(cleaned), "向量＋BM25 " if hybrid else "向量", n_vector,
                 len(candidates) - n_vector, topic or "全部")
+    logger.debug("檢索的查詢：%s", cleaned)
     if not candidates:
         return []
     chunks = list(candidates.values())

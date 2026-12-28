@@ -77,6 +77,7 @@ def checks(root: Path = ROOT) -> tuple[Check, ...]:
     python = sys.executable
     return (
         Check("folders", (python, str(root / "tools" / "folders.py")), root, pre_commit=True),
+        Check("personal-data", (python, "-m", "tools.personal_data"), root, pre_commit=True),
         Check("ruff", (python, "-m", "ruff", "check", "."), root,
               _python_module_missing("ruff"), _python_related, pre_commit=True),
         Check("basedpyright", (python, str(root / "tools" / "typecheck_py.py")), root,

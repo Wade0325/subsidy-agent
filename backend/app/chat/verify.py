@@ -16,6 +16,8 @@ import logging
 import re
 from dataclasses import dataclass
 
+from app import logs
+
 logger = logging.getLogger("rent.verify")
 
 _CN_DIGIT = {
@@ -195,7 +197,8 @@ def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
     """檢查並記錄；回傳無出處的數字清單供上層回報。"""
     bad = ungrounded_amounts(answer, sources)
     if bad:
-        logger.warning("答案含無出處的數字：%s", "、".join(bad))
+        logger.warning("答案有 %d 個數字找不到出處", len(bad))
+        logger.debug("找不到出處的數字：%s", "、".join(bad))
     return bad
 
 
@@ -294,7 +297,8 @@ def stream_grounded(stream, sources: list[str]):
             bad = _problems(clause)
             if bad:
                 suppressed += 1
-                logger.warning("略去子句（%s）：%s", "、".join(bad), clause.strip()[:60])
+                logger.warning("略去一個子句：有 %d 處數字或個案判定沒有出處", len(bad))
+                logger.debug("略去的子句（%s）：%s", "、".join(bad), clause.strip()[:60])
             else:
                 kept.append(clause)
         return "".join(kept) or None
@@ -309,7 +313,7 @@ def stream_grounded(stream, sources: list[str]):
                     emitted += 1
                     yield kept
     except Exception as exc:  # noqa: BLE001 — 上游中斷仍要送出尾段與說明
-        logger.warning("串流生成中斷：%s", exc)
+        logger.warning("串流生成中斷：%s", logs.failure(exc))
     if buf.strip():
         kept = check(buf)
         if kept:

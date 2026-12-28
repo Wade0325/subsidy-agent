@@ -128,10 +128,11 @@ class TestReminder:
 
 
 class FakeGh:
-    def __init__(self, files=(), comments=(), body=""):
+    def __init__(self, files=(), comments=(), body="", title="標題"):
         self.files = list(files)
         self.comments = list(comments)
         self.body = body
+        self.title = title
         self.calls: list[tuple[str, ...]] = []
         self.sent: list[str] = []
 
@@ -146,7 +147,7 @@ class FakeGh:
         if endpoint.endswith("/comments?per_page=100"):
             return "\n".join(self.comments) + "\n"
         if endpoint.endswith("/pulls/7"):
-            return json.dumps({"number": 7, "body": self.body})
+            return json.dumps({"number": 7, "title": self.title, "body": self.body})
         return "{}"
 
     def writes(self):
@@ -179,6 +180,18 @@ class TestBodyCommand:
 
         assert pr_checks.main(["body"]) == 1
         assert "::error::PR 內文沒有「使用者看得到的變更」" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("field", ["title", "body"])
+    def test_personal_data_fails_without_repeating_it(self, pr, capsys, field):
+        phone = "0912" + "345678"  # 整串寫在一起的話，這個檔案過不了檢查
+        text = {"title": "標題", "body": "## 使用者看得到的變更\n\n無\n"}
+        text[field] += phone
+        pr(FakeGh(**text))
+
+        assert pr_checks.main(["body"]) == 1
+        out = capsys.readouterr().out
+        assert "手機（09…）" in out
+        assert phone not in out
 
     def test_other_events_are_not_checked(self, pr, monkeypatch):
         gh = pr(FakeGh())

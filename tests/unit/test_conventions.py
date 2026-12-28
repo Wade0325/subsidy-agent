@@ -64,6 +64,28 @@ def test_only_the_chat_package_connects_to_services():
         "CI 用資料夾判斷 PR 要不要跑評測（tools/pr_checks.py 的 EVAL_DIRS），放在外面就不會提醒。")
 
 
+def _writes_an_exception(call, caught):
+    source = ast.unparse(call)
+    if not source.startswith("logger.") or source.startswith("logger.debug("):
+        return False
+    # 型別、logs.failure 的結果與單一屬性（例如 exc.code）可以寫
+    names = re.sub(r"(?:logs\.failure|type)\(\w+\)|\w+\.\w+", "", source)
+    return source.startswith("logger.exception(") or "exc_info=" in source or any(
+        re.search(rf"\b{name}\b", names) for name in caught)
+
+
+def test_logs_never_include_the_message_of_an_exception():
+    violations = []
+    for path in sorted((BACKEND / "app").rglob("*.py")):
+        nodes = list(ast.walk(ast.parse(path.read_bytes(), filename=str(path))))
+        caught = {node.name for node in nodes if isinstance(node, ast.ExceptHandler) and node.name}
+        violations += [f"{path.relative_to(ROOT).as_posix()}:{node.lineno}" for node in nodes
+                       if isinstance(node, ast.Call) and _writes_an_exception(node, caught)]
+    assert violations == [], (
+        f"日誌直接寫了例外：{violations}。例外的訊息常帶著使用者填的內容，而視窗的訊息會被貼到公開的 Issue"
+        "（docs/adr/0005）：改寫 app.logs.failure(exc)，它只寫型別與位置。")
+
+
 # 前端手寫的型別 → 後端對應的模型；問答與試算的引用共用一個前端型別
 API_TYPES = {
     "EstimatePayload": (calc_io.CalcInput,),

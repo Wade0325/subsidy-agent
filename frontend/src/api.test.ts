@@ -75,6 +75,23 @@ describe("apiPostChatStream：問答的 NDJSON 串流", () => {
   });
 });
 
+describe("瀏覽器的主控台", () => {
+  const printed = () => JSON.stringify(
+    [console.info, console.debug, console.error].flatMap((method) => vi.mocked(method).mock.calls),
+  );
+
+  it("不印提問、填的內容與後端回的結果", async () => {
+    respondWith(lines({ type: "understanding", intent: "mixed", fills: { age: 37 } }, { type: "done" }), 4096);
+    await apiPostChatStream("我 37 歲，月薪 38765 元", "rent", false, recorder().handlers);
+    respondWith(JSON.stringify({ results: [{ reasons: ["月所得 38765 元超過門檻"] }] }), 4096);
+    await apiPostScan({ age: 37, monthly_income_total: 38765 });
+
+    expect(printed()).toContain("/api/chat 200");
+    expect(printed()).toContain("/api/scan 200");
+    expect(printed()).not.toContain("38765");
+  });
+});
+
 describe("後端回錯誤時", () => {
   it.each([
     ["問答", () => apiPostChatStream("押金？", "rent", false, recorder().handlers)],

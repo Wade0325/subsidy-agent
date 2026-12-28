@@ -167,11 +167,11 @@ def main(argv: Sequence[str] | None = None, stdin: TextIO | None = None) -> int:
     try:
         if not args:
             return _report(index_paths(), "暫存區（下一個 commit）", _INDEX_REMEDY)
-        if args == ["push"]:
+        if args[0] == "push" and len(args) == 2:
             revs = pushed_revs((stdin or sys.stdin).read())
             if not revs:
                 return 0
-            selection = [*revs, "--not", "--remotes"]
+            selection = [*revs, "--not", f"--remotes={args[1]}"]
             return _report(changed_paths(selection), "要推的 commit ",
                            _PUSH_REMEDY, selection)
         if args[0] == "commits" and len(args) == 3:
@@ -185,7 +185,7 @@ def main(argv: Sequence[str] | None = None, stdin: TextIO | None = None) -> int:
     except ValueError as e:
         print(f"資料夾分類：{e}，當作不能上傳")
         return 1
-    print("用法：python tools/folders.py [push | commits <base> <head>]", file=sys.stderr)
+    print("用法：python tools/folders.py [push <遠端> | commits <base> <head>]", file=sys.stderr)
     return 2
 
 

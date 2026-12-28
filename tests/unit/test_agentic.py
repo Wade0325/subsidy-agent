@@ -222,3 +222,26 @@ def test_所得基準查詢():
     out = json.loads(tools.dispatch(
         "get_income_threshold", {"county": "臺北市", "household_type": "married_or_child"}, ctx))
     assert out["threshold"] == 71327
+
+
+def test_日誌只寫工具名稱_不寫查詢內容(monkeypatch, caplog):
+    def broken(args, ctx):
+        raise ValueError(args["query"])
+
+    asked = {"query": "月薪 38765 元 租金補貼"}
+    monkeypatch.setattr(tools, "retrieve_multi", lambda *a, **k: [hit("1", 0.9)])
+    monkeypatch.setitem(tools._HANDLERS, "broken", broken)
+    monkeypatch.setattr(agentic, "chat_completion_tools", scripted(
+        {"role": "assistant", "tool_calls": [
+            call("search_law", asked, "a"),
+            call("search_law", asked, "b"),                       # 重複的呼叫
+            call("search_law", {"query": "月薪 38765 元"}, "c"),  # 沒有帶來新段落
+            call("broken", asked, "d"),
+        ]},
+        {"role": "assistant", "content": "使用者月薪 38765 元，我查完了"},
+    ))
+    with caplog.at_level("INFO"):
+        agentic.agentic_research("我月薪 38765 元，能申請嗎？", ["備援查詢"])
+    for shown in ("search_law", "重複", "新資料", "ValueError", "自主停止"):
+        assert shown in caplog.text
+    assert "38765" not in caplog.text

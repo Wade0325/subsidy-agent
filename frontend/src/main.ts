@@ -23,8 +23,9 @@ import { buildScanPage } from "./scan";
 // 命名慣例：DOM 參照 el 前綴、UI 建構 render 前綴、事件提交 commit 前綴；
 // form 的 key 為 snake_case（對齊後端），其餘 camelCase。
 
-function logFlow(message: string, ...rest: unknown[]): void {
-  console.info(`%c[flow] ${message}`, "color:#7c5cff", ...rest);
+// 只寫走到哪一步與哪一題，不寫填的內容與提問（ADR 0005）
+function logFlow(message: string): void {
+  console.info(`%c[flow] ${message}`, "color:#7c5cff");
 }
 
 const form: Partial<EstimatePayload> = {
@@ -625,7 +626,7 @@ function commitChoice(question: Question, choice: Choice, echo = true): void {
   Object.assign(form, choice.set);
   if (question.panelLabel) displayValues[question.id] = choice.display;
   answeredIds.add(question.id);
-  logFlow(`回答 ${question.id} =`, choice.set);
+  logFlow(`回答 ${question.id}`);
   if (echo) appendUserBubble(choice.label);
   proceed();
 }
@@ -635,7 +636,7 @@ function commitSelection(questionId: string, value: string, echo = true): void {
   displayValues[questionId] = value;
   answeredIds.add(questionId);
   if (questionId === "county") resetDistrict();
-  logFlow(`回答 ${questionId} = ${value}`);
+  logFlow(`回答 ${questionId}`);
   if (echo) appendUserBubble(value);
   proceed();
 }
@@ -644,7 +645,7 @@ function commitNumber(question: Question, value: number, echo = true): void {
   question.applyNumber!(value);
   displayValues[question.id] = question.panelValue!();
   answeredIds.add(question.id);
-  logFlow(`回答 ${question.id} = ${value}`);
+  logFlow(`回答 ${question.id}`);
   if (echo) appendUserBubble(String(value));
   proceed();
 }
@@ -700,7 +701,7 @@ function openFieldModal(question: Question): void {
     apply();
     const shown = display ?? displayValues[question.id] ?? "";
     closeFieldModal();
-    logFlow(`面板新增 ${question.id} = ${shown}`);
+    logFlow(`面板新增 ${question.id}`);
     if (wasCurrent) {
       appendBotBubble(`已從右側面板新增：${question.panelLabel} ${shown}。`);
       proceed();
@@ -908,7 +909,7 @@ function presentFillsConfirmation(fills: Extracted[]): void {
       appendUserBubble("是");
       for (const fill of fills) fill.apply();
       renderPanel();
-      logFlow("確認填入", fills.map((f) => f.id));
+      logFlow(`確認填入 ${fills.map((f) => f.id).join("、")}`);
       resumeQuestionnaire();
     }),
     createPill("否", () => {
@@ -1462,7 +1463,7 @@ async function answerQuestionInline(
 async function handleInterruption(text: string): Promise<void> {
   appendUserBubble(text);
   elFreeText.value = "";
-  logFlow("自由輸入（交由前置理解）", text);
+  logFlow("自由輸入（交由前置理解）");
   const { refusal, pendingFills } = await answerQuestionInline(text);
   // 在租補問卷中問了別的主題：婉拒時附上切換入口，不讓對話走進死路
   if (refusal && topicChosen && !qaMode) {
