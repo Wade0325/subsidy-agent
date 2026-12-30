@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
+from app.calc.loader import latest_ruleset
 from app.chat.models import Chunk
 from app.chat.segments import split_segments
 
@@ -29,6 +30,7 @@ REFERENCE_DIR = Path(__file__).resolve().parents[3] / "reference"
 GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
 GAZETTE = "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/"  # 行政院公報
 MOL = "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id="
+_RENT_TABLES_PDF = GAZETTE + "eg032185/ch02/type2/gov10/num1/images/Eg01.pdf"  # 作業規定附表一～六
 
 # (相對 reference 路徑, 法規名稱, source_url, 修正日期, 狀態, 主題)
 # 主題分包：rent＝租金補貼/租屋；ltc＝長照3.0；career＝職涯補助
@@ -42,8 +44,7 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     # 文字轉錄自附表 PDF；顯示用 source_url 依 ref 指到附表那一頁（RENT_TABLE_URLS），
     # 引用連結點開要能直接看到數字、不觸發下載
     ("laws/GL001395_作業規定附表_116.txt",
-     "三百億元中央擴大租金補貼專案計畫作業規定",
-     GAZETTE + "eg032185/ch02/type2/gov10/num1/images/Eg01.pdf",
+     "三百億元中央擴大租金補貼專案計畫作業規定", _RENT_TABLES_PDF,
      "民國115年10月06日", "current", "rent"),
     # 受理期間、戶數、舊戶與審查基準日、所得看哪一年度，每年公告一次，作業規定裡沒有
     ("laws/MOI_300億租金補貼受理申請公告_116.txt",
@@ -126,14 +127,16 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "https://www.bli.gov.tw/0005475.html", "民國114年11月21日修正發布", "current", "career"),
 ]
 
-# 租金補貼附表 chunk 的顯示來源：附表五/六在官方申請網站「分級制度說明」頁，其餘連到公報的
-# 附表 PDF（第 N 頁就是附表 N，瀏覽器直接打開）。key 用 startswith 比對，涵蓋「附表四·1」子塊
+# 租金補貼附表 chunk 的顯示來源：都連到公報的附表 PDF（第 N 頁就是附表 N，瀏覽器直接打開），
+# 只有金額表與加碼表改連官方申請網站的「分級制度說明」頁，那裡直接列出數字。
+# 哪一張是金額表、加碼表讀規則表的 annexes。key 用 startswith 比對，涵蓋「附表四·1」子塊
 RENT_TABLES_FILE = "laws/GL001395_作業規定附表_116.txt"
-_RENT_TABLES_PDF = GAZETTE + "eg032185/ch02/type2/gov10/num1/images/Eg01.pdf"
+_RENT_LEVELS_PAGE = "https://has.nlma.gov.tw/house300e/front/infoExtend"
+_ANNEXES = latest_ruleset().annexes
 RENT_TABLE_URLS = {
-    **{f"附表{n}": f"{_RENT_TABLES_PDF}#page={i}" for i, n in enumerate("一二三四", 1)},
-    "附表五": "https://has.nlma.gov.tw/house300e/front/infoExtend",
-    "附表六": "https://has.nlma.gov.tw/house300e/front/infoExtend",
+    **{f"附表{n}": f"{_RENT_TABLES_PDF}#page={i}" for i, n in enumerate("一二三四五六", 1)},
+    _ANNEXES.amount: _RENT_LEVELS_PAGE,
+    _ANNEXES.bonus: _RENT_LEVELS_PAGE,
 }
 
 # 長照附表 chunk 的顯示來源：連結點開要看得到那個數字（law.moj 法規頁只有附件下載連結）。

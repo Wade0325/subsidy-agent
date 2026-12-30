@@ -86,6 +86,16 @@ def test_語料不含舊制來源():
     assert "三百億元中央擴大租金補貼專案計畫作業規定》為準" in system  # 規則層防線仍在
 
 
+def test_rent規則讓受理申請公告優先於作業規定():
+    """作業規定第七點寫依評點排序，116 年公告寫「尚不需進行評點程序」，兩段都在語料裡：
+    提示要講清楚以哪一份為準，不然模型會照作業規定答成要評點。"""
+    _, system = _corpus("rent")
+    rules, corpus = system.split("\n\n【法規全文】\n", 1)
+    assert "依評點" in corpus and "尚不需進行評點程序" in corpus
+    assert "公告對該年度案件另有規定時，依公告" in rules
+    assert "一律以《三百億元" not in rules
+
+
 def test_引用對應回全語料來源與句段():
     sources = corpus_sources()
     total = len(sources)

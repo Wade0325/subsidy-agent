@@ -52,6 +52,22 @@ program_docs:
     fetched: 2026-12-30
     status: current
     note: 只收作業規定沒有寫的部分：受理期間與戶數、申請方式、舊戶與審查基準日、所得看哪一年度、116 年不評點。每年公告一次
+  - name: 三百億元中央擴大租金補貼專案計畫作業規定（本文，115 年度）
+    file: laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定_115.html
+    glrs_id: GL001395
+    revised: 民國115年01月09日
+    status: superseded
+    note: 115 年底以前的申請仍照這一版（116 年度版第十六點）；檔案留著對照，不放進語料
+  - name: 作業規定附表一/四/五 RAG 語料轉錄（115 年度）
+    file: laws/GL001395_作業規定附表_115.txt
+    url: https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW
+    version: 民國115年01月09日
+    status: superseded
+  - name: 作業規定附表一~五（115 年度：所得門檻/租金上限/弱勢/金額/加碼）
+    file: 作業規定附表_115.pdf
+    url: https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW
+    version: 民國115年01月09日
+    status: superseded
   - name: 300億核定本（歷史版，數字勿用）
     file: house300e_核定本.pdf
     version: 民國111年5月
