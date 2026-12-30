@@ -166,17 +166,21 @@ laws:
       原本的純文字擷取把表頭順序弄亂，曾導致喘息與輔具部分負擔比率對調；原 PDF 有少數字形無法解碼，
       以「〔原檔此處字元缺漏〕」標示
     role: 長照單項給付金額的權威來源（「某服務/輔具補助多少」類問題）
-  - name: 長期照顧服務申請及給付辦法 本文節選（第7條、第14條）
-    file: laws/L0070059_長照給付辦法_本文節選.txt
+  - name: 長期照顧服務申請及給付辦法 本文（全 22 條）
+    file: laws/L0070059_長照給付辦法_本文.txt
     authority: 衛生福利部
     moj_pcode: L0070059
-    source_url: "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059"
-    articles_via: "https://laws.gov.taipei/Law/LawSearch/LawArticleContent/FL098057"  # law.moj 禁爬，條文經臺北市法規系統官方鏡像取得
-    revised: 民國114年06月19日修正
-    fetched: 2026-07-27
+    via: open_data    # 同長期照顧服務法；辦法在「命令」的資料檔，不在「法律」的資料檔
+    source_dataset: 全國法規資料庫「中文法規命令資料檔」（資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CM"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國114年06月19日修正（分階段施行，最後一批自115-07-01）
+    fetched: 2026-12-30
     status: current
-    note: 僅節選第7條（長照需要等級 2-8 級納入給付）與第14條第一項（部分負擔第一/二/三類身分別——114 修正後列冊低收與中低收同屬第一類）；附表比率在另一檔
-    role: 部分負擔身分別定義的權威來源（補助健檢 ltc 方案引用與 identity_class_map 對帳）
+    note: 原本只節選第7條與第14條第一項，少了民眾常問的規定——住全日住宿式機構的人不適用（第2條）、聘僱外國人看護
+      只給三成額度（第10條）、同一種輔具與相同性質的補助不得重複（第10條、第12條）、沒用完的額度留多久（第12條）。
+      22 條都和臺北市法規系統（laws.gov.taipei，FL098057）的條文逐字比對過，內容相同
+    role: 長照給付的資格、額度怎麼用、哪些不能重複、部分負擔身分別的權威來源（補助健檢 ltc 方案引用與 identity_class_map 對帳）
 
 # --- 職涯補助主題（產業新尖兵計畫＋失業給付）---
 # 爬蟲可行性（2026-07-18 實測）：

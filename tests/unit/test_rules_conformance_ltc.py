@@ -1,6 +1,6 @@
 """長照規則表 ↔ 法規原文對帳。
 
-附表二/五讀 L0070059_長照給付辦法附表.txt、身分別讀本文節選、住宿補助讀
+附表二/五讀 L0070059_長照給付辦法附表.txt、身分別讀本文、住宿補助讀
 1966 彙整檔，用正則解析數字對帳 ltc-v*.yaml。行為斷言在 test_scheme_ltc.py。
 """
 
@@ -15,7 +15,7 @@ from app.schemas.scheme_rules import LtcRules
 LAWS = Path(__file__).resolve().parents[2] / "reference" / "laws"
 
 TABLES_TXT = (LAWS / "L0070059_長照給付辦法附表.txt").read_text(encoding="utf-8")
-MAIN_TXT = (LAWS / "L0070059_長照給付辦法_本文節選.txt").read_text(encoding="utf-8")
+MAIN_TXT = (LAWS / "L0070059_長照給付辦法_本文.txt").read_text(encoding="utf-8")
 T1966_TXT = (LAWS / "MOHW_長照服務項目與給付_1966.txt").read_text(encoding="utf-8")
 
 RULES = load_scheme_rules("ltc", LtcRules)
