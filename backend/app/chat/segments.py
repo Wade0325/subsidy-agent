@@ -10,6 +10,7 @@
 - 行首的條列記號開始新句段：（一）、一、1.、(1)、第 X 條、附表、【類別】、照顧組合代碼…
 - 句末標點（。！？）結束一個句段。分號不切：「臺北市：一般…；新婚…」的後半句
   切開後會失去「臺北市」這個主詞
+- 同一行接在句子後面的括號註記（「…者。（公告指定時間為115年8月）」）屬於前一句，不切
 - 版面折行不切（PDF 轉出的文字常在句子中間斷行）
 - 太長的句段（沒有句號的表格殘文）再依分號、換行、逗號細分
 """
@@ -32,6 +33,7 @@ _LIST_MARK = re.compile(
     r")"
 )
 _SENTENCE_END = re.compile(r"[。！？][」』）)]*")
+_NOTE = re.compile(r"[（(][^（）()\n]*[）)]")
 
 MAX_SEGMENT_CHARS = 160
 _MIN_CHARS = 4  # 非空白字數更少的是殘渣（孤立的括號、編號），併入前一句段
@@ -94,6 +96,13 @@ def split_segments(text: str) -> list[tuple[int, int]]:
     merged: list[tuple[int, int]] = []
     carry: int | None = None
     for a, b in spans:
+        if (
+            carry is None and merged and _NOTE.fullmatch(text, a, b)
+            and not _LIST_MARK.match(text[a:b])
+            and "\n" not in text[merged[-1][1]:a]
+        ):
+            merged[-1] = (merged[-1][0], b)
+            continue
         if carry is not None:
             a, carry = carry, None
         piece = text[a:b]

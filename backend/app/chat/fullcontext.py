@@ -17,7 +17,7 @@ from functools import lru_cache
 from app.chat.cite_check import Scorer, check_marks
 from app.chat.citations import build, parse_marks, segments_of
 from app.chat.generate import get_generator
-from app.chat.guard import CITATION_RULE, SHARED_TAIL_RULES
+from app.chat.guard import CITATION_RULE, RENT_PRECEDENCE_RULE, SHARED_TAIL_RULES
 from app.chat.models import Chunk
 from app.chat.parse import build_chunks
 from app.chat.segments import render_numbered
@@ -32,8 +32,7 @@ TOPIC_SCOPES: dict[str, tuple[str, str]] = {
         "本主題服務範圍為租金補貼與租屋法規。",
         "3. 只回答租金補貼／租屋相關問題；其他主題（含長照）一律婉拒，"
         "並提醒可切換主題選單詢問。\n"
-        "   租金補貼以《三百億元中央擴大租金補貼專案計畫作業規定》為準，"
-        "但受理申請公告對該年度案件另有規定時，依公告；"
+        f"   {RENT_PRECEDENCE_RULE}；"
         "標註〔舊制〕的來源屬已被 300 億專案取代的一般住宅補貼，其金額與資格"
         "不適用於現行租金補貼，僅在使用者明確詢問舊制或新舊差異時才可引用，"
         "且引用時須說明該規定屬舊制。\n",
