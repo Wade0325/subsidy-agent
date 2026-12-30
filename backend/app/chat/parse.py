@@ -28,6 +28,7 @@ logger = logging.getLogger("rent.parse")
 REFERENCE_DIR = Path(__file__).resolve().parents[3] / "reference"
 GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
 MOL = "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id="
+ETRAINING = "https://ttms.etraining.gov.tw/eYVTR/"  # 青年職訓資源網（產業新尖兵計畫）
 
 # (相對 reference 路徑, 法規名稱, source_url, 修正日期, 狀態, 主題)
 # 主題分包：rent＝租金補貼/租屋；ltc＝長照3.0；career＝職涯補助
@@ -94,11 +95,15 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     # 學習獎勵金（月8,000/3,000）不在計畫本文內，法源是這部要點
     ("laws/FL094124_失業青年職前訓練獎勵要點.txt",
      "失業青年職前訓練獎勵要點", MOL + "FL094124", "民國112年06月07日", "current", "career"),
-    # 問答集無網頁版，來源指下載專區明細頁（網頁，列出常見問題 PDF，點來源不觸發下載）
+    # 舊網站 elite.taiwanjobs.gov.tw 在 115 年 11 月 30 日停用，改收青年職訓資源網的網頁版 FAQ
     ("laws/WDA_產業新尖兵計畫問答集.txt",
-     "產業新尖兵計畫問答集",
-     "https://elite.taiwanjobs.gov.tw/eDownload/Detail?ED_ID=5",
-     "民國113年05月08日", "current", "career"),
+     "產業新尖兵計畫問答集", ETRAINING + "eFAQ?selPlan=7",
+     "民國115年10月15日更新", "current", "career"),
+    # AI 工具費在訓練費上限之內、不另增加，只有這份原則的附件三寫明。PDF 點開會觸發下載，
+    # 來源指列出這份檔案的明細頁
+    ("laws/WDA_產業新尖兵訓練課程辦理原則_AI工具.txt",
+     "產業新尖兵計畫訓練課程辦理原則", ETRAINING + "YipDownload/Detail/5",
+     "民國115年10月20日修正", "current", "career"),
     ("laws/FL023221_就業保險法.txt",
      "就業保險法", MOL + "FL023221", "民國111年01月12日", "current", "career"),
     ("laws/FL023222_就業保險法施行細則.txt",
@@ -139,6 +144,7 @@ LTC_TABLE_URLS = {"附表二": "https://1966.gov.tw/LTC/cp-6533-70777-207.html"}
 LAYOUTS = {
     "laws/MOHW_長照十年計畫3.0_核定本節選.txt": "outline",
     "laws/WDA_產業新尖兵計畫問答集.txt": "qa",
+    "laws/WDA_產業新尖兵訓練課程辦理原則_AI工具.txt": "section",
     "laws/MOHW_長照十年計畫3.0_政策總覽.txt": "window",
     "laws/MOHW_長照服務項目與給付_1966.txt": "section",
     "laws/BLI_失業給付與就保給付_彙整.txt": "section",

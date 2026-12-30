@@ -182,7 +182,8 @@ laws:
 # 爬蟲可行性（2026-07-18 實測）：
 #   laws.mol.gov.tw（勞動部法令查詢系統）：robots 僅 Disallow /results.aspx，法規頁可爬
 #     → 行政規則（無 pcode）全文只有這裡有；勞動部主管法規亦以此替代禁爬的 law.moj
-#   bli.gov.tw（勞保局）/ elite.taiwanjobs.gov.tw / wda.gov.tw：無 robots.txt → 可爬
+#   bli.gov.tw（勞保局）/ wda.gov.tw：無 robots.txt → 可爬
+#   ttms.etraining.gov.tw（青年職訓資源網，2026-12-30）：robots 只禁登入與含個資的網址，FAQ 與下載專區可爬
   - name: 產業新尖兵計畫（全文15點）
     file: laws/FL092538_產業新尖兵計畫.txt
     authority: 勞動部（執行：勞動力發展署及所屬分署）
@@ -192,7 +193,7 @@ laws:
     fetched: 2026-07-18
     status: current
     note: 行政規則、無 pcode；115年度仍辦理（官網115/07/03仍有公告）但計畫本文113-115年未再修正。
-      官網 PDF 版 https://elite.taiwanjobs.gov.tw/eDownload/Download?EDF_ID=12 （1120701版）
+      官網 PDF 版 https://ttms.etraining.gov.tw/eYVTR/YipDownload/Detail/5 （1120701版，2026-12-30 比對文字相同）
     role: 職涯主題核心語料——訓練費補助上限10萬、自付額1萬（結訓+90日內投保就保可退）、
       15-29歲資格、參加以一次為限、退訓違約規定
   - name: 失業青年職前訓練獎勵要點
@@ -210,11 +211,23 @@ laws:
   - name: 產業新尖兵計畫問答集（官方QA）
     file: laws/WDA_產業新尖兵計畫問答集.txt
     authority: 勞動部勞動力發展署
-    source_url: "https://elite.taiwanjobs.gov.tw/eDownload/Download?EDF_ID=47"
-    revised: 民國113年05月08日（文末版本註記）
-    fetched: 2026-07-18
+    source_url: "https://ttms.etraining.gov.tw/eYVTR/eFAQ?selPlan=7"
+    revised: 民國115年10月15日（各題的更新日期）
+    fetched: 2026-12-30
     status: current
-    role: 口語化問答語料（申請步驟、課程領域、費用計算）
+    note: 舊網站 elite.taiwanjobs.gov.tw 在 115 年 11 月 30 日停用。和舊版（113.5.8）比，四個分署的分機
+      與專區網址改了，刪掉「開訓日異動仍以原訂開訓日計算」
+    role: 口語化問答語料（申請步驟、課程領域、費用計算、各分署電話）
+  - name: 產業新尖兵計畫訓練課程辦理原則（節選：附件三 補助 AI 工具課程審查重點）
+    file: laws/WDA_產業新尖兵訓練課程辦理原則_AI工具.txt
+    authority: 勞動部勞動力發展署
+    source_url: "https://ttms.etraining.gov.tw/eYVTR/YipDownload/Detail/5"
+    revised: 民國115年10月20日（發訓字第1152503445號函修正第6點及附件3）
+    fetched: 2026-12-30
+    status: current
+    note: 勞動部新聞稿（2026-12-23，https://www.mol.gov.tw/1607/1632/1633/102791/post ）寫 116 年 1 月起
+      「另補助最高 8,000 元」；附件三寫明編在每人 10 萬元額度內、不另增加，所以不收新聞稿
+    role: AI 工具費包含在訓練費上限內、每名學員以 8,000 元為原則、要 32 小時以上的相關課程
   - name: 就業保險法
     file: laws/FL023221_就業保險法.txt
     authority: 勞動部
