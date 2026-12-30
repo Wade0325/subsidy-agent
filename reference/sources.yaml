@@ -5,9 +5,11 @@
 # 爬蟲可行性（實測）：
 #   glrs.moi.gov.tw（內政部主管法規）：無 robots 限制、UTF-8 HTML 可解析 → 可爬
 #   law.moj.gov.tw（全國法規資料庫/法務部）：robots.txt Disallow: / → 禁爬，改用官方開放資料
+#   gazette.nat.gov.tw（行政院公報）：只禁查詢頁，發布頁 /EG_FileManager/ 可取；Crawl-delay: 10
 
 crawl_policy:
   glrs.moi.gov.tw: { robots: none, crawlable: true }
+  gazette.nat.gov.tw: { robots: "Disallow: /egFront/ 的查詢頁；Crawl-delay: 10", crawlable: true }
   law.moj.gov.tw:
     robots: "Disallow: /"
     crawlable: false
@@ -19,25 +21,37 @@ crawl_policy:
 # --- 300 億專案文件（精算金額之權威來源）---
 program_docs:
   - name: 三百億元中央擴大租金補貼專案計畫作業規定（本文）
-    file: laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.html
+    file: laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.txt
     glrs_id: GL001395
-    revised: 民國115年01月09日
+    url: https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032185/ch02/type2/gov10/num1/Eg.htm
+    revised: 民國115年10月06日（116 年度的申請適用，見第十六點）
+    fetched: 2026-12-30
     status: current
     authoritative: true
-  - name: 作業規定附表一/四/五 RAG 語料轉錄（所得基準/金額分級/加碼倍數）
-    file: laws/GL001395_作業規定附表_115.txt
-    url: https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW
-    version: 民國115年01月09日
+    note: 收行政院公報的文字。glrs 網頁第九點仍寫「附表四及附表五」，公報、修正對照表與 116 年公告都是
+      「附表五及附表六」，其餘 16 點相同
+  - name: 作業規定附表一~六 RAG 語料轉錄（所得基準/租金上限/弱勢/評點/金額分級/加碼倍數）
+    file: laws/GL001395_作業規定附表_116.txt
+    url: https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032185/ch02/type2/gov10/num1/images/Eg01.pdf
+    version: 民國115年10月06日
+    fetched: 2026-12-30
     status: current
     authoritative: true
-    note: 自附表 PDF 逐字轉錄修正後版本；補齊語料缺口（弱勢加碼/級距先前不在語料，導致問答錯誤）
-  - name: 作業規定附表一~五（所得門檻/租金上限/弱勢/金額/加碼）
-    file: 作業規定附表_115.pdf
-    url: https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW
-    version: 民國115年01月09日
+    note: 自附表 PDF 逐列轉錄。附表四「評點基準表」是新增的，金額表與加碼表往後移成附表五、六
+  - name: 作業規定附表一~六（所得門檻/租金上限/弱勢/評點/金額/加碼）
+    file: 作業規定附表_116.pdf
+    url: https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032185/ch02/type2/gov10/num1/images/Eg01.pdf
+    version: 民國115年10月06日
     status: current
     authoritative: true
-    note: 有文字層可解析；精算規則表即取自此
+    note: 有文字層可解析；精算規則表即取自此。glrs 的附件（FileID=25106）文字相同
+  - name: 116年300億元中央擴大租金補貼受理申請公告（節選）
+    file: laws/MOI_300億租金補貼受理申請公告_116.txt
+    url: https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032189/ch02/type3/gov10/num5/Eg.htm
+    version: 民國115年10月13日
+    fetched: 2026-12-30
+    status: current
+    note: 只收作業規定沒有寫的部分：受理期間與戶數、申請方式、舊戶與審查基準日、所得看哪一年度、116 年不評點。每年公告一次
   - name: 300億核定本（歷史版，數字勿用）
     file: house300e_核定本.pdf
     version: 民國111年5月

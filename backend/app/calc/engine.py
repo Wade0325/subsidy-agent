@@ -1,7 +1,7 @@
 """確定性租金補貼試算引擎（純函式，不呼叫任何 LLM）。
 
 流程：解析縣市/行政區金額 → 級距判定 → 所得門檻與排除條件
-      → 基礎金額 × 加碼倍數（附表五，擇高）→ 金額 + 完整計算式 + 逐項出處。
+      → 基礎金額 × 加碼倍數（附表六，擇高）→ 金額 + 完整計算式 + 逐項出處。
 所有金額與倍數皆來自版本化規則表（app/calc/rules），本模組只負責邏輯。
 """
 
@@ -12,14 +12,14 @@ from app.schemas.rules import BonusRules, CountyRule, RuleSet
 
 
 def _determine_level(inp: CalcInput) -> tuple[int, str]:
-    """判定補貼分級（1/2/3）並回傳理由（附表四級距定義）。"""
+    """判定補貼分級（1/2/3）並回傳理由（附表五級距定義）。"""
     hh = inp.effective_household_size()
 
     if inp.disadvantage == "low_income" and hh >= 2:
         return 1, f"家庭 {hh} 人且具低收入戶身分 → 第 1 級"
     if inp.disadvantage == "mid_low_income" and hh >= 3:
         return 1, f"家庭 {hh} 人且具中低收入戶身分 → 第 1 級"
-    # 附表四原文：「第三級：家庭成員一人且未滿四十歲，且未具有經濟或社會弱勢身分者。」
+    # 附表五原文：「第三級：家庭成員一人且未滿四十歲，且未具有經濟或社會弱勢身分者。」
     # 條件是「家庭成員一人」，不是「未婚且無子女」——未婚無子女但與家人同戶者
     # 屬第 2 級，用婚姻狀態當代理條件會少算（臺北市基礎差 2,000 元）。
     if (
@@ -33,7 +33,7 @@ def _determine_level(inp: CalcInput) -> tuple[int, str]:
 
 
 def _pick_multiplier(inp: CalcInput, level: int, bonus: BonusRules) -> tuple[float, str]:
-    """依附表五計算加碼倍數與理由。多重身分擇高（或依設定相乘）。"""
+    """依附表六計算加碼倍數與理由。多重身分擇高（或依設定相乘）。"""
     candidates: list[tuple[float, str]] = []
 
     # 單身青年＝第 3 級的條件（家庭一人、未滿 40、無弱勢）
@@ -163,7 +163,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
         result.sources = sources
         return result
 
-    # 級距（附表四）→ 基礎金額
+    # 級距（附表五）→ 基礎金額
     level, level_reason = _determine_level(inp)
     base = getattr(amounts, f"level_{level}")
     result.level = level
@@ -178,7 +178,7 @@ def estimate(inp: CalcInput, rules: RuleSet) -> CalcResult:
         )
     )
 
-    # 加碼倍數（附表五）
+    # 加碼倍數（附表六）
     mult, mult_reason = _pick_multiplier(inp, level, rules.bonus)
     result.multiplier = mult
     result.multiplier_reason = mult_reason

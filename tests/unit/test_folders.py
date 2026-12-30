@@ -13,14 +13,14 @@ ZERO = "0" * 40
 
 @pytest.mark.parametrize("path", [
     "backend/app/main.py",
-    "backend/app/calc/rules/v2026-07-08.yaml",
+    "backend/app/calc/rules/v2026-12-30.yaml",
     "backend/.env.example",
     "frontend/src/main.ts",
     "tests/cases/llm-fills-question-subject/README.md",
     "tools/folders.py",
     "docs/adr/0001-amounts-come-from-the-rule-engine.md",
     "reference/laws/GL000315_住宅法.html",
-    "reference/作業規定附表_115.pdf",
+    "reference/作業規定附表_116.pdf",
     ".github/workflows/ci.yml",
     ".githooks/pre-push",
     ".claude/settings.json",
