@@ -52,6 +52,7 @@ residential:  # 住宿式服務機構使用者補助方案（115 年 8 月 28 �
   existing_resident_monthly: 5000            # 既有住民：下面這一天之前（不含）已入住，未經評估或未達 min_level 級
   existing_resident_before: "112 年 1 月 1 日"
   disability_addon_monthly: 5000             # 身心障礙者住宿費用加碼補助：已領身心障礙者住宿式照顧費用補助的人
+  disability_addon_approved_until: "115 年度" # 加碼補助限這一年度以前（含）就核定的人
   apply_until: "12 月 16 日"                  # 當年度的申請受理期限
   source_url: "https://1966.gov.tw/LTC/cp-6457-69925-207.html"
 

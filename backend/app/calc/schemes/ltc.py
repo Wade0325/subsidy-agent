@@ -46,6 +46,10 @@ _QUOTES: dict[str, Quote] = {
         _LAW_RESIDENTIAL, "伍、六",
         "於同一補助月份具下列情形之一者，不得申請本方案之住宿式服務機構使用者補助",
     ),
+    "residential_addon": (
+        _LAW_RESIDENTIAL, "伍、一(二)1",
+        "115 年度或以前年度已依身心障礙者日間照顧及住宿式照顧費用補助辦法核定在案",
+    ),
     "residential_from": (_LAW_RESIDENTIAL, "伍、一(二)3", "其入住日數自提出補助申請日起算"),
     "residential_until": (_LAW_RESIDENTIAL, "陸、一(一)至(三)", "申請受理期限至當年度 12 月 16 日止"),
     "residential_until_115": (_LAW_RESIDENTIAL_QA, "Q28", "第二階段申請期限前，即 12 月 16 日前提出申請"),
@@ -210,10 +214,12 @@ class LtcScheme:
             "領中低收入失能老人機構公費安置費補助、住榮民之家的安養床或公費養護床、"
             "是退輔會醫療機構附設護理之家的公務預算補助住民、已經領其他中央政府的同性質住宿式補助。"
         )
+        card.citer.add("residential_addon")
         card.warnings.append(
-            "領身心障礙者住宿式照顧費用補助、又有中度以上身心障礙證明的人，"
-            f"可以另外申請每月 {res.disability_addon_monthly:,} 元的加碼補助；"
-            f"兩項合計每月還不到 {res.monthly:,} 元的，也可以改領這一項。"
+            f"{res.disability_addon_approved_until}以前（含）就核定、現在還在領身心障礙者住宿式照顧費用補助，"
+            f"又有中度以上身心障礙證明的人，可以另外申請每月 {res.disability_addon_monthly:,} 元的加碼補助；"
+            f"兩項合計每月還不到 {res.monthly:,} 元的，例外可以改申請住宿式機構補助。"
+            "更晚才核定的人能不能加碼，方案沒有寫明，請問核定的縣市政府。"
         )
 
     def _add_home_care(

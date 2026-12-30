@@ -136,6 +136,15 @@ def test_residential_names_everyone_who_cannot_apply():
     assert any("不得申請本方案之住宿式服務機構使用者補助" in c.quote for c in r.citations)
 
 
+def test_residential_addon_names_who_can_apply_and_what_they_can_switch_to():
+    # 方案伍、一(二)1(2)：加碼只寫到 115 年度以前核定的人；例外改申請的是住宿式機構補助
+    r = SCHEME.evaluate(make_profile(care_level=5, uses_residential_care=True))
+    warning = next(w for w in r.warnings if "加碼" in w)
+    assert "115 年度以前（含）就核定" in warning
+    assert "例外可以改申請住宿式機構補助" in warning
+    assert any("115 年度或以前年度已依" in c.quote for c in r.citations)
+
+
 def test_residential_deadline_says_115_is_the_same_day():
     # 方案拾貳說 115 年度的時程另外函知；問答集 Q28 寫的也是 12 月 16 日
     r = SCHEME.evaluate(make_profile(care_level=5, uses_residential_care=True))

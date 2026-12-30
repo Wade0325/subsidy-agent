@@ -108,6 +108,7 @@ class LtcResidential(BaseModel):
     existing_resident_monthly: int  # 既有住民：未經評估或未達 min_level 級
     existing_resident_before: str   # 既有住民要在這一天之前（不含）已入住
     disability_addon_monthly: int   # 已領身心障礙者住宿式照顧費用補助者，另外申請的加碼補助
+    disability_addon_approved_until: str  # 加碼補助限這一年度以前（含）就核定的人
     apply_until: str                # 當年度的申請受理期限
     source_url: str
 

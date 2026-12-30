@@ -149,6 +149,17 @@ def test_residential_conditions():
         assert "當月入住日數達當月日曆天數 1/2 以上者，認列 1 個月" in row
 
 
+def test_residential_addon_group_and_the_exception():
+    """加碼補助給誰、什麼時候可以改申請住宿式機構補助，寫在伍、一(二)1(2) 那一句，不在金額表。"""
+    res = RULES.residential
+    text = next(ln for ln in RESIDENTIAL_TXT.splitlines() if "身心障礙者住宿費用加碼補助：" in ln)
+    assert f"{res.disability_addon_approved_until}或以前年度已依" in text and "核定在案" in text
+    assert "持有中度以上身心障礙證明者" in text
+    m = re.search(r"每月補助總額仍未達 (\d+) 萬 ([\d,]+) 元者，不在此限", text)
+    assert m, "方案找不到「合計未達」的門檻"
+    assert int(m[1]) * 10000 + _amount(m[2]) == res.monthly
+
+
 def test_residential_monthly_and_yearly_max_on_the_1966_page():
     # 結果卡片的「來源」連到這一頁，點開要看得到同樣的數字
     m = re.search(r"每人每月最高(\d+)萬([\d,]+)元、每年最高(\d+)萬元", T1966_TXT)
