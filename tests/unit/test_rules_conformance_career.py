@@ -171,6 +171,13 @@ def test_salary_table_cap():
     assert max(levels) == EI_RULES.benefit.insured_salary_cap
 
 
+def test_salary_table_title_says_the_top_level():
+    # 標題的「最高一級」是整理時加的，換成正式發布的分級表時要跟著改
+    m = re.search(r"^◎ .*最高一級 ([\d,]+) 元", SALARY_TXT, re.MULTILINE)
+    assert m
+    assert int(m.group(1).replace(",", "")) == max(_salary_levels(SALARY_TXT))
+
+
 def test_salary_cap_matches_press_release():
     # 分級表之外的第二個出處：勞動部新聞稿寫的上限
     m = re.search(r"提高投保薪資上限為(\d+)萬(\d+)元", NEW_RULES_2027_TXT)
