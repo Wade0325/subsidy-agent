@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from urllib.parse import quote
 
+from app.chat.refs import ARTICLE_HEAD
+
 # (整部法規的網址, 單一條文的網址)；兩個網站的條號都寫成「19」「19-2」
 _ARTICLE_PAGES = (
     ("https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=",
@@ -19,7 +21,6 @@ _ARTICLE_PAGES = (
      "https://laws.mol.gov.tw/FLAW/FLAWDOC01.aspx?id={law}&flno={no}"),
 )
 
-_ARTICLE_LINE = re.compile(r"第[ 　]?[\d一二三四五六七八九十百]+(?:-\d+)?[ 　]?條(?:[ 　]?之[ 　]?[\d一二三四五六七八九十]+)?")
 # 行首的編號（「一、」「（一）」「1.」）：有的網站把編號和文字放在不同格，連在一起就找不到
 _NUMBERING = re.compile(r"^(?:[一二三四五六七八九十百]+、|[（(][一二三四五六七八九十百\d]+[）)]|\d+[.、])\s*")
 _PUNCTUATION = re.compile(r"[，、。；：？！（）()「」『』]")
@@ -59,7 +60,7 @@ def _unique_phrase(body: str, document: str) -> str | None:
     """
     for line in body.split("\n"):
         line = line.strip()
-        if _ARTICLE_LINE.fullmatch(line):
+        if ARTICLE_HEAD.fullmatch(line):
             candidates = [line]
         else:
             text = _NUMBERING.sub("", line)

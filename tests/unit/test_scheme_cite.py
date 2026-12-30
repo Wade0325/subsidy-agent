@@ -54,8 +54,9 @@ def test_calculation_steps_open_the_clause_they_rely_on():
     assert {k: links[k].partition("&flno=")[2] for k in ("自付額", "學習獎勵金", "時數門檻")} == {
         "自付額": "6", "學習獎勵金": "5", "時數門檻": "4",
     }
-    # 第八點和第九點在語料裡是同一段：開整份計畫、捲到第八點
-    assert unquote(links["訓練費補助"]).partition("#:~:text=")[2].startswith("本計畫補助每一參訓青年自付額")
+    # 第八點（退還的條件）和第九點（出席三分之二）在語料裡是同一段：開整份計畫、捲到第八點
+    for label in ("訓練費補助", "自付額退還"):
+        assert unquote(links[label]).partition("#:~:text=")[2].startswith("本計畫補助每一參訓青年自付額"), label
 
     cared = ltc.LtcScheme().evaluate(Profile(care_level=5, disadvantage="none", uses_residential_care=True))
     assert cared.steps and all("#" in s.source_url for s in cared.steps), [s.source_url for s in cared.steps]

@@ -22,6 +22,7 @@ from pathlib import Path
 
 from app.chat.links import jump_to, open_at
 from app.chat.models import Chunk
+from app.chat.refs import ARTICLE_HEAD
 from app.chat.segments import split_segments
 
 logger = logging.getLogger("rent.parse")
@@ -132,7 +133,7 @@ RENT_TABLE_URLS = {
 # 長照附表 chunk 的顯示來源：連結點開要看得到那個數字（law.moj 法規頁只有附件下載連結）。
 # 附表二各等級額度在 1966「申請長照服務」頁直接列出；附表四的照顧組合，1966 各服務頁
 # 有列出價格的代碼改指該頁（見 _ltc_code_urls）；附表五各服務的部分負擔比率沒有中央
-# 網頁逐項列出，維持法規頁
+# 網頁逐項列出，和其餘的代碼一樣開到附表 PDF 的那一頁
 LTC_TABLES_FILE = "laws/L0070059_長照給付辦法附表.txt"
 LTC_1966_FILE = "laws/MOHW_長照服務項目與給付_1966.txt"
 LTC_TABLE_URLS = {"附表二": jump_to("https://1966.gov.tw/LTC/cp-6533-70777-207.html", "長照服務給付額度表")}
@@ -271,19 +272,12 @@ class _Collector:
 
 # ---------- article：法律與法規命令 ----------
 
-# 只認「整行就是條號」的標題：內文提到「依第 18 條規定」不能被當成條文開頭
-# （勞保局彙整檔曾因此整份被切成「第18條·1、第18條·2…」）
-_ARTICLE_HEAD = re.compile(
-    r"^[ \t　]*第\s*(?P<num>[\d一二三四五六七八九十百千零〇]+)(?:-(?P<dash>\d+))?\s*條"
-    r"(?:\s*之\s*(?P<sub>[\d一二三四五六七八九十]+))?[ \t　]*(?:（[^）\n]*）)?[ \t　]*$",
-    re.M,
-)
 # 章節標題夾在兩條之間，會被併進前一條的尾巴，切掉
 _CHAPTER_LINE = re.compile(r"^[ \t　]*第\s*[一二三四五六七八九十百]+\s*[編章節](?:[ \t　].*)?\n?", re.M)
 
 
 def _split_articles(text: str) -> list[Piece]:
-    marks = list(_ARTICLE_HEAD.finditer(text))
+    marks = list(ARTICLE_HEAD.finditer(text))
     pieces = []
     for i, m in enumerate(marks):
         end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
@@ -491,7 +485,7 @@ _SPLITTERS = {
 
 
 def _detect_layout(text: str) -> str:
-    if len(_ARTICLE_HEAD.findall(text)) >= 2:
+    if len(ARTICLE_HEAD.findall(text)) >= 2:
         return "article"
     lines = text.split("\n")
     if sum(1 for ln in lines if _TABLE_HEAD.match(ln.strip())) >= 2:
