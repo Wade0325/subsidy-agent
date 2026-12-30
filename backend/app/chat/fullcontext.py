@@ -18,7 +18,7 @@ from app.chat.cite_check import Scorer, check_marks
 from app.chat.citations import build, parse_marks, segments_of
 from app.chat.generate import get_generator
 from app.chat.guard import CITATION_RULE, SHARED_TAIL_RULES
-from app.chat.models import Chunk
+from app.chat.models import CAREER_SCOPE, LTC_SCOPE, Chunk
 from app.chat.parse import build_chunks
 from app.chat.segments import render_numbered
 from app.chat.verify import stream_grounded
@@ -38,13 +38,13 @@ TOPIC_SCOPES: dict[str, tuple[str, str]] = {
         "且引用時須說明該規定屬舊制。\n",
     ),
     "ltc": (
-        "本主題服務範圍為長照十年計畫3.0與長期照顧法規。",
-        "3. 只回答長期照顧（長照3.0）相關問題；其他主題（含租金補貼）一律婉拒，"
+        f"本主題服務範圍為長期照顧：{LTC_SCOPE}。",
+        "3. 只回答上述長期照顧相關問題；其他主題（含租金補貼）一律婉拒，"
         "並提醒可切換主題選單詢問。\n",
     ),
     "career": (
-        "本主題服務範圍為職涯補助：產業新尖兵計畫與失業給付（就業保險）。",
-        "3. 只回答產業新尖兵計畫、失業給付等職涯補助相關問題；其他主題"
+        f"本主題服務範圍為職涯補助：{CAREER_SCOPE}。",
+        "3. 只回答上述職涯補助相關問題；其他主題"
         "（含租金補貼、長照）一律婉拒，並提醒可切換主題選單詢問。\n"
         "   注意：就業保險法修正草案（等待期縮短為7日、取消65歲投保上限等）"
         "截至民國115年7月仍在立法院審議、尚未生效，語料所載現行規定"

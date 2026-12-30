@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 from app import logs
 from app.calc.loader import latest_ruleset
-from app.chat.models import RetrievedChunk
+from app.chat.models import CAREER_SCOPE, LTC_SCOPE, RetrievedChunk
 from app.chat.retrieve import retrieve_multi
 
 logger = logging.getLogger("rent.tools")
@@ -28,8 +28,8 @@ RRF_K = 60
 
 TOPICS = {
     "rent": "租金補貼／租屋（住宅法、300億租金補貼專案）",
-    "ltc": "長期照顧十年計畫 3.0（長照服務給付與支付基準）",
-    "career": "職涯補助（產業新尖兵計畫、就業保險失業給付）",
+    "ltc": f"長期照顧（{LTC_SCOPE}）",
+    "career": f"職涯補助（{CAREER_SCOPE}）",
 }
 
 # 附表五的加碼類別：描述「規則有哪些加碼」，而非「使用者屬於哪一種」

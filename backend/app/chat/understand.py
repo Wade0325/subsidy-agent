@@ -17,6 +17,7 @@ import os
 from dataclasses import dataclass, field
 
 from app.chat.generate import chat_completion, strip_fences
+from app.chat.models import CAREER_SCOPE, LTC_SCOPE
 
 logger = logging.getLogger("rent.understand")
 
@@ -45,14 +46,14 @@ _FIELD_VALIDATORS = {
 }
 
 SYSTEM_PROMPT = (
-    "你是台灣補貼查詢助手（服務範圍：租金補貼、長照十年計畫3.0、"
-    "職涯補助〔產業新尖兵計畫、失業給付〕）的「輸入理解器」。"
+    f"你是台灣補貼查詢助手（服務範圍：租金補貼與租屋、長期照顧〔{LTC_SCOPE}〕、"
+    f"職涯補助〔{CAREER_SCOPE}〕）的「輸入理解器」。"
     "分析使用者輸入，只輸出一個 JSON 物件，"
     "不得有任何其他文字：\n"
     '{"intent":"statement|question|mixed|offtopic",'
     '"fills":{},"need_retrieval":true|false,"queries":[]}\n\n'
     "intent 定義：statement=僅自述個人狀況；question=僅詢問制度/法規；"
-    "mixed=兩者皆有；offtopic=與租屋/租金補貼/長照/職涯補助（職訓、失業給付）均無關。\n\n"
+    "mixed=兩者皆有；offtopic=與上述服務範圍均無關。\n\n"
     "fills：僅收「使用者第一人稱明確自述」的欄位；『詢問制度』句中出現的數字或身分"
     "是問題主題，絕對不可填。可用欄位：county(縣市全名，用臺字)、district(行政區)、"
     "age(整數)、married(布林；明確已婚/未婚才填)、num_children(整數)、"

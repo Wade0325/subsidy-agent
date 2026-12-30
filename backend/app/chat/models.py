@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+# 長照與職涯兩個主題收了哪些規定。寫給模型看的服務範圍都從這裡取：少寫一項，那一類的問題會被當成離題
+LTC_SCOPE = "長照十年計畫3.0，以及聘僱外籍看護、長照人員的訓練與認證、低收入戶與中低收入戶的認定"
+CAREER_SCOPE = (
+    "產業新尖兵計畫、失業給付、育兒留職停薪、失業期間的健保費，"
+    "以及身心障礙者、中高齡者、新住民與其他就業弱勢者的就業補助"
+)
+
 
 class Chunk(BaseModel):
     id: str

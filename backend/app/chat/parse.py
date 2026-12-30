@@ -22,7 +22,7 @@ from pathlib import Path
 
 from app.chat.links import jump_to, open_at
 from app.chat.models import Chunk
-from app.chat.refs import ARTICLE_HEAD
+from app.chat.refs import ARTICLE_HEAD, cn_int
 from app.chat.segments import split_segments
 
 logger = logging.getLogger("rent.parse")
@@ -30,6 +30,7 @@ logger = logging.getLogger("rent.parse")
 REFERENCE_DIR = Path(__file__).resolve().parents[3] / "reference"
 GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
 MOL = "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id="
+MOJ = "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode="
 
 # (相對 reference 路徑, 法規名稱, source_url, 修正日期, 狀態, 主題)
 # 主題分包：rent＝租金補貼/租屋；ltc＝長照3.0；career＝職涯補助
@@ -60,6 +61,11 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/D0050075_特殊境遇家庭扶助條例.txt",
      "特殊境遇家庭扶助條例", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0050075",
      "民國110年01月20日", "current", "rent"),
+    # 房東租給領租金補貼的人，稅可以少繳多少、資格有效多久：房東肯不肯配合常看這個
+    ("laws/GL001011_公益出租人資格認定作業要點.html",
+     "公益出租人資格認定作業要點", GLRS + "GL001011", "民國114年09月11日", "current", "rent"),
+    # 租約可不可以線上簽
+    ("laws/J0080037_電子簽章法.txt", "電子簽章法", MOJ + "J0080037", "民國113年05月15日", "current", "rent"),
     # ---- 長照十年計畫 3.0 主題 ----
     ("laws/MOHW_長照十年計畫3.0_政策總覽.txt",
      "長照十年計畫3.0 政策總覽", "https://1966.gov.tw/LTC/cp-6572-85008-207.html",
@@ -71,6 +77,18 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "長期照顧十年計畫3.0核定本",
      "https://1966.gov.tw/LTC/cp-6572-85008-207.html",
      "民國114年12月31日核定", "current", "ltc"),
+    # 家裡請外籍看護的資格：請了以後長照額度只剩三成，兩件事常一起問
+    ("laws/N0090029_外國人工作資格及審查標準_看護與家庭幫傭.txt",
+     "外國人從事就業服務法第四十六條第一項第八款至第十款工作資格及審查標準", MOJ + "N0090029",
+     "民國115年04月11日", "current", "ltc"),
+    # 低收入戶、中低收入戶怎麼認定：決定長照的部分負擔與租金補貼的加碼
+    ("laws/D0050078_社會救助法.txt", "社會救助法", MOJ + "D0050078", "民國104年12月30日", "current", "ltc"),
+    # 想當照服員：訓練、認證與登錄，以及證明文件的規費
+    ("laws/L0070045_長照人員訓練認證繼續教育及登錄辦法.txt",
+     "長期照顧服務人員訓練認證繼續教育及登錄辦法", MOJ + "L0070045", "民國115年03月17日", "current", "ltc"),
+    ("laws/L0070050_長照人員認證與機構設立許可收費標準.txt",
+     "長期照顧服務人員認證證明文件及長期照顧服務機構設立許可證書費用收費標準", MOJ + "L0070050",
+     "民國106年12月25日", "current", "ltc"),
     ("laws/L0070040_長期照顧服務法.txt",
      "長期照顧服務法", "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070040",
      "民國110年06月09日", "current", "ltc"),
@@ -107,6 +125,29 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "就業保險法施行細則", MOL + "FL023222", "民國114年12月02日", "current", "career"),
     ("laws/FL055770_就業保險延長失業給付實施辦法.txt",
      "就業保險延長失業給付實施辦法", MOL + "FL055770", "民國99年09月10日", "current", "career"),
+    # 失業期間的健保費誰付、眷屬算不算，沒有工作時健保怎麼保
+    ("laws/N0050019_失業者及其眷屬健保費補助辦法.txt",
+     "失業被保險人及其眷屬全民健康保險保險費補助辦法", MOJ + "N0050019", "民國101年11月12日", "current", "career"),
+    ("laws/L0060001_全民健康保險法_第一至四章.txt",
+     "全民健康保險法", MOJ + "L0060001", "民國112年06月28日", "current", "career"),
+    # 身心障礙者就業：定額進用、職務再設計、庇護工場
+    ("laws/D0050046_身心障礙者權益保障法.txt",
+     "身心障礙者權益保障法", MOJ + "D0050046", "民國114年08月01日", "current", "career"),
+    ("laws/N0080024_身心障礙者職務再設計補助準則.txt",
+     "身心障礙者職務再設計實施方式及補助準則", MOJ + "N0080024", "民國105年05月25日", "current", "career"),
+    ("laws/N0080025_身心障礙者庇護工場設立管理及補助準則.txt",
+     "身心障礙者庇護工場設立管理及補助準則", MOJ + "N0080025", "民國105年03月30日", "current", "career"),
+    # 中高齡者、新住民與其他就業弱勢者的就業補助
+    ("laws/N0090057_在職中高齡者及高齡者穩定就業辦法.txt",
+     "在職中高齡者及高齡者穩定就業辦法", MOJ + "N0090057", "民國112年09月04日", "current", "career"),
+    ("laws/FL046924_促進新住民就業補助作業要點.txt",
+     "促進新住民就業補助作業要點", MOL + "FL046924", "民國114年08月06日", "current", "career"),
+    ("laws/FL044919_職場學習及再適應計畫.txt",
+     "職場學習及再適應計畫", MOL + "FL044919", "民國114年07月14日", "current", "career"),
+    # 原名《育嬰留職停薪實施辦法》。開放資料與勞動部法令系統擷取時都還是舊名稱與舊條文
+    ("laws/FL015153_育兒留職停薪及育兒假實施辦法.txt",
+     "育兒留職停薪及育兒假實施辦法", "https://laws.gov.taipei/Law/LawSearch/LawArticleContent/FL015153",
+     "民國115年12月23日修正，116年1月1日施行", "current", "career"),
     ("laws/FL022803_就業促進津貼實施辦法.txt",
      "就業促進津貼實施辦法", MOL + "FL022803", "民國114年09月01日", "current", "career"),
     # 失業給付申請實務（金額/期間/眷屬加給/等待期/再認定/提早就業獎助）：
@@ -226,25 +267,6 @@ class Piece:
 
 MIN_BODY_CHARS = 6  # 比這更短的段落是空標題或殘渣，不成塊
 
-_CN_DIGIT = {"〇": 0, "零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
-             "六": 6, "七": 7, "八": 8, "九": 9}
-_CN_UNIT = {"十": 10, "百": 100, "千": 1000}
-
-
-def _cn_int(text: str) -> int:
-    """條號數字轉整數：「二十三」→ 23；阿拉伯數字原樣轉換。"""
-    if text.isdigit():
-        return int(text)
-    total, current = 0, 0
-    for ch in text:
-        if ch in _CN_DIGIT:
-            current = _CN_DIGIT[ch]
-        elif ch in _CN_UNIT:
-            total += (current or 1) * _CN_UNIT[ch]
-            current = 0
-    return total + current
-
-
 class _Collector:
     """逐行累積段落；flush 時依長度決定是否成塊。"""
 
@@ -282,11 +304,11 @@ def _split_articles(text: str) -> list[Piece]:
     for i, m in enumerate(marks):
         end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
         body = _CHAPTER_LINE.sub("", text[m.start():end]).strip()
-        no = f"{_cn_int(m['num'])}" + (f"-{m['dash']}" if m["dash"] else "")
+        no = f"{cn_int(m['num'])}" + (f"-{m['dash']}" if m["dash"] else "")
         ref = f"第{no}條"
         if m["sub"]:
-            ref += f"之{_cn_int(m['sub'])}"
-            no += f"-{_cn_int(m['sub'])}"
+            ref += f"之{cn_int(m['sub'])}"
+            no += f"-{cn_int(m['sub'])}"
         if len(body) >= MIN_BODY_CHARS:
             pieces.append(Piece(ref, body, no=no))
     return pieces
@@ -321,7 +343,7 @@ def _split_points(text: str) -> list[Piece]:
             pending, in_annex = [], True
             continue
         if not in_annex and (m := _POINT_HEAD.match(ln)):
-            out.start(f"{part}第{m.group(1)}點", pending + [ln], no=str(_cn_int(m.group(1))))
+            out.start(f"{part}第{m.group(1)}點", pending + [ln], no=str(cn_int(m.group(1))))
             pending = []
             continue
         if pending or out.ref is None:

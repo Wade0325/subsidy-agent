@@ -29,6 +29,7 @@ from qdrant_client.models import (
 
 from app.chat.lexical import encode_documents
 from app.chat.models import Chunk
+from app.chat.refs import refs_covered, refs_in
 
 logger = logging.getLogger("rent.store")
 
@@ -100,15 +101,34 @@ def build_collection(
                 [round(x, 4) for x in embeddings[0][:4]], sample)
 
 
+MAX_REF_HITS = 20  # 直接按條號取的上限：一個主題裡最多有十一部法規都有同一條
+
+
+def _title(law_name: str) -> str:
+    """法規本來的名稱：「民法（債編·租賃）」是民法，辦法的附表和本文是同一部。"""
+    return law_name.split("（")[0].removesuffix("附表")
+
+
+def _named_laws(query: str, law_names: set[str]) -> set[str]:
+    """問題裡寫出名稱的法規。名稱互相包含時認最長的（「就業保險法施行細則」不算「就業保險法」）。"""
+    named: set[str] = set()
+    for title in sorted({_title(n) for n in law_names}, key=len, reverse=True):
+        if title in query:
+            named.add(title)
+            query = query.replace(title, " ")
+    return named
+
+
 def scroll_by_ref(
-    client: QdrantClient, refs: list[str], topic: str | None = None, limit: int = 8
+    client: QdrantClient, query: str, topic: str | None = None, limit: int = MAX_REF_HITS
 ) -> list[Chunk]:
-    """依條號／附表號直接取出 chunk（不經向量）。
+    """問題寫了條號、點次或附表號時，直接取出那幾段（不經向量）。
 
     「附表四」「第九點」這類識別碼沒有語意可嵌入，嵌入模型只會把它們對到「其他
-    也在講附表的段落」，故需要這條直取路徑。切塊會把長表拆成「附表四·1」等子塊，
-    因此用前綴比對而非完全相等。
+    也在講附表的段落」，故需要這條直取路徑。問題也寫了法規名稱時只取那一部；沒寫時
+    每一部的同一條都取，由重排決定。
     """
+    refs = set(refs_in(query))
     if not refs:
         return []
     must = []
@@ -120,11 +140,14 @@ def scroll_by_ref(
         limit=10_000,
         with_payload=True,
     )
-    wanted = tuple(refs)
+    payloads = [p.payload for p in points if p.payload]
+    named = _named_laws(query, {p["law_name"] for p in payloads})
+    for name in named:
+        refs -= set(refs_in(name))  # 有的法規名稱裡就有條號（「就業服務法第四十六條…審查標準」）
     found = [
-        Chunk(**p.payload)
-        for p in points
-        if str(p.payload.get("ref", "")).startswith(wanted)
+        Chunk(**p)
+        for p in payloads
+        if refs & refs_covered(p["ref"]) and (not named or _title(p["law_name"]) in named)
     ]
     return found[:limit]
 
