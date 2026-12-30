@@ -101,12 +101,14 @@ class LtcRespite(BaseModel):
 
 
 class LtcResidential(BaseModel):
-    """住宿式服務機構使用者補助（1966 專區彙整）。"""
+    """住宿式服務機構使用者補助方案（115 年 8 月 28 日核定本）。"""
 
-    general_yearly: int          # 稅率未達門檻：每人每年上限
-    tax_rate_threshold: int      # 綜所稅適用稅率門檻（%）
-    level4_up_yearly: int        # 等級達 min_level_no_meanstest 以上：調增且免排富
-    min_level_no_meanstest: int
+    monthly: int                    # 中、重度失能：等級達 min_level 級以上，或持有中度以上身心障礙證明
+    min_level: int
+    existing_resident_monthly: int  # 既有住民：未經評估或未達 min_level 級
+    existing_resident_before: str   # 既有住民要在這一天之前（不含）已入住
+    disability_addon_monthly: int   # 已領身心障礙者住宿式照顧費用補助者，另外申請的加碼補助
+    apply_until: str                # 當年度的申請受理期限
     source_url: str
 
 

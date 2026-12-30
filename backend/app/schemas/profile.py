@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 Disadvantage = Literal["none", "mid_low_income", "low_income"]
 EmploymentStatus = Literal["employed", "voluntary_unemployed", "involuntary_unemployed"]
+ResidentialBasis = Literal["disability_moderate", "resident_before_112", "none"]
 
 
 class Profile(BaseModel):
@@ -76,6 +77,8 @@ class Profile(BaseModel):
     uses_residential_care: bool | None = Field(
         None, description="是否（考慮）入住住宿式服務機構"
     )
-    tax_rate_below_20: bool | None = Field(
-        None, description="家庭綜合所得稅適用稅率是否未達 20%（住宿機構補助排富）"
+    residential_basis: ResidentialBasis | None = Field(
+        None,
+        description="等級未達 4 級或未評估時，住宿式機構補助的其他資格："
+        "中度以上身心障礙證明／112 年 1 月 1 日前已入住／都沒有",
     )

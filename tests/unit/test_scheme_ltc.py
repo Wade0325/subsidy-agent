@@ -64,29 +64,68 @@ def test_respite_by_level(level, respite):
     assert any(respite in s.detail for s in r.steps)
 
 
-def test_residential_level4_no_meanstest():
-    # 等級 ≥4：12 萬/年、免排富（不需要稅率欄）
+# ---------- 住宿式機構補助 ----------
+
+def test_residential_from_level_4_is_15000_a_month():
     r = SCHEME.evaluate(make_profile(care_level=4, uses_residential_care=True))
     assert r.status == "eligible"
-    assert any("120,000" in s.detail for s in r.steps)
+    assert (r.estimated_amount, r.amount_unit) == (15000, "每月最高")
+    step = next(s for s in r.steps if s.label == "住宿式機構補助")
+    assert "180,000" in step.detail and "自付" in step.detail
 
 
-def test_residential_below_level4_needs_tax_field():
+@pytest.mark.parametrize("basis,amount", [("disability_moderate", 15000), ("resident_before_112", 5000)])
+def test_residential_below_level_4_depends_on_the_other_conditions(basis, amount):
+    r = SCHEME.evaluate(make_profile(care_level=3, uses_residential_care=True, residential_basis=basis))
+    assert r.status == "eligible"
+    assert r.estimated_amount == amount
+
+
+def test_residential_below_level_4_asks_for_the_other_conditions():
     r = SCHEME.evaluate(make_profile(care_level=3, uses_residential_care=True))
     assert r.status == "missing_info"
-    assert [m.field for m in r.missing_fields] == ["tax_rate_below_20"]
+    assert [m.field for m in r.missing_fields] == ["residential_basis"]
 
 
-def test_residential_general_60k():
-    r = SCHEME.evaluate(
-        make_profile(care_level=3, uses_residential_care=True, tax_rate_below_20=True)
-    )
-    assert any("60,000" in s.detail for s in r.steps)
+def test_residential_not_met_keeps_the_home_care_quota():
+    r = SCHEME.evaluate(make_profile(care_level=3, uses_residential_care=True, residential_basis="none"))
+    assert r.status == "eligible"
+    assert (r.estimated_amount, r.amount_unit) == (15460, "每月額度")
+    assert any("住宿式機構補助不符合" in w for w in r.warnings)
 
 
-def test_residential_meanstested_out():
-    r = SCHEME.evaluate(
-        make_profile(care_level=3, uses_residential_care=True, tax_rate_below_20=False)
-    )
-    assert r.status == "eligible"  # 其餘長照給付不受影響
-    assert any("排富" in w for w in r.warnings)
+@pytest.mark.parametrize("level", [None, 1])
+@pytest.mark.parametrize("basis,amount", [("disability_moderate", 15000), ("resident_before_112", 5000)])
+def test_residential_does_not_need_an_assessed_level(level, basis, amount):
+    # 方案伍、一(二)1：等級、身心障礙證明、112 年以前就入住，三項有一項就能申請。
+    # 沒評估過或第 1 級的人用不到部分負擔，不必再問身分別
+    r = SCHEME.evaluate(Profile(care_level=level, uses_residential_care=True, residential_basis=basis))
+    assert r.status == "eligible"
+    assert r.estimated_amount == amount
+    assert not any("照顧及專業服務額度" in s.label for s in r.steps)
+
+
+def test_residential_without_a_level_or_other_conditions_still_needs_the_level():
+    r = SCHEME.evaluate(Profile(disadvantage="none", uses_residential_care=True, residential_basis="none"))
+    assert r.status == "missing_info"
+    assert [m.field for m in r.missing_fields] == ["care_level"]
+
+
+def test_level_1_without_other_conditions_is_not_covered():
+    r = SCHEME.evaluate(Profile(care_level=1, uses_residential_care=True, residential_basis="none"))
+    assert r.status == "ineligible"
+    assert any("不納入給付" in reason for reason in r.reasons)
+    assert any("住宿式機構補助不符合" in reason for reason in r.reasons)
+
+
+def test_residential_and_home_care_cannot_be_used_in_the_same_month():
+    # 方案伍、六(三)：領取本補助之月份不得使用居家、社區等長照服務
+    r = SCHEME.evaluate(make_profile(care_level=5, uses_residential_care=True))
+    assert any("不能再用居家" in w for w in r.warnings)
+    assert any("不得使用前開辦法之服務" in c.quote for c in r.citations)
+    assert not any("不能再用居家" in w for w in SCHEME.evaluate(make_profile(care_level=5)).warnings)
+
+
+def test_existing_resident_is_told_when_the_amount_goes_up():
+    r = SCHEME.evaluate(Profile(uses_residential_care=True, residential_basis="resident_before_112"))
+    assert any("15,000" in w and "4 級" in w for w in r.warnings)

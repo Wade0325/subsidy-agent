@@ -68,6 +68,16 @@ describe("只問用得到的欄位", () => {
     expect(older).not.toContain("pioneer_participated");
   });
 
+  it("住宿式機構的資格：等級未達 4 級或沒評估過才問", () => {
+    expect(shownFields({})).toContain("uses_residential_care");
+    expect(shownFields({})).not.toContain("residential_basis");
+    const living = { uses_residential_care: true };
+    expect(shownFields(living)).toContain("residential_basis");
+    expect(shownFields({ ...living, care_level: 3 })).toContain("residential_basis");
+    expect(shownFields({ ...living, care_level: 4 })).not.toContain("residential_basis");
+    expect(shownFields({ uses_residential_care: false, care_level: 3 })).not.toContain("residential_basis");
+  });
+
   it("填了月所得就不必再自評", () => {
     expect(shownFields({})).toContain("income_below_threshold");
     expect(shownFields({ monthly_income_total: 0 })).not.toContain("income_below_threshold");

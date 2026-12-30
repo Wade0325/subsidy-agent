@@ -1,7 +1,7 @@
 """長照規則表 ↔ 法規原文對帳。
 
-附表二/五讀 L0070059_長照給付辦法附表.txt、身分別讀本文節選、住宿補助讀
-1966 彙整檔，用正則解析數字對帳 ltc-v*.yaml。行為斷言在 test_scheme_ltc.py。
+附表二/五讀 L0070059_長照給付辦法附表.txt、身分別讀本文節選、住宿式機構補助讀
+《住宿式服務機構使用者補助方案》與 1966 彙整檔，用正則解析數字對帳 ltc-v*.yaml。行為斷言在 test_scheme_ltc.py。
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ LAWS = Path(__file__).resolve().parents[2] / "reference" / "laws"
 TABLES_TXT = (LAWS / "L0070059_長照給付辦法附表.txt").read_text(encoding="utf-8")
 MAIN_TXT = (LAWS / "L0070059_長照給付辦法_本文節選.txt").read_text(encoding="utf-8")
 T1966_TXT = (LAWS / "MOHW_長照服務項目與給付_1966.txt").read_text(encoding="utf-8")
+RESIDENTIAL_TXT = (LAWS / "MOHW_住宿式服務機構使用者補助方案_115.txt").read_text(encoding="utf-8")
 
 RULES = load_scheme_rules("ltc", LtcRules)
 
@@ -113,15 +114,45 @@ def test_level_1_excluded_in_article_7():
     assert "第一級為身體或心智未失能者，不納入本辦法給付範圍" in MAIN_TXT
 
 
-# ---------- 1966 彙整：住宿式機構補助 ----------
+# ---------- 住宿式服務機構使用者補助方案 ----------
 
-def test_residential_amounts():
+SEVERE = "住宿式服務機構使用者補助／中、重度失能："
+EXISTING = "住宿式服務機構使用者補助／既有住民："
+ADDON = "身心障礙者住宿費用加碼補助／"
+
+
+def _residential_row(item: str) -> str:
+    """補助金額表逐列轉寫，每一種資格一列。"""
+    rows = [ln for ln in RESIDENTIAL_TXT.splitlines() if ln.startswith(item)]
+    assert len(rows) == 1, f"補助金額表找不到「{item}」那一列（轉寫格式漂移）"
+    return rows[0]
+
+
+def test_residential_monthly_amounts_by_row():
     res = RULES.residential
-    m = re.search(r"最高每人每年(\d+)萬元之補助", T1966_TXT)
-    assert m and int(m.group(1)) * 10000 == res.general_yearly
-    m = re.search(r"調增補助為每人每年(\d+)萬元", T1966_TXT)
-    assert m and int(m.group(1)) * 10000 == res.level4_up_yearly
-    m = re.search(r"所得稅額未達(\d+)%", T1966_TXT)
-    assert m and int(m.group(1)) == res.tax_rate_threshold
-    m = re.search(r"長照需要等級達(\d+)級以上", T1966_TXT)
-    assert m and int(m.group(1)) == res.min_level_no_meanstest
+    for item, amount in {
+        SEVERE: res.monthly,
+        EXISTING: res.existing_resident_monthly,
+        ADDON: res.disability_addon_monthly,
+    }.items():
+        assert f"補助金額 {amount:,} 元/每月；" in _residential_row(item), f"「{item}」的金額不符"
+
+
+def test_residential_conditions():
+    res = RULES.residential
+    severe, existing = _residential_row(SEVERE), _residential_row(EXISTING)
+    assert f"1.經評估長照需要等級達 {res.min_level} 級以上、2.持有身心障礙證明中度以上；" in severe
+    assert f"資格認定條件：{res.existing_resident_before}前(不含)已實際入住機構" in existing
+    assert f"未經評估或經評估未達 {res.min_level} 級者" in existing
+
+
+def test_residential_monthly_and_yearly_max_on_the_1966_page():
+    # 結果卡片的「來源」連到這一頁，點開要看得到同樣的數字
+    m = re.search(r"每人每月最高(\d+)萬([\d,]+)元、每年最高(\d+)萬元", T1966_TXT)
+    assert m, "1966 頁找不到每月與每年的上限"
+    assert int(m[1]) * 10000 + _amount(m[2]) == RULES.residential.monthly
+    assert int(m[3]) * 10000 == RULES.residential.monthly * 12
+
+
+def test_residential_application_deadline():
+    assert f"申請受理期限至當年度 {RULES.residential.apply_until}止。" in RESIDENTIAL_TXT

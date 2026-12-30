@@ -261,21 +261,22 @@ export const PROFILE_GROUPS: ProfileGroup[] = [
       {
         field: "uses_residential_care",
         label: "入住（或考慮）住宿式機構",
+        hint: "例如護理之家、老人福利機構（安養床除外）；沒評估過失能等級也可以填",
         kind: "choice",
         choices: yesNo("uses_residential_care", "是", "否"),
-        when: (p) => p.care_level != null && p.care_level >= 2,
       },
       {
-        field: "tax_rate_below_20",
-        label: "綜所稅稅率未達 20%",
-        hint: "住宿式機構補助（6 萬/年）的排富條件",
+        field: "residential_basis",
+        label: "住宿式機構補助資格",
+        hint: "等級未達 4 級或還沒評估時才要填；前兩項都符合時選身心障礙證明",
         kind: "choice",
-        choices: yesNo("tax_rate_below_20", "未達 20%", "達 20%"),
+        choices: [
+          { label: "有中度以上身心障礙證明", set: { residential_basis: "disability_moderate" } },
+          { label: "112/1/1 前就入住到現在", set: { residential_basis: "resident_before_112" } },
+          { label: "都沒有", set: { residential_basis: "none" } },
+        ],
         when: (p) =>
-          p.uses_residential_care === true &&
-          p.care_level != null &&
-          p.care_level >= 2 &&
-          p.care_level < 4,
+          p.uses_residential_care === true && (p.care_level == null || p.care_level < 4),
       },
     ],
   },
