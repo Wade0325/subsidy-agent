@@ -119,6 +119,32 @@ cases:
     question: 失業給付要等多久才能領？
     expect_refs: ["就業保險法|第20條"]
 
+  # ---- 116 年 1 月 1 日的就業保險新制 ----
+  - id: career-over-65
+    kind: retrieval
+    topic: career
+    question: 超過 65 歲還能參加就業保險嗎？
+    expect_refs: ["2027年勞動新制（勞動部新聞稿）|超過65歲的受僱勞工自116年1月1日起適用就業保險（附件第13項）"]
+
+  # 口語問法：新聞稿兩節都寫了「刪除65歲投保年齡上限」，找到任何一節就看得到
+  - id: career-over-65-laid-off
+    kind: retrieval
+    topic: career
+    question: 我 67 歲被公司資遣，可以領失業給付嗎？
+    expect_refs: ["2027年勞動新制（勞動部新聞稿）|*"]
+
+  - id: career-salary-cap
+    kind: retrieval
+    topic: career
+    question: 就業保險的投保薪資上限是多少？
+    expect_refs: ["就業保險投保薪資分級表|就業保險投保薪資分級表"]
+
+  - id: career-early-reemployment
+    kind: retrieval
+    topic: career
+    question: 失業給付還沒領完就找到工作，可以領什麼獎金？
+    expect_refs: ["就業保險法|第18條"]
+
   # ---- agent 行為 ----
   # 註：agent 沒有試算工具（見 app/chat/tools.py 模組說明）。金額一律走問卷流程，
   # 故所有金額類問題的期望都是「查出規則但不自行算出金額」。
@@ -316,8 +342,8 @@ cases:
     topic: career
     question: 失業給付要等多久才能領？
     evidence:
-      - {law: 就業保險法, text: 求職登記之第十五日起算}
-      - {law: 就業保險法, text: 自求職登記之日起十四日內仍無法推介就業或安排職業訓練}
+      - {law: 就業保險法, text: 求職登記之第八日起算}
+      - {law: 就業保險法, text: 自求職登記之日起七日內仍無法推介就業或安排職業訓練}
 
   - id: cite-ui-amount
     kind: citation

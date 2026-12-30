@@ -20,7 +20,11 @@ LAWS = Path(__file__).resolve().parents[2] / "reference" / "laws"
 PIONEER_TXT = (LAWS / "FL092538_產業新尖兵計畫.txt").read_text(encoding="utf-8").replace("\n", "")
 REWARD_TXT = (LAWS / "FL094124_失業青年職前訓練獎勵要點.txt").read_text(encoding="utf-8").replace("\n", "")
 EI_TXT = (LAWS / "FL023221_就業保險法.txt").read_text(encoding="utf-8").replace("\n", "")
-SALARY_TXT = (LAWS / "BLI_勞保投保薪資分級表_115.txt").read_text(encoding="utf-8")
+EI_DETAIL_TXT = (LAWS / "FL023222_就業保險法施行細則.txt").read_text(encoding="utf-8").replace("\n", "")
+SALARY_TXT = (LAWS / "MOL_就業保險投保薪資分級表_116.txt").read_text(encoding="utf-8")
+# 新制施行前的上限：115 年就業保險準用的勞工保險投保薪資分級表（已被取代，不在問答的語料裡）
+OLD_SALARY_TXT = (LAWS / "BLI_勞保投保薪資分級表_115.txt").read_text(encoding="utf-8")
+NEW_RULES_2027_TXT = (LAWS / "MOL_2027年勞動新制_就業保險.txt").read_text(encoding="utf-8")
 
 PIONEER_RULES = load_scheme_rules("pioneer", PioneerRules)
 EI_RULES = load_scheme_rules("unemployment", UnemploymentRules)
@@ -86,12 +90,27 @@ def test_reward_exclusive_with_benefit():
 
 # ---------- 失業給付（FL023221）----------
 
-def test_insured_age_bounds():
-    # 第5條：年滿十五歲以上，六十五歲以下之受僱勞工（納保年齡）
-    m = re.search(f"年滿({_CN})歲以上，({_CN})歲以下之下列受僱勞工", EI_TXT)
+def test_insured_age_min():
+    # 第5條：年滿十五歲以上之下列受僱勞工（納保年齡，沒有上限）
+    got = _num(f"年滿({_CN})歲以上之下列受僱勞工", EI_TXT)
+    assert got == EI_RULES.benefit.insured_age_min
+
+
+def test_new_rules_effective_date():
+    # 施行細則第26條：這次修正自一百十六年一月一日施行（母法的施行日由行政院另定，同一天）
+    m = re.search(
+        f"一百十五年十二月二十三日修正發布之條文，自({_CN})年({_CN})月({_CN})日施行", EI_DETAIL_TXT
+    )
     assert m
-    assert cn_to_number(m.group(1)) == EI_RULES.benefit.insured_age_min
-    assert cn_to_number(m.group(2)) == EI_RULES.benefit.insured_age_max
+    year, month, day = (cn_to_number(g) for g in m.groups())
+    got = EI_RULES.previous.replaced_on
+    assert (year, month, day) == (got.year - 1911, got.month, got.day)
+
+
+def test_previous_insured_age_max():
+    m = re.search(r"刪除(\d+)歲投保年齡上限", NEW_RULES_2027_TXT)
+    assert m
+    assert int(m.group(1)) == EI_RULES.previous.insured_age_max
 
 
 def test_benefit_ratio_and_default_months():
@@ -136,14 +155,30 @@ def test_training_living_allowance():
     assert cn_to_number(m.group(2)) == EI_RULES.related.training_allowance_months
 
 
-# ---------- 投保薪資分級表（BLI，115 年版）----------
+# ---------- 投保薪資分級表 ----------
 
-def test_salary_table_bounds():
+def _salary_levels(text: str) -> list[int]:
     rows = re.findall(
-        r"^第(\d+)級：月薪資總額 [\d,]+ 元(?:以下|至 [\d,]+ 元|以上)，月投保薪資 ([\d,]+) 元。$",
-        SALARY_TXT, re.M,
+        r"^第\d+級：月薪資總額 [\d,]+ 元(?:以下|至 [\d,]+ 元|以上)，月投保薪資 ([\d,]+) 元。$",
+        text, re.M,
     )
-    assert len(rows) == 11, "分級表應為 11 級（格式漂移會讓某列靜默漏檢）"
-    amounts = [int(a.replace(",", "")) for _, a in rows]
-    assert max(amounts) == EI_RULES.benefit.insured_salary_cap
-    assert min(amounts) == EI_RULES.benefit.insured_salary_floor
+    return [int(a.replace(",", "")) for a in rows]
+
+
+def test_salary_table_cap():
+    levels = _salary_levels(SALARY_TXT)
+    assert len(levels) == 12, "分級表應為 12 級（格式漂移會讓某列靜默漏檢）"
+    assert max(levels) == EI_RULES.benefit.insured_salary_cap
+
+
+def test_salary_cap_matches_press_release():
+    # 分級表之外的第二個出處：勞動部新聞稿寫的上限
+    m = re.search(r"提高投保薪資上限為(\d+)萬(\d+)元", NEW_RULES_2027_TXT)
+    assert m
+    assert int(m.group(1)) * 10000 + int(m.group(2)) == EI_RULES.benefit.insured_salary_cap
+
+
+def test_previous_salary_cap():
+    levels = _salary_levels(OLD_SALARY_TXT)
+    assert len(levels) == 11
+    assert max(levels) == EI_RULES.previous.insured_salary_cap

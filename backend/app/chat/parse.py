@@ -100,22 +100,30 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "https://elite.taiwanjobs.gov.tw/eDownload/Detail?ED_ID=5",
      "民國113年05月08日", "current", "career"),
     ("laws/FL023221_就業保險法.txt",
-     "就業保險法", MOL + "FL023221", "民國111年01月12日", "current", "career"),
+     "就業保險法", MOL + "FL023221", "民國115年12月02日", "current", "career"),
+    # 勞動部法令系統每月更新一次，修正發布後還會是舊條文；臺北市法規查詢系統已經換成新的
     ("laws/FL023222_就業保險法施行細則.txt",
-     "就業保險法施行細則", MOL + "FL023222", "民國114年12月02日", "current", "career"),
+     "就業保險法施行細則",
+     "https://laws.gov.taipei/Law/LawSearch/LawArticleContent/FL023222",
+     "民國115年12月23日", "current", "career"),
+    # 116 年新制改了什麼（65 歲上限、等待期、投保薪資上限）：法條只寫新規定，看不出和以前的差別
+    ("laws/MOL_2027年勞動新制_就業保險.txt",
+     "2027年勞動新制（勞動部新聞稿）",
+     "https://www.mol.gov.tw/1607/1632/1633/102791/post", "民國115年12月23日", "current", "career"),
     ("laws/FL055770_就業保險延長失業給付實施辦法.txt",
      "就業保險延長失業給付實施辦法", MOL + "FL055770", "民國99年09月10日", "current", "career"),
     ("laws/FL022803_就業促進津貼實施辦法.txt",
      "就業促進津貼實施辦法", MOL + "FL022803", "民國114年09月01日", "current", "career"),
-    # 失業給付申請實務（金額/期間/眷屬加給/等待期/再認定/提早就業獎助）：
-    # 法條用語生硬，這包勞保局說明才是「怎麼領、領多少」口語問題的答案來源
+    # 失業給付申請實務（核發時間、職訓生活津貼、健保費補助）：法條用語生硬，勞保局的說明好讀。
+    # 只收和 116 年新制相符的頁面，其餘等勞保局更新後再收（見檔頭）
     ("laws/BLI_失業給付與就保給付_彙整.txt",
      "失業給付與就保給付（勞保局彙整）",
      "https://www.bli.gov.tw/0006445.html", "民國115年01月28日更新", "current", "career"),
-    # 投保薪資上下限（115年11級：29,500~45,800）：「失業給付最多能領多少」的計算依據
-    ("laws/BLI_勞保投保薪資分級表_115.txt",
-     "勞工保險投保薪資分級表（115年適用）",
-     "https://www.bli.gov.tw/0005475.html", "民國114年11月21日修正發布", "current", "career"),
+    # 投保薪資上限（12 級，最高 50,600）：「失業給付最多能領多少」的計算依據
+    ("laws/MOL_就業保險投保薪資分級表_116.txt",
+     "就業保險投保薪資分級表",
+     "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032224/ch08/type3/gov82/num19/images/Eg01.pdf",
+     "民國116年01月01日施行", "current", "career"),
 ]
 
 # 租金補貼附表 chunk 的顯示來源：附表一在不動產資訊平台「申請條件」頁（表2），
@@ -142,7 +150,8 @@ LAYOUTS = {
     "laws/MOHW_長照十年計畫3.0_政策總覽.txt": "window",
     "laws/MOHW_長照服務項目與給付_1966.txt": "section",
     "laws/BLI_失業給付與就保給付_彙整.txt": "section",
-    "laws/BLI_勞保投保薪資分級表_115.txt": "section",
+    "laws/MOL_2027年勞動新制_就業保險.txt": "section",
+    "laws/MOL_就業保險投保薪資分級表_116.txt": "section",
 }
 
 # glrs 網頁殼的導覽與頁尾殘渣（「您的瀏覽器不支援JavaScript…」那批）：

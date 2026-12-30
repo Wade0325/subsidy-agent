@@ -1,4 +1,4 @@
-"""失業給付方案測試（數字依 unemployment-v*.yaml：60%、6/9 月、眷屬加給、45,800 上限）。"""
+"""失業給付方案測試（數字依 unemployment-v*.yaml：60%、6/9 月、眷屬加給、50,600 上限）。"""
 
 from __future__ import annotations
 
@@ -51,16 +51,42 @@ def test_dependents_capped_at_two():
     assert r.estimated_amount == 30400
 
 
-def test_salary_capped_at_45800():
-    # 50,000 超過分級表上限 → 以 45,800 計：45,800 × 60% = 27,480
-    r = SCHEME.evaluate(make_profile(avg_insured_salary=50000))
-    assert r.estimated_amount == 27480
+@pytest.mark.parametrize("salary,monthly", [
+    (50600, 30360),  # 剛好到分級表上限：50,600 × 60%
+    (60000, 30360),  # 超過上限也以 50,600 計
+])
+def test_salary_capped_at_50600(salary, monthly):
+    r = SCHEME.evaluate(make_profile(avg_insured_salary=salary))
+    assert r.estimated_amount == monthly
 
 
-def test_salary_floored_at_29500():
-    # 低於下限 → 以 29,500 計
-    r = SCHEME.evaluate(make_profile(avg_insured_salary=20000))
-    assert r.estimated_amount == round(29500 * 0.6)
+@pytest.mark.parametrize("salary", [
+    29967,  # 前 6 個月跨 115、116 年的最低工資：(29,500×4 + 30,900×2) ÷ 6
+    15840,  # 部分工時的投保薪資（分級表備註的較低級距）
+])
+def test_低於第1級不往上拉(salary):
+    """平均月投保薪資低於 116 年第 1 級（30,900 元）是合法的，拉高會把金額算多。"""
+    r = SCHEME.evaluate(make_profile(avg_insured_salary=salary))
+    assert r.estimated_amount == round(salary * 0.6)
+
+
+# ---------- 116 年 1 月 1 日的新制：前 6 個月或投保期間還有一部分在舊制的人 ----------
+
+def test_超過舊上限_提醒前6個月有115年的月份時金額較少():
+    # 115 年的月份上限是 45,800：115 年底以前離職的每月 45,800 × 60% = 27,480
+    r = SCHEME.evaluate(make_profile(avg_insured_salary=60000))
+    assert any("45,800" in w and "27,480" in w for w in r.warnings)
+
+
+def test_超過舊上限_提醒的金額含眷屬加給():
+    # 45,800 × (60% + 10%×2) = 36,640
+    r = SCHEME.evaluate(make_profile(avg_insured_salary=60000, dependents=2))
+    assert any("36,640" in w for w in r.warnings)
+
+
+def test_沒有超過舊上限_金額不受影響_不提醒():
+    r = SCHEME.evaluate(make_profile(avg_insured_salary=45800))
+    assert not any("45,800" in w for w in r.warnings)
 
 
 @pytest.mark.parametrize("age,months", [(44, "6 個月"), (45, "9 個月")])
@@ -85,21 +111,27 @@ def test_missing_salary():
 # ---------- 已填資料足以判定不符 → 直接 ineligible，不列缺欄 ----------
 
 def test_age_below_insured_min_alone_is_ineligible():
-    # 只填 1 歲、其他全空：納保年齡 15-65 已足以判定，不該回 missing_info
+    # 只填 1 歲、其他全空：納保年齡 15 歲以上已足以判定，不該回 missing_info
     r = SCHEME.evaluate(Profile(age=1))
     assert r.status == "ineligible"
-    assert any("15 歲至 65 歲" in reason for reason in r.reasons)
+    assert any("年滿 15 歲以上" in reason for reason in r.reasons)
     assert r.citations  # 附就保法第5條引用
 
 
-@pytest.mark.parametrize("age,ok", [(14, False), (15, True), (65, True), (66, False)])
+@pytest.mark.parametrize("age,ok", [(14, False), (15, True), (65, True), (66, True), (80, True)])
 def test_insured_age_boundary(age, ok):
+    # 116 年 1 月 1 日起沒有年齡上限（就保法第5條）
     r = SCHEME.evaluate(make_profile(age=age))
     assert (r.status == "eligible") is ok
 
 
-def test_over_65_notes_prior_separation_case():
-    # 超過 65：判不符但揭露「65 歲前已離職退保之請領案件以勞保局認定為準」
-    r = SCHEME.evaluate(make_profile(age=70))
-    assert r.status == "ineligible"
-    assert any("勞保局認定" in w for w in r.warnings)
+def test_超過65歲_提醒116年才納保與已領老年給付的人不適用():
+    r = SCHEME.evaluate(make_profile(age=66))
+    assert any("116 年 1 月 1 日" in w and "勞保局認定" in w for w in r.warnings)
+    assert any("老年給付" in w and "養老給付" in w for w in r.warnings)
+    assert any(c.quote == "已領取勞工保險老年給付或公教人員保險養老給付。" for c in r.citations)
+
+
+def test_65歲以下不提醒納保日():
+    r = SCHEME.evaluate(make_profile(age=65))
+    assert not any("老年給付" in w for w in r.warnings)

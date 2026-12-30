@@ -1,7 +1,9 @@
 """就業保險失業給付（career 主題）。
 
-金額算式：min(max(平均月投保薪資, 下限), 上限) × (60% + 10% × min(眷屬數, 2))，
+金額算式：min(平均月投保薪資, 上限) × (60% + 10% × min(眷屬數, 2))，
 最長 6 個月；離職退保時滿 45 歲或領有身心障礙證明者 9 個月。
+平均低於分級表第 1 級時照填的金額算：部分工時與庇護性就業有較低的級距，
+新制施行前的月份第 1 級也比較低，拉高到第 1 級會把金額算多。
 數字全部來自 unemployment-v*.yaml；引句規則同 pioneer.py（勿跨換行）。
 """
 
@@ -15,13 +17,14 @@ from app.schemas.scan_io import SchemeResult
 from app.schemas.scheme_rules import UnemploymentRules
 
 _QUOTES: dict[str, Quote] = {
-    "insured_age": ("就業保險法", "第5條", "年滿十五歲以上，六十五歲以下之下列受僱勞工"),
+    "insured_age": ("就業保險法", "第5條", "年滿十五歲以上之下列受僱勞工"),
+    "pension_received": ("就業保險法", "第5條", "已領取勞工保險老年給付或公教人員保險養老給付。"),
     "eligibility": ("就業保險法", "第11條", "失業給付：被保險人於非自願離職辦理退保當日前三年內，保險年資"),
     "ratio": ("就業保險法", "第16條", "百分之六十按月發給，最長發給六個月"),
     "extended": ("就業保險法", "第16條", "已年滿四十五歲或領有社政主管機關核發之身心障礙證明者"),
     "dependents": ("就業保險法", "第19-1條", "百分之十加給給付或津貼，最多計至百分之二十"),
-    "salary_cap": ("勞工保險投保薪資分級表（115年適用）", "勞工保險投保薪資分級表",
-                   "第11級：月薪資總額 43,901 元以上，月投保薪資 45,800 元。"),
+    "salary_cap": ("就業保險投保薪資分級表", "就業保險投保薪資分級表",
+                   "第12級：月薪資總額 48,201 元至 50,600 元，月投保薪資 50,600 元。"),
 }
 
 
@@ -42,32 +45,27 @@ class UnemploymentScheme:
                 ),
                 FieldSpec(
                     "avg_insured_salary", "平均月投保薪資",
-                    hint="離職前 6 個月平均月投保薪資，約等於月薪（上限 45,800 元）",
+                    hint="離職前 6 個月平均月投保薪資，約等於月薪（上限 50,600 元）",
                 ),
             ]
         return specs
 
     def evaluate(self, profile: Profile) -> SchemeResult:
         rules = load_scheme_rules("unemployment", UnemploymentRules)
-        b = rules.benefit
+        b, previous = rules.benefit, rules.previous
+        starts = previous.replaced_on
+        new_year = starts.year - 1911
         citer = Citer(self.topic, _QUOTES)
         reasons: list[str] = []
         warnings: list[str] = []
 
         # 排除條件先用「已填欄位」跑：足以判定不符就直接回 ineligible，
         # 不再要求其他欄位（如 1 歲幼兒不必先填就業狀態才知道不適用）
-        if profile.age is not None and not (
-            b.insured_age_min <= profile.age <= b.insured_age_max
-        ):
+        if profile.age is not None and profile.age < b.insured_age_min:
             citer.add("insured_age")
             reasons.append(
-                f"就業保險納保對象為年滿 {b.insured_age_min} 歲至 {b.insured_age_max} 歲"
-                f"之受僱勞工（你 {profile.age} 歲）"
+                f"就業保險納保對象為年滿 {b.insured_age_min} 歲以上之受僱勞工（你 {profile.age} 歲）"
             )
-            if profile.age > b.insured_age_max:
-                warnings.append(
-                    f"若屬 {b.insured_age_max} 歲前已離職退保之請領案件，請領資格以勞保局認定為準。"
-                )
         if (
             profile.employment_status is not None
             and profile.employment_status != "involuntary_unemployed"
@@ -100,14 +98,22 @@ class UnemploymentScheme:
         citer.add("eligibility")
         steps: list[CalcStep] = []
 
-        # 投保薪資採計（分級表上下限）
-        salary_used = min(max(profile.avg_insured_salary, b.insured_salary_floor), b.insured_salary_cap)
+        if profile.age > previous.insured_age_max:
+            citer.add("insured_age")
+            citer.add("pension_received")
+            warnings.append(
+                f"超過 {previous.insured_age_max} 歲的人從 {new_year} 年 {starts.month} 月 {starts.day} 日起"
+                "才納入就業保險，"
+                f"在那之前超過 {previous.insured_age_max} 歲的工作期間不算就保年資；"
+                "已領過勞工保險老年給付或公教人員保險養老給付的人不能參加，也就不能請領。以勞保局認定為準。"
+            )
+
+        # 投保薪資採計（分級表上限）
+        salary_used = min(profile.avg_insured_salary, b.insured_salary_cap)
         citer.add("salary_cap")
         note = ""
         if profile.avg_insured_salary > b.insured_salary_cap:
             note = f"（超過分級表上限，以 {b.insured_salary_cap:,} 元計）"
-        elif profile.avg_insured_salary < b.insured_salary_floor:
-            note = f"（低於分級表下限，以 {b.insured_salary_floor:,} 元計）"
         steps.append(
             CalcStep(
                 label="投保薪資採計",
@@ -138,6 +144,15 @@ class UnemploymentScheme:
                     ),
                     source_url=b.source_url,
                 )
+            )
+
+        if salary_used > previous.insured_salary_cap:
+            before = round(previous.insured_salary_cap * ratio_total)
+            warnings.append(
+                f"這是用 {new_year} 年起的投保薪資上限 {b.insured_salary_cap:,} 元算的。給付看離職當月起"
+                f"前 6 個月的平均，{new_year - 1} 年的月份上限是 {previous.insured_salary_cap:,} 元："
+                f"{new_year - 1} 年底以前離職的每月約 {before:,} 元，"
+                f"前 6 個月有一部分在 {new_year - 1} 年的介於兩者之間。"
             )
 
         monthly = round(salary_used * ratio_total)

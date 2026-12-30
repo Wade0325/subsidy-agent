@@ -34,7 +34,7 @@ _TOPIC_SIGNATURES: dict[str, set[str]] = {
     "ltc": {"長照十年計畫3.0 政策總覽", "長期照顧十年計畫3.0核定本", "長期照顧服務法"},
     "career": {
         "產業新尖兵計畫", "失業青年職前訓練獎勵要點", "就業保險法",
-        "失業給付與就保給付（勞保局彙整）", "勞工保險投保薪資分級表（115年適用）",
+        "失業給付與就保給付（勞保局彙整）", "就業保險投保薪資分級表",
     },
 }
 _TOPIC_SCOPE_PHRASES = {
@@ -65,14 +65,23 @@ def test_career主題關鍵數字齊備():
     assert "八千元" in corpus and "九萬六千元" in corpus  # 學習獎勵金（獎勵要點第五點）
     assert "百分之六十" in corpus  # 失業給付 60%（就保法第16條）
     assert "九個月" in corpus  # 45歲以上/身障給付期間（就保法第16條）
-    assert "45,800" in corpus  # 115年投保薪資上限（分級表第11級）
+    assert "50,600" in corpus  # 116年投保薪資上限（分級表第12級）
 
 
-def test_career規則含修法草案警示():
-    """就保法修正草案（等待期7日等）未三讀生效，主題規則須提醒模型勿當現行制度。"""
+def test_就業保險只有116年新制的說法():
+    """新舊規定同時在語料裡，模型會挑到舊的：等待期 14 日、提早就業獎助 50%、投保薪資上限 45,800。"""
+    for c in corpus_chunks("career"):
+        if c.law_name not in {"就業保險法", "就業保險法施行細則", "失業給付與就保給付（勞保局彙整）"}:
+            continue
+        flat = c.text.replace("\n", "")
+        for old in ("十四日內", "14日內", "14天", "第十五日", "第15日", "金額之百分之五十", "給付金額50%", "六十五歲以下"):
+            assert old not in flat, f"《{c.law_name}》{c.ref} 還有舊規定：{old}"
+
+
+def test_career規則不再說新制尚未生效():
     _, career_system = _corpus("career")
     rules = career_system.split("\n\n【法規全文】\n", 1)[0]  # 規則內文本身含「以下【法規全文】…」字樣，須用完整分隔符
-    assert "尚未生效" in rules and "等待期" in rules
+    assert "尚未生效" not in rules and "修正草案" not in rules
 
 
 def test_語料不含舊制來源():
