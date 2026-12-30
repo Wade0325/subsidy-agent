@@ -77,6 +77,11 @@ class Citer:
         if key not in self._keys:
             self._keys.append(key)
 
+    def link(self, key: str) -> str | None:
+        """key 那一句所在的官方網頁：試算步驟的「來源」點開就是依據的那一條。"""
+        chunk = self._find(*self._quotes[key])
+        return chunk.source_url if chunk else None
+
     def build(self) -> list[EstimateCitation]:
         citations: list[EstimateCitation] = []
         for key in self._keys:

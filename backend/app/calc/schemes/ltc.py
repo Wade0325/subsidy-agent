@@ -94,11 +94,12 @@ class LtcScheme:
         monthly = rules.care_monthly[level]
 
         citer.add(f"care_{level}")
+        limits_link = citer.link(f"care_{level}")  # 附表二那一頁同時列出四種額度
         steps.append(
             CalcStep(
                 label="照顧及專業服務額度",
                 detail=f"第 {level} 級每月給付額度 {monthly:,} 元（B、C 碼）",
-                source_url=rules.source_url,
+                source_url=limits_link,
             )
         )
 
@@ -117,7 +118,7 @@ class LtcScheme:
                     f"喘息服務自付 {respite_pct}%"
                     + (f"（額度用滿每月約自付 {monthly * care_pct // 100:,} 元）" if care_pct else "")
                 ),
-                source_url=rules.source_url,
+                source_url=citer.link("copay_table"),
             )
         )
         if cls == 3:
@@ -136,7 +137,7 @@ class LtcScheme:
             CalcStep(
                 label="喘息服務",
                 detail=f"每年額度 {respite:,} 元（G 碼，第 {level} 級適用）",
-                source_url=rules.source_url,
+                source_url=limits_link,
             )
         )
         t = rules.transport_monthly
@@ -147,7 +148,7 @@ class LtcScheme:
                     f"每月 {min(t.values()):,}–{max(t.values()):,} 元，"
                     "依居住地分區（附表三）而定（D 碼）"
                 ),
-                source_url=rules.source_url,
+                source_url=limits_link,
             )
         )
         steps.append(
@@ -158,7 +159,7 @@ class LtcScheme:
                     f"第二組 {rules.assistive_3yr_group2:,} 元"
                     "（115/7/1 起，含居家無障礙上限 2 萬）（E、F 碼）"
                 ),
-                source_url=rules.source_url,
+                source_url=limits_link,
             )
         )
 
@@ -174,7 +175,7 @@ class LtcScheme:
                             f"長照需要等級達 {res.min_level_no_meanstest} 級以上："
                             f"每人每年 {res.level4_up_yearly:,} 元（免排富）"
                         ),
-                        source_url=res.source_url,
+                        source_url=citer.link("residential_l4"),
                     )
                 )
             elif profile.tax_rate_below_20:
@@ -186,7 +187,7 @@ class LtcScheme:
                             f"綜所稅稅率未達 {res.tax_rate_threshold}%："
                             f"每人每年最高 {res.general_yearly:,} 元"
                         ),
-                        source_url=res.source_url,
+                        source_url=citer.link("residential_general"),
                     )
                 )
             else:

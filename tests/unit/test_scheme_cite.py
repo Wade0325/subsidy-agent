@@ -30,6 +30,27 @@ def test_all_quotes_resolve_verbatim(topic, quotes):
         assert c.url and c.law_name and c.ref
 
 
+def test_calculation_steps_open_the_clause_they_rely_on():
+    unemployed = unemployment.UnemploymentScheme().evaluate(
+        Profile(age=50, employment_status="involuntary_unemployed", ei_years=3,
+                avg_insured_salary=40000, dependents=2)
+    )
+    law = "https://laws.mol.gov.tw/FLAW/FLAWDOC01.aspx?id=FL023221&flno="
+    links = {s.label: s.source_url for s in unemployed.steps}
+    assert links["眷屬加給"] == f"{law}19-1"
+    assert links["每月給付"] == links["給付月數"] == f"{law}16"
+
+    young = Profile(age=25, employment_status="involuntary_unemployed", is_daytime_student=False,
+                    pioneer_participated=False, wants_fulltime_training=True)
+    steps = pioneer.PioneerScheme().evaluate(young).steps + pioneer.TrainingRewardScheme().evaluate(young).steps
+    assert {s.label: s.source_url.partition("&flno=")[2] for s in steps} == {
+        "訓練費補助": "8", "自付額": "6", "學習獎勵金": "5", "時數門檻": "4",
+    }
+
+    cared = ltc.LtcScheme().evaluate(Profile(care_level=5, disadvantage="none", uses_residential_care=True))
+    assert cared.steps and all("#" in s.source_url for s in cared.steps), [s.source_url for s in cared.steps]
+
+
 def test_citation_numbering_sequential():
     r = pioneer.PioneerScheme().evaluate(
         Profile(

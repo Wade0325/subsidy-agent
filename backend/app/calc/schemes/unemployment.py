@@ -112,7 +112,7 @@ class UnemploymentScheme:
             CalcStep(
                 label="投保薪資採計",
                 detail=f"平均月投保薪資 {profile.avg_insured_salary:,} 元 → 採計 {salary_used:,} 元{note}",
-                source_url=b.salary_table_source_url,
+                source_url=citer.link("salary_cap"),
             )
         )
 
@@ -136,7 +136,7 @@ class UnemploymentScheme:
                         f"受扶養眷屬 {profile.dependents} 人 → 加給 {b.dependent_bonus * dep:.0%}"
                         f"（每人 {b.dependent_bonus:.0%}，最多計 {b.dependent_max} 人）"
                     ),
-                    source_url=b.source_url,
+                    source_url=citer.link("dependents"),
                 )
             )
 
@@ -145,7 +145,7 @@ class UnemploymentScheme:
             CalcStep(
                 label="每月給付",
                 detail=f"{salary_used:,} × {ratio_total:.0%} = 每月約 {monthly:,} 元",
-                source_url=b.source_url,
+                source_url=citer.link("ratio"),
             )
         )
 
@@ -162,11 +162,11 @@ class UnemploymentScheme:
             if profile.age < b.extended_age:
                 warnings.append("身心障礙延長給付（9 個月）以領有身心障礙證明為準，社會弱勢身分僅供推估。")
             steps.append(
-                CalcStep(label="給付月數", detail=f"{why} → 最長 {months} 個月", source_url=b.source_url)
+                CalcStep(label="給付月數", detail=f"{why} → 最長 {months} 個月", source_url=citer.link("extended"))
             )
         else:
             steps.append(
-                CalcStep(label="給付月數", detail=f"最長 {months} 個月", source_url=b.source_url)
+                CalcStep(label="給付月數", detail=f"最長 {months} 個月", source_url=citer.link("ratio"))
             )
 
         # 相關給付（僅說明，不進資格判定）
