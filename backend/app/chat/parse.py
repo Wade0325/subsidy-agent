@@ -81,6 +81,10 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/MOHW_住宿式服務機構使用者補助方案_115.txt",
      "住宿式服務機構使用者補助方案", "https://1966.gov.tw/LTC/cp-6457-69925-207.html",
      "民國115年08月28日核定", "current", "ltc"),
+    # 方案沒有寫 115 年度的實際申請期限（拾貳：另行函知），日期在問答集
+    ("laws/MOHW_住宿式服務機構使用者補助方案_問答集節選.txt",
+     "住宿式服務機構使用者補助方案問答集", "https://1966.gov.tw/LTC/cp-6457-69925-207.html",
+     "民國115年10月19日", "current", "ltc"),
     # 各長照等級額度、照顧組合單價（含輔具 E 碼）、部分負擔比率：單項金額問題的來源
     ("laws/L0070059_長照給付辦法附表.txt",
      "長期照顧服務申請及給付辦法附表",
@@ -147,6 +151,7 @@ LAYOUTS = {
     "laws/MOHW_長照十年計畫3.0_政策總覽.txt": "window",
     "laws/MOHW_長照服務項目與給付_1966.txt": "section",
     "laws/MOHW_住宿式服務機構使用者補助方案_115.txt": "section",
+    "laws/MOHW_住宿式服務機構使用者補助方案_問答集節選.txt": "section",
     "laws/BLI_失業給付與就保給付_彙整.txt": "section",
     "laws/BLI_勞保投保薪資分級表_115.txt": "section",
 }

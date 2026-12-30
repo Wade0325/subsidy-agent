@@ -165,6 +165,16 @@ laws:
     note: 取代 114 年以前每年最高 6 萬元／12 萬元、有所得稅率門檻的舊制。節選肆至捌與拾貳；補助金額表是合併儲存格，
       逐列轉寫，其餘文字和 PDF 逐字比對過（5,885 字相同）
     role: 住宿式機構補助的資格、每月金額、同月不得重複的補助與申請期限
+  - name: 住宿式服務機構使用者補助方案問答集（民眾版，節選 Q28、Q37）
+    file: laws/MOHW_住宿式服務機構使用者補助方案_問答集節選.txt
+    authority: 衛生福利部
+    source_url: "https://1966.gov.tw/LTC/cp-6457-69925-207.html"
+    download_url: "https://www.mohw.gov.tw/dl-102600-e2676cd5-c570-41fd-8f29-0e1921ca8efe.html"
+    revised: 民國115年10月19日
+    fetched: 2026-12-30
+    status: current
+    note: 方案拾貳寫 115 年度的時程另外函知地方政府，實際日期（9 月 14 日起受理，12 月 16 日截止）在這兩題
+    role: 住宿式機構補助 115 年度的申請期限
   - name: 長期照顧服務申請及給付辦法 附表二/四/四之一/五
     file: laws/L0070059_長照給付辦法附表.txt
     authority: 衛生福利部

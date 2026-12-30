@@ -72,6 +72,7 @@ def test_residential_from_level_4_is_15000_a_month():
     assert (r.estimated_amount, r.amount_unit) == (15000, "每月最高")
     step = next(s for s in r.steps if s.label == "住宿式機構補助")
     assert "180,000" in step.detail and "自付" in step.detail
+    assert "一半以上" in step.detail  # 原文是二分之一以上，見對帳測試 test_residential_conditions
 
 
 @pytest.mark.parametrize("basis,amount", [("disability_moderate", 15000), ("resident_before_112", 5000)])
@@ -124,6 +125,22 @@ def test_residential_and_home_care_cannot_be_used_in_the_same_month():
     assert any("不能再用居家" in w for w in r.warnings)
     assert any("不得使用前開辦法之服務" in c.quote for c in r.citations)
     assert not any("不能再用居家" in w for w in SCHEME.evaluate(make_profile(care_level=5)).warnings)
+
+
+def test_residential_names_everyone_who_cannot_apply():
+    # 方案伍、六(一)：同一個月有這五種情形之一就不得申請，只寫一種會讓其他四種人以為能領
+    r = SCHEME.evaluate(make_profile(care_level=5, uses_residential_care=True))
+    warning = next(w for w in r.warnings if "不能申請" in w)
+    for who in ("身心障礙者住宿式照顧費用補助", "公費安置", "榮民之家", "護理之家", "其他中央"):
+        assert who in warning, who
+    assert any("不得申請本方案之住宿式服務機構使用者補助" in c.quote for c in r.citations)
+
+
+def test_residential_deadline_says_115_is_the_same_day():
+    # 方案拾貳說 115 年度的時程另外函知；問答集 Q28 寫的也是 12 月 16 日
+    r = SCHEME.evaluate(make_profile(care_level=5, uses_residential_care=True))
+    assert any("12 月 16 日" in w and "115 年度" in w for w in r.warnings)
+    assert any("問答集" in c.law_name for c in r.citations)
 
 
 def test_existing_resident_is_told_when_the_amount_goes_up():

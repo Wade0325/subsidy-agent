@@ -18,6 +18,7 @@ TABLES_TXT = (LAWS / "L0070059_長照給付辦法附表.txt").read_text(encoding
 MAIN_TXT = (LAWS / "L0070059_長照給付辦法_本文節選.txt").read_text(encoding="utf-8")
 T1966_TXT = (LAWS / "MOHW_長照服務項目與給付_1966.txt").read_text(encoding="utf-8")
 RESIDENTIAL_TXT = (LAWS / "MOHW_住宿式服務機構使用者補助方案_115.txt").read_text(encoding="utf-8")
+RESIDENTIAL_QA_TXT = (LAWS / "MOHW_住宿式服務機構使用者補助方案_問答集節選.txt").read_text(encoding="utf-8")
 
 RULES = load_scheme_rules("ltc", LtcRules)
 
@@ -144,6 +145,8 @@ def test_residential_conditions():
     assert f"1.經評估長照需要等級達 {res.min_level} 級以上、2.持有身心障礙證明中度以上；" in severe
     assert f"資格認定條件：{res.existing_resident_before}前(不含)已實際入住機構" in existing
     assert f"未經評估或經評估未達 {res.min_level} 級者" in existing
+    for row in (severe, existing):  # 卡片寫「當月住滿一半以上的日數才算一個月」
+        assert "當月入住日數達當月日曆天數 1/2 以上者，認列 1 個月" in row
 
 
 def test_residential_monthly_and_yearly_max_on_the_1966_page():
@@ -155,4 +158,23 @@ def test_residential_monthly_and_yearly_max_on_the_1966_page():
 
 
 def test_residential_application_deadline():
-    assert f"申請受理期限至當年度 {RULES.residential.apply_until}止。" in RESIDENTIAL_TXT
+    until = RULES.residential.apply_until
+    assert f"申請受理期限至當年度 {until}止。" in RESIDENTIAL_TXT
+    # 方案拾貳：115 年度的時程和方案寫的不同，另外函知。實際日期在問答集
+    assert f"第二階段申請期限前，即 {until}前提出申請" in RESIDENTIAL_QA_TXT
+
+
+def test_residential_excluded_groups():
+    """卡片逐項寫出不得申請的情形；原文多一項、少一項時，提醒要跟著改。"""
+    text = RESIDENTIAL_TXT.split("不得申請本方案之住宿式服務機構使用者補助：\n")[1].split("\n(二)")[0]
+    listed = [
+        "領取身心障礙者住宿式照顧費用補助者",
+        "領有中低收入失能老人機構公費安置費補助者",
+        "榮民之家之安養床、失能養護床公費及失智養護床公費使用者",
+        "醫療機構附設護理之家收住之公務預算補助住民",
+        "已領取其他中央政府公告辦理之同性質住宿式補助者",
+    ]
+    items = text.splitlines()
+    assert len(items) == len(listed)
+    for item, who in zip(items, listed, strict=True):
+        assert item.endswith(f"{who}。")
