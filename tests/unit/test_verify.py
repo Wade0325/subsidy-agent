@@ -172,6 +172,28 @@ def test_正確引述法規數字不得誤擋(answer):
     assert ungrounded_amounts(answer, LAW_SOURCES) == []
 
 
+# 產業新尖兵問答集的原文：號碼後面直接接「分機」
+_PHONES = ["(3)中彰投分署：(04)2222-2700分機313、320", "(4)雲嘉南分署：(06)698-5945分機1523、1525"]
+
+
+@pytest.mark.parametrize("answer", [
+    "中彰投分署：(04)2222-2700分機313、320。",
+    "中彰投分署：(04)2222-2700 分機 313、320。",
+    "中彰投分署：**(04)2222-2700** 分機 313、320。",
+    "| 雲嘉南分署 | (06)698-5945 | 分機 1523、1525 |",
+])
+def test_有出處的電話不得當成捏造的金額刪掉(answer):
+    assert _run([answer], _PHONES) == answer
+
+
+def test_抄錯一碼的電話要擋下():
+    assert ungrounded_amounts("中彰投分署：(04)2222-2701 分機 313。", _PHONES) == ["2701"]
+
+
+def test_分鐘仍然不當成金額():
+    assert ungrounded_amounts("訓練 1200分鐘。", ["沒有提到時間"]) == []
+
+
 def test_整段無句號時不會全滅():
     """回歸：整段當一句，一個壞數字會讓正確的法規引述一起消失。"""
     from app.chat.verify import stream_grounded
