@@ -110,12 +110,19 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     ("laws/MOL_2027年勞動新制_就業保險.txt",
      "2027年勞動新制（勞動部新聞稿）",
      "https://www.mol.gov.tw/1607/1632/1633/102791/post", "民國115年12月23日", "current", "career"),
+    # 65 歲上限刪掉之後，已經領勞保老年給付的人還是不能參加：只看新聞稿會以為超過 65 歲都可以
+    ("laws/MOL_就業保險法修法問答_1151118.txt",
+     "就業保險法修法問答（勞動部）",
+     "https://www.mol.gov.tw/media/pvoj102c/"
+     "%E5%B0%B1%E6%A5%AD%E4%BF%9D%E9%9A%AA%E6%B3%95%E9%83%A8%E5%88%86"
+     "%E6%A2%9D%E6%96%87%E4%BF%AE%E6%AD%A3%E6%96%B0%E5%88%B6q-a.pdf",
+     "民國115年11月18日", "current", "career"),
     ("laws/FL055770_就業保險延長失業給付實施辦法.txt",
      "就業保險延長失業給付實施辦法", MOL + "FL055770", "民國99年09月10日", "current", "career"),
     ("laws/FL022803_就業促進津貼實施辦法.txt",
      "就業促進津貼實施辦法", MOL + "FL022803", "民國114年09月01日", "current", "career"),
     # 失業給付申請實務（核發時間、職訓生活津貼、健保費補助）：法條用語生硬，勞保局的說明好讀。
-    # 只收和 116 年新制相符的頁面，其餘等勞保局更新後再收（見檔頭）
+    # 只收和 116 年新制相同的內容，其餘等勞保局更新後再收（見檔頭）
     ("laws/BLI_失業給付與就保給付_彙整.txt",
      "失業給付與就保給付（勞保局彙整）",
      "https://www.bli.gov.tw/0006445.html", "民國115年01月28日更新", "current", "career"),
@@ -151,6 +158,7 @@ LAYOUTS = {
     "laws/MOHW_長照服務項目與給付_1966.txt": "section",
     "laws/BLI_失業給付與就保給付_彙整.txt": "section",
     "laws/MOL_2027年勞動新制_就業保險.txt": "section",
+    "laws/MOL_就業保險法修法問答_1151118.txt": "section",
     "laws/MOL_就業保險投保薪資分級表_116.txt": "section",
 }
 

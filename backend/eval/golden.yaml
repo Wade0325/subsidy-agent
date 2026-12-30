@@ -137,7 +137,22 @@ cases:
     kind: retrieval
     topic: career
     question: 就業保險的投保薪資上限是多少？
-    expect_refs: ["就業保險投保薪資分級表|就業保險投保薪資分級表"]
+    expect_refs: ["就業保險投保薪資分級表|就業保險投保薪資分級表（失業給付每月金額按月投保薪資計算）"]
+
+  # 要同時找到上限（分級表）和眷屬加給，少一個就會答成「沒有上限」或漏掉 20%
+  - id: career-benefit-max
+    kind: retrieval
+    topic: career
+    question: 失業給付一個月最多可以領多少？
+    expect_refs:
+      - "就業保險投保薪資分級表|就業保險投保薪資分級表（失業給付每月金額按月投保薪資計算）"
+      - "失業給付與就保給付（勞保局彙整）|失業給付：眷屬加給與給付期間（節選）"
+
+  - id: career-pension-received
+    kind: retrieval
+    topic: career
+    question: 我 67 歲，已經領過勞保老年給付，被資遣可以領失業給付嗎？
+    expect_refs: ["就業保險法修法問答（勞動部）|*"]
 
   - id: career-early-reemployment
     kind: retrieval
