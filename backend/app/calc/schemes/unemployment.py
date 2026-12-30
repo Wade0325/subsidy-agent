@@ -22,6 +22,8 @@ _QUOTES: dict[str, Quote] = {
     "dependents": ("就業保險法", "第19-1條", "百分之十加給給付或津貼，最多計至百分之二十"),
     "salary_cap": ("勞工保險投保薪資分級表（115年適用）", "勞工保險投保薪資分級表",
                    "第11級：月薪資總額 43,901 元以上，月投保薪資 45,800 元。"),
+    "training_allowance": ("就業保險法", "第19條", "前六個月平均月投保薪資百分之六十發給職業訓練生活"),
+    "early_reemployment": ("就業保險法", "第18條", "之失業給付金額之百分之五十，一次發給提早就業獎助津貼。"),
 }
 
 
@@ -102,7 +104,6 @@ class UnemploymentScheme:
 
         # 投保薪資採計（分級表上下限）
         salary_used = min(max(profile.avg_insured_salary, b.insured_salary_floor), b.insured_salary_cap)
-        citer.add("salary_cap")
         note = ""
         if profile.avg_insured_salary > b.insured_salary_cap:
             note = f"（超過分級表上限，以 {b.insured_salary_cap:,} 元計）"
@@ -112,7 +113,7 @@ class UnemploymentScheme:
             CalcStep(
                 label="投保薪資採計",
                 detail=f"平均月投保薪資 {profile.avg_insured_salary:,} 元 → 採計 {salary_used:,} 元{note}",
-                source_url=citer.link("salary_cap"),
+                source_url=citer.cite("salary_cap"),
             )
         )
 
@@ -128,7 +129,6 @@ class UnemploymentScheme:
             dep = min(profile.dependents, b.dependent_max)
         ratio_total = b.ratio + b.dependent_bonus * dep
         if dep > 0:
-            citer.add("dependents")
             steps.append(
                 CalcStep(
                     label="眷屬加給",
@@ -136,7 +136,7 @@ class UnemploymentScheme:
                         f"受扶養眷屬 {profile.dependents} 人 → 加給 {b.dependent_bonus * dep:.0%}"
                         f"（每人 {b.dependent_bonus:.0%}，最多計 {b.dependent_max} 人）"
                     ),
-                    source_url=citer.link("dependents"),
+                    source_url=citer.cite("dependents"),
                 )
             )
 
@@ -145,7 +145,7 @@ class UnemploymentScheme:
             CalcStep(
                 label="每月給付",
                 detail=f"{salary_used:,} × {ratio_total:.0%} = 每月約 {monthly:,} 元",
-                source_url=citer.link("ratio"),
+                source_url=citer.cite("ratio"),
             )
         )
 
@@ -153,7 +153,6 @@ class UnemploymentScheme:
         extended = profile.age >= b.extended_age or bool(profile.social_disadvantage)
         months = b.months_extended if extended else b.months_default
         if extended:
-            citer.add("extended")
             why = (
                 f"離職退保時已滿 {b.extended_age} 歲"
                 if profile.age >= b.extended_age
@@ -162,27 +161,33 @@ class UnemploymentScheme:
             if profile.age < b.extended_age:
                 warnings.append("身心障礙延長給付（9 個月）以領有身心障礙證明為準，社會弱勢身分僅供推估。")
             steps.append(
-                CalcStep(label="給付月數", detail=f"{why} → 最長 {months} 個月", source_url=citer.link("extended"))
+                CalcStep(label="給付月數", detail=f"{why} → 最長 {months} 個月", source_url=citer.cite("extended"))
             )
         else:
             steps.append(
-                CalcStep(label="給付月數", detail=f"最長 {months} 個月", source_url=citer.link("ratio"))
+                CalcStep(label="給付月數", detail=f"最長 {months} 個月", source_url=citer.cite("ratio"))
             )
 
         # 相關給付（僅說明，不進資格判定）
         rel = rules.related
-        steps.append(
+        steps += [
             CalcStep(
                 label="相關給付",
                 detail=(
                     f"參加全日制職訓可改領職業訓練生活津貼（同為投保薪資 "
-                    f"{rel.training_allowance_ratio:.0%}、最長 {rel.training_allowance_months} 個月）；"
+                    f"{rel.training_allowance_ratio:.0%}、最長 {rel.training_allowance_months} 個月）"
+                ),
+                source_url=citer.cite("training_allowance"),
+            ),
+            CalcStep(
+                label="相關給付",
+                detail=(
                     f"提前找到工作並參加就保滿 3 個月，可領尚未請領餘額 "
                     f"{rel.early_reemployment_ratio:.0%} 之提早就業獎助津貼"
                 ),
-                source_url=rel.source_url,
-            )
-        )
+                source_url=citer.cite("early_reemployment"),
+            ),
+        ]
 
         return SchemeResult(
             scheme_id=self.id, name=self.name, topic=self.topic,

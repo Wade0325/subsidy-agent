@@ -93,8 +93,7 @@ class LtcScheme:
         warnings: list[str] = []
         monthly = rules.care_monthly[level]
 
-        citer.add(f"care_{level}")
-        limits_link = citer.link(f"care_{level}")  # 附表二那一頁同時列出四種額度
+        limits_link = citer.cite(f"care_{level}")  # 附表二那一頁同時列出四種額度
         steps.append(
             CalcStep(
                 label="照顧及專業服務額度",
@@ -118,7 +117,7 @@ class LtcScheme:
                     f"喘息服務自付 {respite_pct}%"
                     + (f"（額度用滿每月約自付 {monthly * care_pct // 100:,} 元）" if care_pct else "")
                 ),
-                source_url=citer.link("copay_table"),
+                source_url=citer.cite("copay_table"),
             )
         )
         if cls == 3:
@@ -167,7 +166,6 @@ class LtcScheme:
         if profile.uses_residential_care:
             res = rules.residential
             if level >= res.min_level_no_meanstest:
-                citer.add("residential_l4")
                 steps.append(
                     CalcStep(
                         label="住宿式機構補助",
@@ -175,11 +173,10 @@ class LtcScheme:
                             f"長照需要等級達 {res.min_level_no_meanstest} 級以上："
                             f"每人每年 {res.level4_up_yearly:,} 元（免排富）"
                         ),
-                        source_url=citer.link("residential_l4"),
+                        source_url=citer.cite("residential_l4"),
                     )
                 )
             elif profile.tax_rate_below_20:
-                citer.add("residential_general")
                 steps.append(
                     CalcStep(
                         label="住宿式機構補助",
@@ -187,7 +184,7 @@ class LtcScheme:
                             f"綜所稅稅率未達 {res.tax_rate_threshold}%："
                             f"每人每年最高 {res.general_yearly:,} 元"
                         ),
-                        source_url=citer.link("residential_general"),
+                        source_url=citer.cite("residential_general"),
                     )
                 )
             else:

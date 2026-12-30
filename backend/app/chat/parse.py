@@ -528,11 +528,12 @@ def _merge_tiny(pieces: list[Piece]) -> list[Piece]:
     for p in pieces:
         prev = merged[-1] if merged else None
         if prev and len(p.body) < MIN_CHUNK_CHARS and p.group == prev.group:
-            # 前言通常只有法規名稱：短的第一點併進來時，改用第一點的 ref
+            # 前言通常只有法規名稱：短的第一點併進來時，改用第一點的 ref。
+            # 併成範圍時不留點次：單一點的網頁看不到後面幾點，要開整部法規的頁面
             preface = prev.ref == "前言"
             merged[-1] = replace(
                 prev, ref=p.ref if preface else _range_ref(prev.ref, p.ref),
-                body=prev.body + "\n" + p.body, no=p.no if preface else prev.no,
+                body=prev.body + "\n" + p.body, no=p.no if preface else "",
             )
         else:
             merged.append(p)

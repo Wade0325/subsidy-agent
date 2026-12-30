@@ -69,7 +69,9 @@ def test_every_article_and_point_in_the_corpus_opens_at_itself():
             continue
         where = f"《{c.law_name}》{c.ref}"
         assert c.source_url not in whole, f"{where} 只開到整部法規"
-        if phrase := _jump(c.source_url):
+        phrase = _jump(c.source_url)
+        assert phrase or "至" not in c.ref, f"{where} 是好幾點併成一段，單一點的網頁看不到後面幾點"
+        if phrase:
             assert phrase in c.text, f"{where} 會跳到別條"
             assert 1 in {t.count(phrase) for t in texts[c.law_name]}, f"{where} 的「{phrase}」不只一處"
         article = f"{c.law_name} {c.ref.partition('·')[0]}"  # 太長的條文切成「第4條·1」「第4條·2」，開同一頁
