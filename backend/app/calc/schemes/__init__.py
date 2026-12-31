@@ -15,3 +15,6 @@ ALL_SCHEMES: list[Scheme] = [
     UnemploymentScheme(),
     LtcScheme(),
 ]
+
+# 補助健檢算得出來的項目。問答請人改用健檢時照這份清單講，算不出來的才不會也叫人去填
+SCAN_SCOPE = "、".join(scheme.name for scheme in ALL_SCHEMES)
