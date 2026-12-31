@@ -250,6 +250,7 @@ def test_個案化判定要被攔下(answer):
         "- **第二級**：非屬第一級及第三級條件者[1.4]",
         "| 第二級 | 非屬第一級及第三級條件者 |",
         "第二級則是非屬第一級及第三級條件者。",
+        "- **第二級**：「非屬第一級及第三級條件者」。",
         "被照顧者屬長照需要等級第 2 級至第 8 級，就可以申請。",
         "經評估屬長照需要等級第 2 級至第 8 級者，可以申請。",
     ],
@@ -275,18 +276,19 @@ def test_條文照抄出來一個字都不會少(topic):
 
 
 @pytest.mark.parametrize(
-    ("answer", "verdict"),
+    ("kept", "verdict", "rest"),
     [
-        ("您的家庭成員二人且無弱勢身分，非屬第一級及第三級條件者。", "非屬第一級"),
-        ("您母親經照管中心評估後，屬長照需要等級第 2 級至第 8 級，可以申請長照服務。", "屬長照需要等級"),
+        ("您的家庭成員二人且無弱勢身分，", "非屬第一級及第三級條件者。", ""),
+        ("您母親經照管中心評估後，", "屬長照需要等級第 2 級至第 8 級，", "可以申請長照服務。"),
+        ("長照需要等級第 2 級至第 8 級者可以申請，", "令堂屬於第 3 級。", ""),
+        ("第二級是非屬第一級及第三級條件者，", "令堂屬於第二級。", ""),
     ],
 )
-def test_判定寫在後半句也要丟掉(answer, verdict):
-    """整句有「您」會被擋下，改看子句時後半句已經沒有「您」，寫法又和條文很像，不能因此放行。"""
+def test_同一句裡只丟掉判定的那一段(kept, verdict, rest):
+    """判定可能寫得很像條文，也可能接在條文後面：條文與其他部分留著，判定的那一段要丟掉。"""
     from app.chat.verify import SUPPRESSED_NOTE, stream_grounded
-    out = "".join(stream_grounded(iter([answer]), [answer]))
-    assert verdict not in out
-    assert SUPPRESSED_NOTE in out
+    answer = kept + verdict + rest
+    assert "".join(stream_grounded(iter([answer]), [answer])) == kept + rest + SUPPRESSED_NOTE
 
 
 def test_串流會丟掉個案化判定的句子():

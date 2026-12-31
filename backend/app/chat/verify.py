@@ -208,21 +208,24 @@ def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
 # 視窗刻意放寬到整句：判定動詞與被判定的名詞之間可以隔很遠（「您符合單身青年
 # （1.2倍加碼）及板橋區第二級上限（4,000元）資格。」）。
 _S = r"[^。！？\n]*?"
+_THIRD_PERSON = re.compile(rf"(屬於?|列為){_S}第?[一二三1-3]\s*級")
 _CASE_SPECIFIC = [
     re.compile(rf"(你|您|妳){_S}(屬|是|為|符合|適用|列入){_S}第?[一二三1-3]\s*級"),
-    re.compile(rf"(屬於?|列為){_S}第?[一二三1-3]\s*級"),
+    _THIRD_PERSON,
     re.compile(rf"(你|您|妳){_S}(符合|不符合|具備|不具備|滿足){_S}(資格|條件|身分)"),
     re.compile(rf"(你|您|妳){_S}(適用|可獲|可乘|享有){_S}倍"),
     re.compile(rf"(你|您|妳){_S}(可領|能領|可獲得|可申請到|每月可)"),
 ]
 # 「規則說明」語氣的豁免：條文本身就長這樣（「第三級：家庭成員一人…」），
 # 不能因為出現「第三級」三個字就把整份說明砍掉。
-_RULE_STATEMENT = re.compile(
-    r"第[一二三1-3]\s*級[：:，,]|級距|條件如下|依附表|附表[一二三四五六]"
-    # 附表四用另外兩級定義第二級。要以級別開頭才算：「30歲已婚，非屬第一級…」是在判定個案
-    r"|^[-*|\s\d.]*第[一二三1-3]\s*級[*\s]*(?:[：:|（(]|則?(?:是指|是|為|指))[*\s]*非屬"
-    # 長照用一段等級當條件。要講的是一群人才算：「令堂屬…第 2 級至第 8 級」是在判定個案
-    r"|被照顧者屬[^。！？\n]*?級至|級至第?\s*[1-8]\s*級(?:者|的人|時)"
+_RULE_STATEMENT = re.compile(r"第[一二三1-3]\s*級[：:，,]|級距|條件如下|依附表|附表[一二三四五六]")
+
+# 條文裡有兩種寫法長得像判定：附表四用另外兩級定義第二級；長照用一段等級當條件，講的是一群人。
+# 只遮掉那幾個字再檢查，不豁免整句：同一句後面接著判定某個人時照樣要擋。
+_RULE_WORDING = re.compile(
+    r"^[-*|\s\d.]*第[一二三1-3]\s*級[*\s]*(?:[：:|（(]|則?(?:是指|是|為|指))[*\s「]*非屬"
+    r"|被照顧者屬[^，；、。！？\n]*?級至"
+    r"|級至第?\s*[1-8]\s*級(?:者|的人|時)"
 )
 
 # 「拒絕判定」的語氣要豁免：「無法直接判定您可領金額」正是我們希望模型講的話，
@@ -242,9 +245,10 @@ def case_specific_claims(text: str) -> list[str]:
         return []
     found = []
     for pattern in _CASE_SPECIFIC:
-        m = pattern.search(text)
+        target = _RULE_WORDING.sub("…", text) if pattern is _THIRD_PERSON else text
+        m = pattern.search(target)
         # 命中位置之前若出現「無法判定…」這類拒絕語氣，視為免責句而非判定
-        if m and not _REFUSAL.search(text[: m.end()]):
+        if m and not _REFUSAL.search(target[: m.end()]):
             found.append(m.group(0))
     return found
 
