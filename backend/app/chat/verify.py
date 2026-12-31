@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass
 
 from app import logs
-from app.calc.schemes import SCAN_SCOPE
+from app.calc.schemes import QUESTIONNAIRE_SCOPE, SCAN_SCOPE
 
 logger = logging.getLogger("rent.verify")
 
@@ -210,15 +210,20 @@ def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
 _S = r"[^。！？\n]*?"
 _CASE_SPECIFIC = [
     re.compile(rf"(你|您|妳){_S}(屬|是|為|符合|適用|列入){_S}第?[一二三1-3]\s*級"),
-    # 「非屬第一級…條件者」與「屬第二級至第八級」是條文的寫法
-    re.compile(rf"(?<!非)(屬於?|列為){_S}第?[一二三1-3]\s*級(?!至)"),
+    re.compile(rf"(屬於?|列為){_S}第?[一二三1-3]\s*級"),
     re.compile(rf"(你|您|妳){_S}(符合|不符合|具備|不具備|滿足){_S}(資格|條件|身分)"),
     re.compile(rf"(你|您|妳){_S}(適用|可獲|可乘|享有){_S}倍"),
     re.compile(rf"(你|您|妳){_S}(可領|能領|可獲得|可申請到|每月可)"),
 ]
 # 「規則說明」語氣的豁免：條文本身就長這樣（「第三級：家庭成員一人…」），
 # 不能因為出現「第三級」三個字就把整份說明砍掉。
-_RULE_STATEMENT = re.compile(r"第[一二三1-3]\s*級[：:，,]|級距|條件如下|依附表|附表[一二三四五六]")
+_RULE_STATEMENT = re.compile(
+    r"第[一二三1-3]\s*級[：:，,]|級距|條件如下|依附表|附表[一二三四五六]"
+    # 附表四用另外兩級定義第二級。要以級別開頭才算：「30歲已婚，非屬第一級…」是在判定個案
+    r"|^[-*|\s\d.]*第[一二三1-3]\s*級[*\s]*(?:[：:|（(]|則?(?:是指|是|為|指))[*\s]*非屬"
+    # 長照用一段等級當條件。要講的是一群人才算：「令堂屬…第 2 級至第 8 級」是在判定個案
+    r"|被照顧者屬[^。！？\n]*?級至|級至第?\s*[1-8]\s*級(?:者|的人|時)"
+)
 
 # 「拒絕判定」的語氣要豁免：「無法直接判定您可領金額」正是我們希望模型講的話，
 # 卻含有「您可領」。注意這指的是「拒絕做判定」，不是「判定為否定」——
@@ -251,7 +256,7 @@ _CLAUSE_SPLIT = re.compile(r"(?<=[，；、])")
 
 # 每個主題共用同一段說明，所以要講清楚哪個工具算得出哪幾項
 _TOOLS_HINT = (
-    "要知道自己的結果，租金補貼可以用試算問卷；"
+    f"要知道自己的結果，{QUESTIONNAIRE_SCOPE}可以用試算問卷；"
     f"「補助健檢」可以一次看這幾項：{SCAN_SCOPE}。其他項目請洽主管機關。"
 )
 SUPPRESSED_NOTE = (

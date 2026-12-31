@@ -225,6 +225,8 @@ def test_說明只叫人去用算得出來的工具():
         "您符合申請資格。",
         "你每月可領補貼。",
         "您非屬第一級。",
+        "30歲已婚、無弱勢身分，非屬第一級及第三級條件者。",
+        "令堂屬長照需要等級第 2 級至第 8 級。",
     ],
 )
 def test_個案化判定要被攔下(answer):
@@ -247,7 +249,9 @@ def test_個案化判定要被攔下(answer):
         "依附表四，各縣市上限分為三級。",
         "- **第二級**：非屬第一級及第三級條件者[1.4]",
         "| 第二級 | 非屬第一級及第三級條件者 |",
+        "第二級則是非屬第一級及第三級條件者。",
         "被照顧者屬長照需要等級第 2 級至第 8 級，就可以申請。",
+        "經評估屬長照需要等級第 2 級至第 8 級者，可以申請。",
     ],
 )
 def test_純規則說明不得誤擋(answer):
@@ -268,6 +272,21 @@ def test_條文照抄出來一個字都不會少(topic):
             if "".join(stream_grounded(iter([text]), [text])) != text:
                 lost.append(f"{chunk.law_name}・{chunk.ref}")
     assert lost == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "verdict"),
+    [
+        ("您的家庭成員二人且無弱勢身分，非屬第一級及第三級條件者。", "非屬第一級"),
+        ("您母親經照管中心評估後，屬長照需要等級第 2 級至第 8 級，可以申請長照服務。", "屬長照需要等級"),
+    ],
+)
+def test_判定寫在後半句也要丟掉(answer, verdict):
+    """整句有「您」會被擋下，改看子句時後半句已經沒有「您」，寫法又和條文很像，不能因此放行。"""
+    from app.chat.verify import SUPPRESSED_NOTE, stream_grounded
+    out = "".join(stream_grounded(iter([answer]), [answer]))
+    assert verdict not in out
+    assert SUPPRESSED_NOTE in out
 
 
 def test_串流會丟掉個案化判定的句子():
