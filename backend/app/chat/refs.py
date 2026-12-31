@@ -12,7 +12,7 @@ import re
 # (條／點／附表, 號, 之幾)：「第19條之1」是 ("條", 19, 1)，「附表四」是 ("附表", 4, 0)
 Ref = tuple[str, int, int]
 
-_NUM = r"[\d〇零一二三四五六七八九十百千]+"
+_NUM = r"[\d〇○零一二三四五六七八九十百千]+"
 
 # 只認「整行就是條號」的標題：內文提到「依第 18 條規定」不能被當成條文開頭
 # （勞保局彙整檔曾因此整份被切成「第18條·1、第18條·2…」）
@@ -28,19 +28,19 @@ _REF = re.compile(
 )
 _RANGE = re.compile(r"[條點]至第")
 
-_CN_DIGIT = {"〇": 0, "零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+_CN_DIGIT = {"〇": 0, "○": 0, "零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
              "六": 6, "七": 7, "八": 8, "九": 9}
 _CN_UNIT = {"十": 10, "百": 100, "千": 1000}
 
 
 def cn_int(text: str) -> int:
-    """條號數字轉整數：「二十三」→ 23；阿拉伯數字原樣轉換。"""
+    """條號數字轉整數：「二十三」→ 23，逐位寫的「四二五」→ 425；阿拉伯數字原樣轉換。"""
     if text.isdigit():
         return int(text)
     total, current = 0, 0
     for ch in text:
         if ch in _CN_DIGIT:
-            current = _CN_DIGIT[ch]
+            current = current * 10 + _CN_DIGIT[ch]
         elif ch in _CN_UNIT:
             total += (current or 1) * _CN_UNIT[ch]
             current = 0

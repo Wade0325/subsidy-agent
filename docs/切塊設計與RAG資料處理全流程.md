@@ -322,7 +322,7 @@ flowchart TD
 資料取得分三種管道，選擇全由「合規」與「數字精確度」決定：
 
 - **程式爬取**（`ingest/crawl.py`）：內政部主管法規共用系統（glrs.moi.gov.tw）
-  可爬，7 部租屋法規以 `LawContent.aspx?id=` 抓 HTML 存檔，同時擷取「公發布日／
+  可爬，8 部租屋法規以 `LawContent.aspx?id=` 抓 HTML 存檔，同時擷取「公發布日／
   修正日期」供版本核對。勞動部法規改抓 laws.mol.gov.tw——因為法務部全國法規
   資料庫（law.moj.gov.tw）robots 禁爬，這是合規替代來源。
 - **官方開放資料／網頁另存**：民法債編租賃（421～463 條）、長照 1966 專區、

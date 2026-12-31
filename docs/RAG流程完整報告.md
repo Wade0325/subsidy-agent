@@ -117,7 +117,7 @@ fullcontext 失敗（一個字都沒吐出）會自動退回 RAG（`app/main.py:
 
 ### 步驟 1：收集語料（`ingest/crawl.py` + `reference/`）
 
-- `crawl.py` 從內政部法規系統（glrs.moi.gov.tw）抓 7 部租屋相關法規 HTML，
+- `crawl.py` 從內政部法規系統（glrs.moi.gov.tw）抓 8 部租屋相關法規 HTML，
   同時擷取「修正日期」供版本核對。法務部全國法規資料庫（law.moj.gov.tw）robots 禁爬，
   民法債編等改用官方開放資料；勞動部法規改抓 laws.mol.gov.tw（合規替代）。
 - 語料清單的**單一事實來源**是 `app/chat/parse.py:19` 的 `CORPUS` 表：
