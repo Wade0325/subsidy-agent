@@ -10,6 +10,7 @@ CAREER_SCOPE = (
     "產業新尖兵計畫、失業給付、育兒留職停薪、失業期間的健保費，"
     "以及身心障礙者、中高齡者、新住民與其他就業弱勢者的就業補助"
 )
+SERVICE_SCOPE = f"租金補貼與租屋、長期照顧〔{LTC_SCOPE}〕、職涯補助〔{CAREER_SCOPE}〕"
 
 
 class Chunk(BaseModel):

@@ -20,8 +20,8 @@ import os
 from dataclasses import dataclass
 
 from app.chat.generate import chat_completion_tools
-from app.chat.models import CAREER_SCOPE, LTC_SCOPE, RetrievedChunk
-from app.chat.retrieve import retrieve_multi
+from app.chat.models import SERVICE_SCOPE, RetrievedChunk
+from app.chat.retrieve import DEFAULT_N, retrieve_multi
 from app.chat.tools import TOOL_SPECS, ToolContext, dispatch, logged_name
 
 logger = logging.getLogger("rent.agentic")
@@ -33,7 +33,7 @@ MAX_SEARCHES = 6  # search_law 次數上限（over-search 防線）
 MAX_TOOL_CALLS = 20  # 總呼叫上限，純粹防無窮迴圈
 
 _AGENT_PROMPT = (
-    f"你是台灣補貼查詢助手（租金補貼與租屋、長期照顧〔{LTC_SCOPE}〕、職涯補助〔{CAREER_SCOPE}〕）"
+    f"你是台灣補貼查詢助手（{SERVICE_SCOPE}）"
     "的研究規劃器。你的任務不是回答使用者，而是「蒐集回答所需的依據」。\n\n"
     "可用工具：\n"
     "- search_law：檢索法規條文（規則與依據）。問題含多個面向（資格、加碼、應備文件、"
@@ -83,7 +83,7 @@ def agentic_research(
     message: str,
     queries: list[str],
     topic: str | None = None,
-    n: int = 6,
+    n: int = DEFAULT_N,
 ) -> AgentResult:
     """執行 agent 迴圈，回傳蒐集到的依據。
 

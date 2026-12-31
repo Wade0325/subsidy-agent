@@ -17,7 +17,7 @@ import os
 from dataclasses import dataclass, field
 
 from app.chat.generate import chat_completion, strip_fences
-from app.chat.models import CAREER_SCOPE, LTC_SCOPE
+from app.chat.models import SERVICE_SCOPE
 
 logger = logging.getLogger("rent.understand")
 
@@ -46,8 +46,7 @@ _FIELD_VALIDATORS = {
 }
 
 SYSTEM_PROMPT = (
-    f"你是台灣補貼查詢助手（服務範圍：租金補貼與租屋、長期照顧〔{LTC_SCOPE}〕、"
-    f"職涯補助〔{CAREER_SCOPE}〕）的「輸入理解器」。"
+    f"你是台灣補貼查詢助手（服務範圍：{SERVICE_SCOPE}）的「輸入理解器」。"
     "分析使用者輸入，只輸出一個 JSON 物件，"
     "不得有任何其他文字：\n"
     '{"intent":"statement|question|mixed|offtopic",'

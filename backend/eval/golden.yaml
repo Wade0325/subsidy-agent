@@ -181,7 +181,7 @@ cases:
     expect_refs: ["身心障礙者權益保障法|第43條"]
     note: |
       語料的條號是阿拉伯數字，問題寫國字也要直接取到。同一個主題裡最多有十一部法規都有
-      同一條，寫了法規名稱時只取那一部（store.scroll_by_ref）。
+      同一條，全部取出來（store.scroll_by_ref），要哪一部由重排決定。
 
   # ---- agent 行為 ----
   # 註：agent 沒有試算工具（見 app/chat/tools.py 模組說明）。金額一律走問卷流程，

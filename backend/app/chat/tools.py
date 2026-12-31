@@ -185,7 +185,7 @@ class ToolContext:
     seen_chunks: set[str] = field(default_factory=set)  # 已回給模型看過的 chunk
     rule_facts: list[str] = field(default_factory=list)  # 規則查詢工具查得的事實（非個案試算）
 
-    def ranked_hits(self, n: int = 6) -> list[RetrievedChunk]:
+    def ranked_hits(self, n: int) -> list[RetrievedChunk]:
         """跨子查詢融合成單一有序清單（給使用者的引用編號）。
 
         用 RRF 而非分數排序：每個子查詢各自重排，分數量尺互不相同，直接比大小

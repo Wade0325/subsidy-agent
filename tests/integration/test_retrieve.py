@@ -12,7 +12,7 @@ import pytest  # noqa: E402
 from app.chat.embed import get_embedder  # noqa: E402
 from app.chat.parse import build_chunks  # noqa: E402
 from app.chat.retrieve import retrieve  # noqa: E402
-from app.chat.store import build_collection, get_client, scroll_by_ref  # noqa: E402
+from app.chat.store import MAX_PER_ARTICLE, build_collection, get_client, scroll_by_ref  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -127,29 +127,35 @@ def test_重建索引可沿用本文未變段落的向量():
     assert len({len(v) for v in vectors.values()}) == 1
 
 
-def test_只寫條號時每一部法規的那一條都取出來():
-    """曾經只取前 8 段：同一個主題收到十幾部法規之後，排在後面的那幾部永遠取不到。"""
-    laws = {c.law_name for c in build_chunks("career") if c.ref.split("·")[0] == "第4條"}
-    assert len(laws) > 8
-    found = scroll_by_ref(get_client(), "第四條的規定是什麼", "career")
-    assert {c.law_name for c in found} == laws
-
-
-@pytest.mark.parametrize(("question", "topic", "law", "refs"), [
-    ("身心障礙者權益保障法第四十三條在講什麼", "career", "身心障礙者權益保障法", {"第43條"}),
-    ("就業保險法第十九條之一的眷屬加給", "career", "就業保險法", {"第19-1條"}),
-    ("就業保險法施行細則第5條", "career", "就業保險法施行細則", {"第5條"}),
-    ("促進新住民就業補助作業要點第三點", "career", "促進新住民就業補助作業要點", {"第二點至第四點"}),
-    ("長期照顧服務申請及給付辦法附表二", "ltc", "長期照顧服務申請及給付辦法附表", {"附表二"}),
-    ("民法第421條", "rent", "民法（債編·租賃）", {"第421條"}),
+@pytest.mark.parametrize(("question", "topic", "refs"), [
+    ("第四條的規定是什麼", "career", {"第4條"}),
+    ("第四條和第五條的規定是什麼", "career", {"第4條", "第5條"}),
+    ("第四條的規定是什麼", None, {"第4條"}),
 ])
-def test_寫了法規名稱就只取那一部(question, topic, law, refs):
+def test_每一部法規的那一條都取出來(question, topic, refs):
+    """曾經總共只取前幾段：收的法規越多，登記在後面的那幾部越取不到。"""
+    wanted = {(c.law_name, c.ref) for c in build_chunks(topic) if c.ref.split("·")[0] in refs}
+    assert len(wanted) > 8
     found = scroll_by_ref(get_client(), question, topic)
-    assert {c.law_name for c in found} == {law}
-    assert {c.ref.split("·")[0] for c in found} == refs
+    assert {(c.law_name, c.ref) for c in found} == wanted
 
 
-def test_法規名稱裡的條號不算問題要找的條號():
-    law = "外國人從事就業服務法第四十六條第一項第八款至第十款工作資格及審查標準"
-    found = scroll_by_ref(get_client(), f"{law}第二十一條", "ltc")
-    assert {(c.law_name, c.ref.split("·")[0]) for c in found} == {(law, "第21條")}
+@pytest.mark.parametrize(("question", "topic", "wanted"), [
+    ("身心障礙者權益保障法第四十三條在講什麼", "career", {("身心障礙者權益保障法", "第43條")}),
+    ("就業保險法第十九條之一的眷屬加給", "career", {("就業保險法", "第19-1條")}),
+    ("促進新住民就業補助作業要點第三點", "career", {("促進新住民就業補助作業要點", "第二點至第四點")}),
+    ("長期照顧服務申請及給付辦法附表二", "ltc", {("長期照顧服務申請及給付辦法附表", "附表二")}),
+    # 一部寫全名、另一部寫簡稱
+    ("民法第450條和租賃專法第11條", "rent",
+     {("民法（債編·租賃）", "第450條"), ("租賃住宅市場發展及管理條例", "第11條")}),
+    ("參加產業新尖兵計畫期間，就保法第16條的失業給付還能領嗎", "career", {("就業保險法", "第16條")}),
+])
+def test_條號怎麼寫都取得到那一條(question, topic, wanted):
+    found = scroll_by_ref(get_client(), question, topic)
+    assert wanted <= {(c.law_name, c.ref.split("·")[0]) for c in found}
+
+
+def test_很長的附表只取前面幾段():
+    whole = [c for c in build_chunks("ltc") if c.ref.split("·")[0] == "附表四"]
+    assert len(whole) > MAX_PER_ARTICLE
+    assert len(scroll_by_ref(get_client(), "附表四有哪些服務", "ltc")) == MAX_PER_ARTICLE
