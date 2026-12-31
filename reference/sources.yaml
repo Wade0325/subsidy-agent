@@ -112,6 +112,25 @@ laws:
     fetched: 2026-07-17
     status: current
     role: 名詞定義來源：住宅法第4條社會弱勢列舉「特殊境遇家庭」但未定義，認定標準在本條例第4條
+  - name: 公益出租人資格認定作業要點
+    file: laws/GL001011_公益出租人資格認定作業要點.html
+    glrs_id: GL001011
+    revised: 民國114年09月11日
+    status: current
+    role: 公益出租人怎麼認定、要附哪些文件、資格維持多久（住宅法第3條、第15條、第16條的作業規定）
+  - name: 電子簽章法
+    file: laws/J0080037_電子簽章法.txt
+    authority: 數位發展部
+    moj_pcode: J0080037
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規_法律資料檔」（data.gov.tw/dataset/18289；資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CF"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國113年05月15日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 租約用電子簽名有沒有效力
 
 # --- 長照十年計畫 3.0 主題 ---
   - name: 長照十年計畫3.0 政策總覽
@@ -131,6 +150,59 @@ laws:
     status: current
     note: 全文 182 頁／14 萬字，僅節選「第三章計畫目標＋第四章執行策略及方法」（民眾問答最需要）；統計推估、失智/原民/身障專章與經費章節未納入，避免撐爆 fullcontext 上下文
     role: 長照3.0 權威文件（主要工作項目、八大策略細節）
+  - name: 外國人從事就業服務法第四十六條第一項第八款至第十款工作資格及審查標準【節選】
+    file: laws/N0090029_外國人工作資格及審查標準_看護與家庭幫傭.txt
+    authority: 勞動部
+    moj_pcode: N0090029
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規命令資料檔」（資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CM"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國115年04月11日
+    fetched: 2026-12-30
+    status: current
+    note: 收總則、家庭幫傭、機構看護、家庭看護、多元陪伴照顧服務與附則，共 26 條；漁撈、製造、營造、農林漁牧等
+      章節和長照無關，不收。逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 誰可以聘僱外籍看護、家庭幫傭與多元陪伴照顧服務，一個被看護者可以請幾個人
+  - name: 社會救助法
+    file: laws/D0050078_社會救助法.txt
+    authority: 衛生福利部
+    moj_pcode: D0050078
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規_法律資料檔」（data.gov.tw/dataset/18289；資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CF"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國104年12月30日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 低收入戶與中低收入戶怎麼認定、家庭總收入怎麼算、有哪些生活扶助與特殊項目救助
+  - name: 長期照顧服務人員訓練認證繼續教育及登錄辦法
+    file: laws/L0070045_長照人員訓練認證繼續教育及登錄辦法.txt
+    authority: 衛生福利部
+    moj_pcode: L0070045
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規命令資料檔」（資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CM"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國115年03月17日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 照顧服務員等長照人員的資格、認證、更新與繼續教育積分
+  - name: 長期照顧服務人員認證證明文件及長期照顧服務機構設立許可證書費用收費標準
+    file: laws/L0070050_長照人員認證與機構設立許可收費標準.txt
+    authority: 衛生福利部
+    moj_pcode: L0070050
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規命令資料檔」（資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CM"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國106年12月25日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 申請與補發認證要繳多少錢
   - name: 長期照顧服務法
     file: laws/L0070040_長期照顧服務法.txt
     authority: 衛生福利部
@@ -247,6 +319,115 @@ laws:
     fetched: 2026-07-18
     status: current
     role: 經濟不景氣時失業給付延長至最長12個月的門檻與程序
+  - name: 失業被保險人及其眷屬全民健康保險保險費補助辦法
+    file: laws/N0050019_失業者及其眷屬健保費補助辦法.txt
+    authority: 勞動部
+    moj_pcode: N0050019
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規命令資料檔」（資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CM"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國101年11月12日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 領失業給付或職業訓練生活津貼期間，健保費補助誰、補多少
+  - name: 全民健康保險法【第一至四章】
+    file: laws/L0060001_全民健康保險法_第一至四章.txt
+    authority: 衛生福利部
+    moj_pcode: L0060001
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規_法律資料檔」（data.gov.tw/dataset/18289；資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CF"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國112年06月28日
+    fetched: 2026-12-30
+    status: current
+    note: 收第一章至第四章（第1–39條）；第五章以後是就醫、費用支付與院所管理，和職涯補助無關，不收。
+      逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 沒有工作時用什麼身分投保、眷屬怎麼算、保險費怎麼算
+  - name: 身心障礙者權益保障法
+    file: laws/D0050046_身心障礙者權益保障法.txt
+    authority: 衛生福利部
+    moj_pcode: D0050046
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規_法律資料檔」（data.gov.tw/dataset/18289；資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CF"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國114年08月01日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 定額進用與差額補助費（第38條、第43條）、職業重建、庇護性就業、各種經濟補助的法源
+  - name: 身心障礙者職務再設計實施方式及補助準則
+    file: laws/N0080024_身心障礙者職務再設計補助準則.txt
+    authority: 勞動部
+    moj_pcode: N0080024
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規命令資料檔」（資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CM"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國105年05月25日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 職務再設計補助什麼、誰可以申請、補助多少
+  - name: 身心障礙者庇護工場設立管理及補助準則
+    file: laws/N0080025_身心障礙者庇護工場設立管理及補助準則.txt
+    authority: 勞動部
+    moj_pcode: N0080025
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規命令資料檔」（資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CM"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國105年03月30日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 庇護工場怎麼設立、可以補助哪些項目
+  - name: 在職中高齡者及高齡者穩定就業辦法
+    file: laws/N0090057_在職中高齡者及高齡者穩定就業辦法.txt
+    authority: 勞動部
+    moj_pcode: N0090057
+    via: open_data
+    source_dataset: 全國法規資料庫「中文法規命令資料檔」（資料日期 2026-12-26）
+    download_url: "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?DType=XML&AuData=CM"
+    license: 政府資料開放授權條款－第1版（免帳號、可商用，需註明出處）
+    revised: 民國112年09月04日
+    fetched: 2026-12-30
+    status: current
+    note: 逐條和全國法規資料庫的官方網頁比對過，內容相同
+    role: 雇主留用中高齡者與高齡者的訓練、職務再設計、繼續僱用補助
+  - name: 促進新住民就業補助作業要點
+    file: laws/FL046924_促進新住民就業補助作業要點.txt
+    authority: 勞動部
+    mol_law_id: FL046924
+    source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL046924"
+    revised: 民國114年08月06日
+    fetched: 2026-12-30
+    status: current
+    note: 行政規則，全國法規資料庫沒有。2026-12-30 查過勞動部網站，之後只有英譯本徵求意見，條文沒有再修正
+    role: 新住民的臨時工作津貼、職業訓練生活津貼、僱用獎助等
+  - name: 職場學習及再適應計畫
+    file: laws/FL044919_職場學習及再適應計畫.txt
+    authority: 勞動部
+    mol_law_id: FL044919
+    source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL044919"
+    revised: 民國114年07月14日
+    fetched: 2026-12-30
+    status: current
+    note: 行政規則，全國法規資料庫沒有。勞動部的查詢系統每月更新，2026-12-30 沒有查到更新的版本
+    role: 就業弱勢者的職場學習及再適應津貼：對象、金額、期間
+  - name: 育兒留職停薪及育兒假實施辦法（原名：育嬰留職停薪實施辦法）
+    file: laws/FL015153_育兒留職停薪及育兒假實施辦法.txt
+    authority: 勞動部
+    source_url: "https://laws.gov.taipei/Law/LawSearch/LawArticleContent/FL015153"
+    revised: 民國115年12月23日修正（116年01月01日施行）
+    fetched: 2026-12-30
+    status: current
+    note: 開放資料（資料日期 2026-12-26）還是舊名稱與舊條文，改從收錄中央法規的臺北市法規查詢系統取得；全 13 條和行政院公報
+      115 年 12 月 23 日刊登的勞動部令（勞動條4字第1150149340號）逐條比對過，內容相同
+    role: 育兒留職停薪與育兒假要提前幾天申請、可以請多久、可以分幾次
   - name: 就業促進津貼實施辦法
     file: laws/FL022803_就業促進津貼實施辦法.txt
     authority: 勞動部
@@ -264,9 +445,9 @@ laws:
     revised: 民國115年01月28日更新（各頁更新日不同，見檔內各節）
     fetched: 2026-07-18
     status: current
-    note: 彙整勞保局11頁——失業給付（資格/標準/手續/核發/FAQ）、提早就業獎助津貼、
-      職訓生活津貼、健保費補助；各節附原頁URL。健保費補助辦法（N0050019）全文未收
-      （laws.mol查無對應頁、law.moj禁爬），實務規則以本檔0005066/0017319兩節涵蓋
+    note: 彙整勞保局9頁——失業給付（資格/標準/手續/核發/FAQ）、提早就業獎助津貼、
+      職訓生活津貼；各節附原頁URL。健保費補助的兩頁只擷取到標題與題目，2026-12-31 拿掉，
+      改收補助辦法（N0050019）的全文
     role: 失業給付申請實務（金額60%、6/9個月、眷屬加給、14日等待期、每月再認定、
       提早就業獎助50%）的官方說明
   - name: 勞工保險投保薪資分級表（115年1月1日起適用）

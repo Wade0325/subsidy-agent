@@ -119,6 +119,70 @@ cases:
     question: 失業給付要等多久才能領？
     expect_refs: ["就業保險法|第20條"]
 
+  # ---- 檢索品質：外籍看護、低收入戶、健保費、各種身分的就業補助（題目先寫好才跑檢索）----
+  - id: rent-landlord-qualification-period
+    kind: retrieval
+    topic: rent
+    question: 公益出租人的資格可以維持多久？
+    expect_refs: ["公益出租人資格認定作業要點|第十點"]
+
+  - id: rent-electronic-signature
+    kind: retrieval
+    topic: rent
+    question: 租約用電子簽名有法律效力嗎？
+    expect_refs: ["電子簽章法|第4條"]
+
+  - id: ltc-foreign-caregiver-age
+    kind: retrieval
+    topic: ltc
+    question: 家裡長輩滿八十歲，可以申請外籍看護嗎？
+    expect_refs: ["外國人從事就業服務法第四十六條第一項第八款至第十款工作資格及審查標準|第18條"]
+
+  - id: ltc-low-income-household
+    kind: retrieval
+    topic: ltc
+    question: 低收入戶和中低收入戶怎麼認定？
+    expect_refs: ["社會救助法|第4條", "社會救助法|第4-1條"]
+
+  - id: ltc-caregiver-certificate-renewal
+    kind: retrieval
+    topic: ltc
+    question: 照顧服務員的認證到期了要怎麼更新？
+    expect_refs: ["長期照顧服務人員訓練認證繼續教育及登錄辦法|第12條"]
+
+  - id: career-health-insurance-premium
+    kind: retrieval
+    topic: career
+    question: 領失業給付的時候，健保費政府會幫忙出嗎？
+    expect_refs: ["失業被保險人及其眷屬全民健康保險保險費補助辦法|第3條"]
+
+  - id: career-disability-quota
+    kind: retrieval
+    topic: career
+    question: 公司要僱用多少身心障礙員工？人數不夠會怎樣？
+    expect_refs: ["身心障礙者權益保障法|第38條", "身心障礙者權益保障法|第43條"]
+
+  - id: career-parental-leave-notice
+    kind: retrieval
+    topic: career
+    question: 育嬰留職停薪要提前幾天跟公司申請？
+    expect_refs: ["育兒留職停薪及育兒假實施辦法|第2條"]
+
+  - id: career-new-immigrant-temporary-work
+    kind: retrieval
+    topic: career
+    question: 新住民找不到工作，可以申請臨時工作津貼嗎？
+    expect_refs: ["促進新住民就業補助作業要點|第五點"]
+
+  - id: career-article-in-chinese-numerals
+    kind: retrieval
+    topic: career
+    question: 身心障礙者權益保障法第四十三條
+    expect_refs: ["身心障礙者權益保障法|第43條"]
+    note: |
+      語料的條號是阿拉伯數字，問題寫國字也要直接取到。同一個主題裡最多有十一部法規都有
+      同一條，全部取出來（store.scroll_by_ref），要哪一部由重排決定。
+
   # ---- agent 行為 ----
   # 註：agent 沒有試算工具（見 app/chat/tools.py 模組說明）。金額一律走問卷流程，
   # 故所有金額類問題的期望都是「查出規則但不自行算出金額」。

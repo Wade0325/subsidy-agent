@@ -23,6 +23,7 @@ GLRS_LAWS: list[tuple[str, str]] = [
     ("住宅租賃定型化契約應記載及不得記載事項", "GL000907"),
     # 住宅補貼作業規定（FL042799）已排除語料——舊制一般住宅補貼，見 parse.py
     ("土地法", "FL003034"),
+    ("公益出租人資格認定作業要點", "GL001011"),
 ]
 
 BASE = "https://glrs.moi.gov.tw/LawContent.aspx?id="

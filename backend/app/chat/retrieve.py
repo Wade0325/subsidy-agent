@@ -5,8 +5,6 @@ from __future__ import annotations
 import logging
 import os
 
-import re
-
 from app.chat.embed import get_embedder
 from app.chat.lexical import encode_query
 from app.chat.models import Chunk, RetrievedChunk
@@ -19,17 +17,12 @@ logger = logging.getLogger("rent.retrieve")
 # 差 4 個數量級，0.02 遠高於垃圾分、遠低於弱相關。
 DEFAULT_MIN_SCORE = 0.02
 
-# 法規識別碼（附表X、第N條、第N點）沒有語意，向量召回撈不到，
-# 故另走 payload 直取補進候選池再交給重排。
-_REF_PATTERN = re.compile(r"(附表[一二三四五六七八九十]+|第[〇零一二三四五六七八九十百千\d]+[條點項款])")
+# 一次搜尋交給 LLM 幾段。答案常要兩條一起看，語料變多以後，第二條會被擠到後面（房東的稅賦優惠
+# 要看住宅法第 15、16 條，第 16 條排到第 6、7 名）；交 8 段以上，檢索題沒有再多找齊，只是讓 LLM 多讀
+DEFAULT_N = 7
 
 
-def extract_refs(query: str) -> list[str]:
-    """從查詢抽出法規識別碼，供精確直取。"""
-    return list(dict.fromkeys(_REF_PATTERN.findall(query)))
-
-
-def retrieve(query: str, k: int = 12, n: int = 5, topic: str | None = None) -> list[RetrievedChunk]:
+def retrieve(query: str, k: int = 12, n: int = DEFAULT_N, topic: str | None = None) -> list[RetrievedChunk]:
     return retrieve_multi([query], rerank_query=query, k=k, n=n, topic=topic)
 
 
@@ -37,7 +30,7 @@ def retrieve_multi(
     queries: list[str],
     rerank_query: str | None = None,
     k: int = 12,
-    n: int = 5,
+    n: int = DEFAULT_N,
     topic: str | None = None,
 ) -> list[RetrievedChunk]:
     """多查詢檢索：各查詢取 top-k 候選做聯集，再對 rerank_query 重排一次並套
@@ -56,9 +49,9 @@ def retrieve_multi(
         for chunk, _ in search(client, vector, k, topic, sparse):
             candidates.setdefault(chunk.id, chunk)
     n_vector = len(candidates)
-    # 條號直取的命中補進候選池，之後照常一起交給重排評分
+    # 條號、附表號沒有語意，向量召回撈不到：直接取出來補進候選池，再一起交給重排
     for query in cleaned:
-        for chunk in scroll_by_ref(client, extract_refs(query), topic):
+        for chunk in scroll_by_ref(client, query, topic):
             candidates.setdefault(chunk.id, chunk)
     logger.info("檢索候選：%d 條查詢 → %s召回 %d 塊＋條號直取補 %d 塊（topic=%s）",
                 len(cleaned), "向量＋BM25 " if hybrid else "向量", n_vector,

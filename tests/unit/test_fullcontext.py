@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.chat.citations import build, parse_marks
 from app.chat.fullcontext import _corpus, corpus_chunks, corpus_sources
+from app.chat.models import CAREER_SCOPE, LTC_SCOPE
 
 
 def test_語料提示確定性組裝():
@@ -31,16 +32,17 @@ def test_租補主題語料提示含來源編號與法規名():
 # 各主題的代表性法規（滲漏檢查用）與規則區應出現的範圍句；新增主題時各加一筆
 _TOPIC_SIGNATURES: dict[str, set[str]] = {
     "rent": {"土地法", "三百億元中央擴大租金補貼專案計畫作業規定"},
-    "ltc": {"長照十年計畫3.0 政策總覽", "長期照顧十年計畫3.0核定本", "長期照顧服務法"},
+    "ltc": {"長照十年計畫3.0 政策總覽", "長期照顧十年計畫3.0核定本", "長期照顧服務法", "社會救助法"},
     "career": {
         "產業新尖兵計畫", "失業青年職前訓練獎勵要點", "就業保險法",
         "失業給付與就保給付（勞保局彙整）", "勞工保險投保薪資分級表（115年適用）",
+        "身心障礙者權益保障法", "育兒留職停薪及育兒假實施辦法",
     },
 }
 _TOPIC_SCOPE_PHRASES = {
     "rent": "租金補貼與租屋法規",
-    "ltc": "長照十年計畫3.0與長期照顧法規",
-    "career": "產業新尖兵計畫與失業給付",
+    "ltc": LTC_SCOPE,
+    "career": CAREER_SCOPE,
 }
 
 

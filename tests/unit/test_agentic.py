@@ -7,6 +7,7 @@ import json
 import app.chat.agentic as agentic
 import app.chat.tools as tools
 from app.chat.models import Chunk, RetrievedChunk
+from app.chat.retrieve import DEFAULT_N
 
 
 def hit(cid: str, score: float) -> RetrievedChunk:
@@ -106,9 +107,11 @@ def test_結果按子查詢分組(monkeypatch):
 
 def test_未設LLM時退回一次性檢索(monkeypatch):
     monkeypatch.setattr(agentic, "chat_completion_tools", lambda *a, **k: None)
-    monkeypatch.setattr(agentic, "retrieve_multi", lambda *a, **k: [hit("1", 0.9)])
+    asked = {}
+    monkeypatch.setattr(agentic, "retrieve_multi", lambda *a, **k: asked.update(k) or [hit("1", 0.9)])
     result = agentic.agentic_research("問題", ["備援查詢"])
     assert [h.chunk.id for h in result.hits] == ["1"] and result.calls == []
+    assert asked["n"] == DEFAULT_N  # 不能比一次性檢索交得少
 
 
 def test_工具例外不中斷迴圈(monkeypatch):

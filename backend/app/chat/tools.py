@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 from app import logs
 from app.calc.loader import latest_ruleset
-from app.chat.models import RetrievedChunk
+from app.chat.models import CAREER_SCOPE, LTC_SCOPE, RetrievedChunk
 from app.chat.retrieve import retrieve_multi
 
 logger = logging.getLogger("rent.tools")
@@ -28,8 +28,8 @@ RRF_K = 60
 
 TOPICS = {
     "rent": "租金補貼／租屋（住宅法、300億租金補貼專案）",
-    "ltc": "長期照顧十年計畫 3.0（長照服務給付與支付基準）",
-    "career": "職涯補助（產業新尖兵計畫、就業保險失業給付）",
+    "ltc": f"長期照顧（{LTC_SCOPE}）",
+    "career": f"職涯補助（{CAREER_SCOPE}）",
 }
 
 # 附表五的加碼類別：描述「規則有哪些加碼」，而非「使用者屬於哪一種」
@@ -185,7 +185,7 @@ class ToolContext:
     seen_chunks: set[str] = field(default_factory=set)  # 已回給模型看過的 chunk
     rule_facts: list[str] = field(default_factory=list)  # 規則查詢工具查得的事實（非個案試算）
 
-    def ranked_hits(self, n: int = 6) -> list[RetrievedChunk]:
+    def ranked_hits(self, n: int) -> list[RetrievedChunk]:
         """跨子查詢融合成單一有序清單（給使用者的引用編號）。
 
         用 RRF 而非分數排序：每個子查詢各自重排，分數量尺互不相同，直接比大小
@@ -232,12 +232,12 @@ def _tool_search_law(args: dict, ctx: ToolContext) -> str:
     if not isinstance(topic, str) or topic not in TOPICS:
         topic = None
     # 以「子查詢自己」重排，不用使用者的完整原始問題：agent 每次呼叫是一個有獨立
-    # 意圖的子問題，拿全域問題重排會讓精準的子查詢目標掉出前 5，agent 因此拿不到
+    # 意圖的子問題，拿全域問題重排會讓精準的子查詢目標掉出前幾名，agent 因此拿不到
     # 想要的段落、反覆換句話重搜直到燒光預算。
-    hits = retrieve_multi([query], rerank_query=query, topic=topic, n=5)
+    hits = retrieve_multi([query], rerank_query=query, topic=topic)
     if not hits and topic is not None:
         # 主題分包零命中多半是主題猜錯，自動以全語料再試一次
-        hits = retrieve_multi([query], rerank_query=query, topic=None, n=5)
+        hits = retrieve_multi([query], rerank_query=query, topic=None)
     ctx.results.append((query, hits))
 
     # 新穎率回饋：一條新東西都沒撈到時明講，讓模型改變策略而不是換句話再問一次

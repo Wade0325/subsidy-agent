@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from collections import Counter
 from pathlib import Path
 
 from qdrant_client import QdrantClient
@@ -29,6 +30,7 @@ from qdrant_client.models import (
 
 from app.chat.lexical import encode_documents
 from app.chat.models import Chunk
+from app.chat.refs import Ref, refs_covered, refs_in
 
 logger = logging.getLogger("rent.store")
 
@@ -100,15 +102,17 @@ def build_collection(
                 [round(x, 4) for x in embeddings[0][:4]], sample)
 
 
-def scroll_by_ref(
-    client: QdrantClient, refs: list[str], topic: str | None = None, limit: int = 8
-) -> list[Chunk]:
-    """依條號／附表號直接取出 chunk（不經向量）。
+MAX_PER_ARTICLE = 20  # 一部法規的同一條最多取幾段：長照的附表四切成一百多段，不能全部交給重排
+
+
+def scroll_by_ref(client: QdrantClient, query: str, topic: str | None = None) -> list[Chunk]:
+    """問題寫了條號、點次或附表號時，直接取出那幾段（不經向量）。
 
     「附表四」「第九點」這類識別碼沒有語意可嵌入，嵌入模型只會把它們對到「其他
-    也在講附表的段落」，故需要這條直取路徑。切塊會把長表拆成「附表四·1」等子塊，
-    因此用前綴比對而非完全相等。
+    也在講附表的段落」，故需要這條直取路徑。每一部法規的同一條都取，要哪一部由重排決定：
+    不拿問題裡的法規名稱先篩，因為民眾常寫簡稱，也會一句話問到兩部。
     """
+    refs = set(refs_in(query))
     if not refs:
         return []
     must = []
@@ -120,13 +124,14 @@ def scroll_by_ref(
         limit=10_000,
         with_payload=True,
     )
-    wanted = tuple(refs)
-    found = [
-        Chunk(**p.payload)
-        for p in points
-        if str(p.payload.get("ref", "")).startswith(wanted)
-    ]
-    return found[:limit]
+    found: list[Chunk] = []
+    taken: Counter[tuple[str, Ref]] = Counter()
+    for payload in (p.payload for p in points if p.payload):
+        hits = [(payload["law_name"], ref) for ref in refs & refs_covered(payload["ref"])]
+        if any(taken[hit] < MAX_PER_ARTICLE for hit in hits):
+            found.append(Chunk(**payload))
+        taken.update(hits)
+    return found
 
 
 def has_sparse(client: QdrantClient) -> bool:
