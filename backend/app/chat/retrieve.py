@@ -17,8 +17,12 @@ logger = logging.getLogger("rent.retrieve")
 # 差 4 個數量級，0.02 遠高於垃圾分、遠低於弱相關。
 DEFAULT_MIN_SCORE = 0.02
 
+# 一次搜尋交給 LLM 幾段。答案常要兩條一起看，語料變多以後，第二條會被擠到後面（房東的稅賦優惠
+# 要看住宅法第 15、16 條，第 16 條排到第 6、7 名）；交 8 段以上，檢索題沒有再多找齊，只是讓 LLM 多讀
+DEFAULT_N = 7
 
-def retrieve(query: str, k: int = 12, n: int = 5, topic: str | None = None) -> list[RetrievedChunk]:
+
+def retrieve(query: str, k: int = 12, n: int = DEFAULT_N, topic: str | None = None) -> list[RetrievedChunk]:
     return retrieve_multi([query], rerank_query=query, k=k, n=n, topic=topic)
 
 
@@ -26,7 +30,7 @@ def retrieve_multi(
     queries: list[str],
     rerank_query: str | None = None,
     k: int = 12,
-    n: int = 5,
+    n: int = DEFAULT_N,
     topic: str | None = None,
 ) -> list[RetrievedChunk]:
     """多查詢檢索：各查詢取 top-k 候選做聯集，再對 rerank_query 重排一次並套

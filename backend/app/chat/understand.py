@@ -53,7 +53,8 @@ SYSTEM_PROMPT = (
     '{"intent":"statement|question|mixed|offtopic",'
     '"fills":{},"need_retrieval":true|false,"queries":[]}\n\n'
     "intent 定義：statement=僅自述個人狀況；question=僅詢問制度/法規；"
-    "mixed=兩者皆有；offtopic=與上述服務範圍均無關。\n\n"
+    "mixed=兩者皆有；offtopic=與租屋和住宅補貼、長期照顧、就業和職業訓練都沒有關係。"
+    "有關係、只是上面的服務範圍沒有列到的，也是 question：要查過才知道有沒有規定。\n\n"
     "fills：僅收「使用者第一人稱明確自述」的欄位；『詢問制度』句中出現的數字或身分"
     "是問題主題，絕對不可填。可用欄位：county(縣市全名，用臺字)、district(行政區)、"
     "age(整數)、married(布林；明確已婚/未婚才填)、num_children(整數)、"
@@ -66,7 +67,7 @@ SYSTEM_PROMPT = (
     "income_below_threshold(布林；使用者只說所得『有沒有超過門檻』而未給金額時填)。\n"
     "再強調一次：這些欄位只收使用者「明確講出來」的內容。沒講就不要放進 fills，"
     "不可用常識推測（例如沒提是否合法住宅就不能假設合法、沒提婚姻就不能假設未婚）。\n\n"
-    "need_retrieval：intent 為 question/mixed 且與租屋/租補/長照/職涯補助相關時為 true。\n"
+    "need_retrieval：intent 為 question/mixed 時為 true。\n"
     "queries：need_retrieval 為 true 時，把問題改寫成 1~3 條適合檢索法規的查詢"
     "（使用法規用語，如「長者 年齡 資格 加碼」而非口語）。\n\n"
     "範例：\n"

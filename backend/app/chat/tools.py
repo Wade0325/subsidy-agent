@@ -232,12 +232,12 @@ def _tool_search_law(args: dict, ctx: ToolContext) -> str:
     if not isinstance(topic, str) or topic not in TOPICS:
         topic = None
     # 以「子查詢自己」重排，不用使用者的完整原始問題：agent 每次呼叫是一個有獨立
-    # 意圖的子問題，拿全域問題重排會讓精準的子查詢目標掉出前 5，agent 因此拿不到
+    # 意圖的子問題，拿全域問題重排會讓精準的子查詢目標掉出前幾名，agent 因此拿不到
     # 想要的段落、反覆換句話重搜直到燒光預算。
-    hits = retrieve_multi([query], rerank_query=query, topic=topic, n=5)
+    hits = retrieve_multi([query], rerank_query=query, topic=topic)
     if not hits and topic is not None:
         # 主題分包零命中多半是主題猜錯，自動以全語料再試一次
-        hits = retrieve_multi([query], rerank_query=query, topic=None, n=5)
+        hits = retrieve_multi([query], rerank_query=query, topic=None)
     ctx.results.append((query, hits))
 
     # 新穎率回饋：一條新東西都沒撈到時明講，讓模型改變策略而不是換句話再問一次
