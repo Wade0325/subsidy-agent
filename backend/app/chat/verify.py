@@ -266,7 +266,7 @@ _SENTENCE_END = "。！？\n"
 _CLAUSE_SPLIT = re.compile(r"(?<=[，；、])")
 # 講條件的子句：拿掉它只留下結論，或只留下它沒有結論，意思都會變
 _CONDITION = re.compile(rf"^[^就則]*{_IF}[^就則]*$|(?:的話|時候?)[，、]$")
-_UNFINISHED = re.compile(rf"^(?:[^就則]*{_IF}[^就則]*|.*(?:的話|時候?))[，、]$")
+_UNFINISHED = re.compile(rf"^(?:[^就則]*{_IF}[^就則]*|.*(?:的話|時候?|後))[，、]$")
 
 SUPPRESSED_NOTE = (
     "\n\n（本回答中有部分內容涉及個案金額或資格判定，已略去——這類判定一律由"
