@@ -226,19 +226,37 @@ _REFUSAL = re.compile(
     r"(判定|判斷|告知|計算|推估|確定|提供|回答|問卷|試算|審查)"
 )
 
+# 「如果你不符合資格」講的是條件，沒有替他認定；「就、則」後面的才是結論。「若無弱勢身分屬第三級」
+# 的「若」管的是弱勢身分，所以後面要接「你」或直接接判定的動詞才算。
+# 「主要是」「六萬一千」「若干」裡的不是
+_IF = r"(?:如果|假如|假設|(?<![主需須定不])要是|若(?!干)|(?<![一二三四五六七八九十百千\d])萬一|一旦|只要|除非)"
+_IF_BEFORE = re.compile(
+    rf"{_IF}(?:[^就則]*[你您妳]|(?:還|仍|也|又|已經?|確定|剛好|不)*(?=符合|具備|滿足|屬|列|適用|可|能|享有|是))[^就則]*$"
+)
+_IF_AFTER = re.compile(r"^[^就則]*(?:的話|時候?)$")
+_CLAUSE_MARKS = "，；、：:。！？\n"
+
+
+def _is_condition(text: str, end: int) -> bool:
+    """end 之前那個判定所在的子句，是不是在講條件（如果…、…的話、…時），而不是認定。"""
+    start = max(text.rfind(mark, 0, end) for mark in _CLAUSE_MARKS) + 1
+    stop = min((at for mark in _CLAUSE_MARKS if (at := text.find(mark, end)) >= 0), default=len(text))
+    return bool(_IF_BEFORE.search(text[start:end]) or _IF_AFTER.search(text[end:stop]))
+
 
 def case_specific_claims(text: str) -> list[str]:
-    """回傳文字中「把規則套到使用者身上」的判定語句；純規則說明與拒絕判定不算。"""
+    """回傳文字中「把規則套到使用者身上」的判定語句；純規則說明、拒絕判定與條件不算。"""
     if _RULE_STATEMENT.search(text) and not any(
         p.search(text) for p in _CASE_SPECIFIC[:1] + _CASE_SPECIFIC[2:]
     ):
         return []
     found = []
     for pattern in _CASE_SPECIFIC:
-        m = pattern.search(text)
-        # 命中位置之前若出現「無法判定…」這類拒絕語氣，視為免責句而非判定
-        if m and not _REFUSAL.search(text[: m.end()]):
-            found.append(m.group(0))
+        found += [
+            m.group(0) for m in pattern.finditer(text)
+            # 命中位置之前若出現「無法判定…」這類拒絕語氣，視為免責句而非判定
+            if not _REFUSAL.search(text[: m.end()]) and not _is_condition(text, m.end())
+        ]
     return found
 
 
@@ -246,6 +264,9 @@ _SENTENCE_END = "。！？\n"
 # 子句切點：整句被判定有問題時退而逐子句檢查，讓正確的法規引述不會被同句裡的
 # 一個壞數字一起帶走（模型也常整段只用逗號、完全不下句號）。
 _CLAUSE_SPLIT = re.compile(r"(?<=[，；、])")
+# 講條件的子句：拿掉它只留下結論，或只留下它沒有結論，意思都會變
+_CONDITION = re.compile(rf"^[^就則]*{_IF}[^就則]*$|(?:的話|時候?)[，、]$")
+_UNFINISHED = re.compile(rf"^(?:[^就則]*{_IF}[^就則]*|.*(?:的話|時候?))[，、]$")
 
 SUPPRESSED_NOTE = (
     "\n\n（本回答中有部分內容涉及個案金額或資格判定，已略去——這類判定一律由"
@@ -292,15 +313,21 @@ def stream_grounded(stream, sources: list[str]):
         if not _problems(text):
             return text
         clauses = _CLAUSE_SPLIT.split(text)
-        kept = []
+        kept: list[str] = []
+        unfounded = False  # 前面的條件或認定拿掉了，後面靠它的話也不能留；到分號為止
         for clause in clauses:
             bad = _problems(clause)
-            if bad:
+            if bad or unfounded:
                 suppressed += 1
                 logger.warning("略去一個子句：有 %d 處數字或個案判定沒有出處", len(bad))
                 logger.debug("略去的子句（%s）：%s", "、".join(bad), clause.strip()[:60])
+                unfounded |= bool(case_specific_claims(clause) or _CONDITION.search(clause.strip()))
             else:
                 kept.append(clause)
+            if clause.endswith("；") or clause is clauses[-1]:
+                while kept and _UNFINISHED.search(kept[-1].strip()):  # 它的結論都拿掉了，不留下只有一半的條件
+                    kept.pop()
+                unfounded = False
         return "".join(kept) or None
 
     try:

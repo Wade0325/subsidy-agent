@@ -270,6 +270,85 @@ def test_否定的判定仍是判定():
     assert case_specific_claims("您不符合申請資格。")
 
 
+# ---------- 條件和它後面的話要一起留、一起拿掉 ----------
+
+CLAWBACK = ["確定申請人不符失業給付請領規定時，應於確定之日起十五日內，將已領之失業給付返還。"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "如果爭議結果確定你不符合請領資格，要在十五日內把領到的錢還回去。",  # 實測誤擋案例
+        "要是你不符合條件，錢要還回去。",
+        "你如果不符合資格，錢要還回去。",
+        "你不符合條件的話，錢要還回去。",
+        "你不符合請領條件時，錢要還回去。",
+        "只要你符合資格就可以申請。",
+        "如果屬於第二級，要附身分證明。",
+    ],
+)
+def test_講的是條件時整句照常送出(answer):
+    """回歸：「要是你不符合條件，錢要還回去」只拿掉前半句，就變成不管符不符合都要還錢。"""
+    assert _run([answer], CLAWBACK) == answer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "如果你家四個人就屬於第二級。",     # 結論在「就」後面
+        "如果你家四個人，就屬於第二級。",
+        "只要你符合資格就可領補貼。",
+        "28歲單身若無弱勢身分屬第三級。",
+        "如果你今年三十歲，你符合申請資格。",
+    ],
+)
+def test_條件後面的結論仍是判定(answer):
+    from app.chat.verify import case_specific_claims
+    assert case_specific_claims(answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "你符合申請資格，可以領到補貼。",            # 認定拿掉了，靠它推出來的也不能留
+        "如果你家收入低於 18,618 元，可以申請。",    # 條件的數字沒有出處，只留「可以申請」就變成誰都可以
+        "如果你是單身青年，每月補貼 2,880 元。",     # 結論拿掉了，不留下只有一半的條件
+    ],
+)
+def test_拿掉條件或結論時不留下另一半(answer):
+    from app.chat.verify import NOTHING_NOTE
+    assert _run([answer]) == NOTHING_NOTE
+
+
+def test_只拿掉靠那個條件的話():
+    out = _run(["第三級上限 2,400 元；如果你家收入低於 18,618 元，可以申請；單身青年加碼 1.2 倍。"])
+    assert "2,400 元" in out and "1.2 倍" in out
+    assert "18,618" not in out and "可以申請" not in out
+
+
+def test_只有一半的條件不會接到分號後面的話():
+    """「如果你是單身青年，第三級上限 2,400 元」是把兩件事接在一起，原文沒有這樣說。"""
+    out = _run(["如果你是單身青年，每月補貼 2,880 元；第三級上限 2,400 元。"])
+    assert out.startswith("第三級上限 2,400 元。")
+
+
+@pytest.mark.parametrize(
+    "answer, kept",
+    [
+        ("這項補貼主要是給單身青年，每月補貼 2,880 元。", "這項補貼主要是給單身青年"),
+        ("上限六萬一千一百三十七元，每月補貼 2,880 元。", "上限六萬一千一百三十七元"),
+        ("第三級上限 2,400 元，每月補貼 2,880 元，除非另有規定。", "除非另有規定"),
+    ],
+)
+def test_不是條件的話照樣留著(answer, kept):
+    assert kept in _run([answer], [*LAW, SOURCES[0]])
+
+
+def test_條件還有別的結論時只拿掉算出來的那一個():
+    out = _run(["如果你是單身青年，加碼 1.2 倍，每月補貼 2,880 元。"])
+    assert "如果你是單身青年，加碼 1.2 倍" in out and "2,880" not in out
+
+
 def test_日誌只寫找不到出處的數字有幾個(caplog):
     from app.chat.verify import log_ungrounded
     assert log_ungrounded("你的月薪 38,765 元。", LAW_SOURCES)
