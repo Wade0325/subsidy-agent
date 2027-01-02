@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from pydantic import BaseModel, Field
 
 
@@ -48,8 +50,7 @@ class PioneerRules(BaseModel):
 # ---------- 就業保險失業給付（unemployment-v*.yaml）----------
 
 class UnemploymentBenefit(BaseModel):
-    insured_age_min: int = Field(..., description="納保年齡下限（就保法第5條）")
-    insured_age_max: int = Field(..., description="納保年齡上限")
+    insured_age_min: int = Field(..., description="納保年齡下限（就保法第5條；沒有上限）")
     ratio: float = Field(..., description="給付率：平均月投保薪資之比率（就保法第16條）")
     months_default: int
     months_extended: int  # 離職退保時滿 45 歲或領有身心障礙證明
@@ -57,10 +58,17 @@ class UnemploymentBenefit(BaseModel):
     dependent_bonus: float = Field(..., description="每一受扶養眷屬加給比率（第19-1條）")
     dependent_max: int = Field(..., description="眷屬加給最多採計人數（最多計至 20%）")
     insured_salary_cap: int = Field(..., description="投保薪資分級表上限")
-    insured_salary_floor: int = Field(..., description="投保薪資分級表下限")
     source_url: str
     salary_table_source_url: str
     verified: bool
+
+
+class UnemploymentPrevious(BaseModel):
+    """新制施行前的規定，只用來提醒前 6 個月或投保期間還有一部分在舊制的人。"""
+
+    replaced_on: date = Field(..., description="新制施行日")
+    insured_age_max: int = Field(..., description="修正前的納保年齡上限")
+    insured_salary_cap: int = Field(..., description="修正前適用的投保薪資上限")
 
 
 class UnemploymentRelated(BaseModel):
@@ -75,6 +83,7 @@ class UnemploymentRelated(BaseModel):
 class UnemploymentRules(BaseModel):
     rule_version: str
     benefit: UnemploymentBenefit
+    previous: UnemploymentPrevious
     related: UnemploymentRelated
 
 

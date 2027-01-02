@@ -224,7 +224,7 @@ export const PROFILE_GROUPS: ProfileGroup[] = [
       {
         field: "avg_insured_salary",
         label: "平均月投保薪資",
-        hint: "離職前 6 個月平均，約等於月薪（上限 45,800）",
+        hint: "離職前 6 個月平均，約等於月薪（上限 50,600）",
         kind: "number",
         placeholder: "例如 38000",
         when: (p) => p.employment_status === "involuntary_unemployed",

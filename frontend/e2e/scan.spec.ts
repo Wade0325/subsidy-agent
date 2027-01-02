@@ -124,14 +124,14 @@ test("只填 1 歲：可判定的方案直接進不符合（4❌＋1⚠️），
   await page.goto("/", { waitUntil: "networkidle" });
   await page.locator("#scan-run").click();
   const results = page.locator("#scan-results");
-  // 年齡已足以判定：租補（未成年）、新尖兵/獎勵金（15-29）、失業給付（納保 15-65）
+  // 年齡已足以判定：租補（未成年）、新尖兵/獎勵金（15-29）、失業給付（納保 15 歲以上）
   await expect(results).toContainText("❌ 不符合（4）");
   await expect(results).toContainText("⚠️ 再補幾題就能確認（1）");
   await expect(page.locator("#card-ltc")).toContainText("失能等級");
   // 點開不符合可看到原因與依據
   await page.locator("#scan-ineligible > summary").click();
   await expect(page.locator("#card-rent")).toContainText("已成年");
-  await expect(page.locator("#card-unemployment")).toContainText("15 歲至 65 歲");
+  await expect(page.locator("#card-unemployment")).toContainText("年滿 15 歲以上");
 });
 
 test("表單資料存 localStorage：reload 後仍在", async ({ page }) => {

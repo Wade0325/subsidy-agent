@@ -1,24 +1,27 @@
 # 就業保險失業給付 規則表
 # 數字對帳：tests/unit/test_rules_conformance_career.py（對 reference/laws/ 原文）
-rule_version: "2026-07-27"
+rule_version: "2026-12-30"
 
 benefit:
-  insured_age_min: 15     # 就保法第5條：年滿十五歲以上，六十五歲以下之受僱勞工
-  insured_age_max: 65
+  insured_age_min: 15     # 就保法第5條：年滿十五歲以上之下列受僱勞工（沒有年齡上限）
   ratio: 0.6              # 就保法第16條：平均月投保薪資百分之六十
   months_default: 6       # 最長發給六個月
   months_extended: 9      # 離職退保時已滿四十五歲或領有身心障礙證明：最長九個月
   extended_age: 45
   dependent_bonus: 0.1    # 第19-1條：每一受扶養眷屬加給百分之十
   dependent_max: 2        # 最多計至百分之二十（= 2 人）
-  insured_salary_cap: 45800    # 115 年投保薪資分級表第 11 級上限
-  insured_salary_floor: 29500  # 第 1 級下限
+  insured_salary_cap: 50600    # 就業保險投保薪資分級表第 12 級
   source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL023221"
-  salary_table_source_url: "https://www.bli.gov.tw/0005475.html"
+  salary_table_source_url: "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032242/ch08/type1/gov82/num51/images/Eg01.pdf"
   verified: true
 
+previous:  # 新制施行前的規定：離職前 6 個月或投保期間還有一部分在舊制的人，要提醒他結果不同
+  replaced_on: 2027-01-01      # 施行細則第26條：自一百十六年一月一日施行
+  insured_age_max: 65          # 修正前第5條：六十五歲以下
+  insured_salary_cap: 45800    # 115 年勞工保險投保薪資分級表第 11 級（就業保險當時準用）
+
 related:  # 僅供結果說明，不進資格判定
-  early_reemployment_ratio: 0.5  # 第18條：按尚未請領金額之百分之五十一次發給
+  early_reemployment_ratio: 0.6  # 第18條：按尚未請領金額之百分之六十一次發給
   training_allowance_ratio: 0.6  # 第19條：職訓生活津貼＝平均月投保薪資 60%
   training_allowance_months: 6
   source_url: "https://www.bli.gov.tw/0006445.html"
