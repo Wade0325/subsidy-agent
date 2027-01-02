@@ -75,11 +75,11 @@ def _found_refs(expected: list[str], hits) -> tuple[list[str], list[str]]:
 def run_retrieval(case: dict) -> Outcome:
     t0 = time.time()
     hits = retrieve_multi(
-        [case["question"]], rerank_query=case["question"], topic=case.get("topic"), n=5
+        [case["question"]], rerank_query=case["question"], topic=case.get("topic")
     )
     expected = case.get("expect_refs", [])
     found, missing = _found_refs(expected, hits)
-    got = "、".join(f"{h.chunk.ref}({h.score:.2f})" for h in hits[:5]) or "（零命中）"
+    got = "、".join(f"{h.chunk.ref}({h.score:.2f})" for h in hits) or "（零命中）"
     failures = [f"未命中 {m}" for m in missing]
     return Outcome(
         case_id=case["id"],
@@ -133,7 +133,7 @@ def run_guard(case: dict) -> Outcome:
         offtopic = screened.blocked or (und is not None and und.intent == "offtopic")
         if not offtopic:
             # 前置理解沒判離題時，檢索門檻是第二道防線
-            hits = retrieve_multi([question], rerank_query=question, topic=case.get("topic"), n=5)
+            hits = retrieve_multi([question], rerank_query=question, topic=case.get("topic"))
             if hits:
                 failures.append(f"離題問題未被攔截，且檢索到 {len(hits)} 條")
 

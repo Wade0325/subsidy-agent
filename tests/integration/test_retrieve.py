@@ -52,6 +52,20 @@ def test_ranked_by_descending_score():
     assert scores == sorted(scores, reverse=True)
 
 
+def test_排第六的條文也交給模型(monkeypatch):
+    """房東的稅賦優惠要看住宅法第 15、16 條。收進 116 年的受理申請公告以後，真的重排模型把第 16 條
+    排在第 6：只交 5 段時，答案會漏掉地價稅。"""
+
+    class RankedReranker:
+        name = "stub-ranked"
+
+        def rerank(self, query, docs):
+            return [1 - i / 100 for i in range(len(docs))]
+
+    monkeypatch.setattr("app.chat.retrieve.get_reranker", lambda: RankedReranker())
+    assert len(retrieve("房東把房子租給領租金補貼的房客，有什麼稅賦優惠？", topic="rent")) >= 6
+
+
 def test_低於相關性門檻一律過濾(monkeypatch):
     """離題問題防護：重排分數全低於門檻時回空，不硬湊 top-n。"""
 

@@ -29,7 +29,12 @@ def extract_refs(query: str) -> list[str]:
     return list(dict.fromkeys(_REF_PATTERN.findall(query)))
 
 
-def retrieve(query: str, k: int = 12, n: int = 5, topic: str | None = None) -> list[RetrievedChunk]:
+# 一次搜尋交給 LLM 幾段。答案常要兩條一起看，語料變多以後，第二條會被擠到後面：房東的稅賦優惠
+# 要看住宅法第 15、16 條，收進 116 年的受理申請公告以後，第 16 條從第 5 名變成第 6 名
+DEFAULT_N = 7
+
+
+def retrieve(query: str, k: int = 12, n: int = DEFAULT_N, topic: str | None = None) -> list[RetrievedChunk]:
     return retrieve_multi([query], rerank_query=query, k=k, n=n, topic=topic)
 
 
@@ -37,7 +42,7 @@ def retrieve_multi(
     queries: list[str],
     rerank_query: str | None = None,
     k: int = 12,
-    n: int = 5,
+    n: int = DEFAULT_N,
     topic: str | None = None,
 ) -> list[RetrievedChunk]:
     """多查詢檢索：各查詢取 top-k 候選做聯集，再對 rerank_query 重排一次並套
