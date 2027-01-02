@@ -129,6 +129,8 @@ def test_超過65歲_提醒116年才納保與已領老年給付的人不適用()
     r = SCHEME.evaluate(make_profile(age=66))
     assert any("116 年 1 月 1 日" in w and "勞保局認定" in w for w in r.warnings)
     assert any("老年給付" in w and "養老給付" in w for w in r.warnings)
+    # 修正前第 5 條只收 65 歲以下：115 年離職時已超過 65 歲，當時不是被保險人，卡片卻會算出金額
+    assert any("115 年底以前離職、當時已超過 65 歲的人不能請領" in w for w in r.warnings)
     assert any(c.quote == "已領取勞工保險老年給付或公教人員保險養老給付。" for c in r.citations)
 
 

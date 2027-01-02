@@ -38,6 +38,7 @@ class UnemploymentScheme:
         specs = [FieldSpec("employment_status", "就業狀態")]
         # 非「非自願離職」已確定不符，不再追問年資與薪資
         if profile.employment_status == "involuntary_unemployed":
+            cap = load_scheme_rules("unemployment", UnemploymentRules).benefit.insured_salary_cap
             specs += [
                 FieldSpec("age", "年齡"),
                 FieldSpec(
@@ -46,7 +47,7 @@ class UnemploymentScheme:
                 ),
                 FieldSpec(
                     "avg_insured_salary", "平均月投保薪資",
-                    hint="離職前 6 個月平均月投保薪資，約等於月薪（上限 50,600 元）",
+                    hint=f"離職前 6 個月平均月投保薪資，約等於月薪（上限 {cap:,} 元）",
                 ),
             ]
         return specs
@@ -105,7 +106,8 @@ class UnemploymentScheme:
             warnings.append(
                 f"超過 {previous.insured_age_max} 歲的人從 {new_year} 年 {starts.month} 月 {starts.day} 日起"
                 "才納入就業保險，"
-                f"在那之前超過 {previous.insured_age_max} 歲的工作期間不算就保年資；"
+                f"在那之前超過 {previous.insured_age_max} 歲的工作期間不算就保年資，"
+                f"{new_year - 1} 年底以前離職、當時已超過 {previous.insured_age_max} 歲的人不能請領；"
                 "已領過勞工保險老年給付或公教人員保險養老給付的人不能參加，也就不能請領。以勞保局認定為準。"
             )
 

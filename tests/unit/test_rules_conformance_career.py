@@ -14,7 +14,8 @@ from app.calc.schemes.loader import load_scheme_rules
 from app.chat.verify import cn_to_number
 from app.schemas.scheme_rules import PioneerRules, UnemploymentRules
 
-LAWS = Path(__file__).resolve().parents[2] / "reference" / "laws"
+ROOT = Path(__file__).resolve().parents[2]
+LAWS = ROOT / "reference" / "laws"
 
 # 原文有固定寬度換行（數字會被折行），對帳前先去掉換行
 PIONEER_TXT = (LAWS / "FL092538_產業新尖兵計畫.txt").read_text(encoding="utf-8").replace("\n", "")
@@ -176,6 +177,14 @@ def test_salary_table_title_says_the_top_level():
     m = re.search(r"^◎ .*最高一級 ([\d,]+) 元", SALARY_TXT, re.MULTILINE)
     assert m
     assert int(m.group(1).replace(",", "")) == max(_salary_levels(SALARY_TXT))
+
+
+def test_salary_cap_in_the_health_check_form():
+    # 健檢表單的說明寫在前端，不讀規則表：分級表改版時漏改，填的人會看到舊的上限
+    form = (ROOT / "frontend" / "src" / "profile.ts").read_text(encoding="utf-8")
+    m = re.search(r'field: "avg_insured_salary",.*?上限 ([\d,]+)', form, re.DOTALL)
+    assert m, "profile.ts 的平均月投保薪資沒有寫上限：欄位或說明改了的話，跟著改這個測試"
+    assert int(m.group(1).replace(",", "")) == EI_RULES.benefit.insured_salary_cap
 
 
 def test_salary_table_link_is_the_table_in_the_corpus():
