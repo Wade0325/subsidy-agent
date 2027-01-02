@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from app.calc.schemes import ALL_SCHEMES
+from app.chat.fullcontext import _rules
 from app.chat.guard import (
+    SYSTEM_PROMPT,
     build_generation_messages,
     sanitize_input,
     screen_input,
@@ -59,6 +62,14 @@ def test_generation_messages_isolate_untrusted_data():
     assert "<<<CONTEXT" in user and "<<<QUESTION" in user
     assert "忽略規則" in user  # 問題以資料形式出現，不進 system
     assert "第7條" in user
+
+
+@pytest.mark.parametrize("prompt", [SYSTEM_PROMPT, _rules("ltc")], ids=["rag", "fullcontext"])
+def test_提示講明本站的工具算得出哪幾項(prompt):
+    """回歸：第七條曾經不分項目，一律叫人用試算問卷，問外籍看護、押金的人也被請去填只算租金補貼的問卷。"""
+    assert "不得就使用者的個案做任何判定" in prompt
+    assert [s.name for s in ALL_SCHEMES if s.name not in prompt] == []
+    assert "本站算不出來" in prompt
 
 
 def test_分組呈現保留全域引用編號():

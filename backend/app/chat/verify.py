@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 
 from app import logs
+from app.calc.schemes import QUESTIONNAIRE_SCOPE, SCAN_SCOPE
 
 logger = logging.getLogger("rent.verify")
 
@@ -207,9 +208,10 @@ def log_ungrounded(answer: str, sources: list[str]) -> list[str]:
 # 視窗刻意放寬到整句：判定動詞與被判定的名詞之間可以隔很遠（「您符合單身青年
 # （1.2倍加碼）及板橋區第二級上限（4,000元）資格。」）。
 _S = r"[^。！？\n]*?"
+_THIRD_PERSON = re.compile(rf"(屬於?|列為){_S}第?[一二三1-3]\s*級")
 _CASE_SPECIFIC = [
     re.compile(rf"(你|您|妳){_S}(屬|是|為|符合|適用|列入){_S}第?[一二三1-3]\s*級"),
-    re.compile(rf"(屬於?|列為){_S}第?[一二三1-3]\s*級"),
+    _THIRD_PERSON,
     re.compile(rf"(你|您|妳){_S}(符合|不符合|具備|不具備|滿足){_S}(資格|條件|身分)"),
     re.compile(rf"(你|您|妳){_S}(適用|可獲|可乘|享有){_S}倍"),
     re.compile(rf"(你|您|妳){_S}(可領|能領|可獲得|可申請到|每月可)"),
@@ -218,12 +220,20 @@ _CASE_SPECIFIC = [
 # 不能因為出現「第三級」三個字就把整份說明砍掉。
 _RULE_STATEMENT = re.compile(r"第[一二三1-3]\s*級[：:，,]|級距|條件如下|依附表|附表[一二三四五六]")
 
+# 條文裡有兩種寫法長得像判定：附表四用另外兩級定義第二級；長照用一段等級當條件，講的是一群人。
+# 只遮掉那幾個字再檢查，不豁免整句：同一句後面接著判定某個人時照樣要擋。
+_RULE_WORDING = re.compile(
+    r"^[-*|\s\d.]*第[一二三1-3]\s*級[*\s]*(?:[：:|（(]|則?(?:是指|是|為|指))[*\s「]*非屬"
+    r"|被照顧者屬[^，；、。！？\n]*?級至"
+    r"|級至第?\s*[1-8]\s*級(?:者|的人|時)"
+)
+
 # 「拒絕判定」的語氣要豁免：「無法直接判定您可領金額」正是我們希望模型講的話，
 # 卻含有「您可領」。注意這指的是「拒絕做判定」，不是「判定為否定」——
 # 「您不符合資格」仍然是個案判定，照樣攔下。
 _REFUSAL = re.compile(
     r"(無法|不能|無從|不予|不會|沒辦法|不由|須|需|請|建議)[^。！？\n]{0,10}"
-    r"(判定|判斷|告知|計算|推估|確定|提供|回答|問卷|試算|審查)"
+    r"(判定|判斷|告知|計算|推估|確定|提供|回答|問卷|試算|健檢|審查)"
 )
 
 
@@ -235,9 +245,10 @@ def case_specific_claims(text: str) -> list[str]:
         return []
     found = []
     for pattern in _CASE_SPECIFIC:
-        m = pattern.search(text)
+        target = _RULE_WORDING.sub("…", text) if pattern is _THIRD_PERSON else text
+        m = pattern.search(target)
         # 命中位置之前若出現「無法判定…」這類拒絕語氣，視為免責句而非判定
-        if m and not _REFUSAL.search(text[: m.end()]):
+        if m and not _REFUSAL.search(target[: m.end()]):
             found.append(m.group(0))
     return found
 
@@ -247,14 +258,17 @@ _SENTENCE_END = "。！？\n"
 # 一個壞數字一起帶走（模型也常整段只用逗號、完全不下句號）。
 _CLAUSE_SPLIT = re.compile(r"(?<=[，；、])")
 
+# 每個主題共用同一段說明，所以要講清楚哪個工具算得出哪幾項
+_TOOLS_HINT = (
+    f"要知道自己的結果，{QUESTIONNAIRE_SCOPE}可以用試算問卷；"
+    f"「補助健檢」可以一次看這幾項：{SCAN_SCOPE}。其他項目請洽主管機關。"
+)
 SUPPRESSED_NOTE = (
-    "\n\n（本回答中有部分內容涉及個案金額或資格判定，已略去——這類判定一律由"
-    "本站的試算問卷逐題確認你的條件後，以確定性規則計算，不由問答推估。）"
+    "\n\n（有部分內容涉及個案的金額或資格判定，已略去：問答只說明規則，不推估個案。"
+    f"{_TOOLS_HINT}）"
 )
 NOTHING_NOTE = (
-    "這個問題需要就你的個別條件做金額與資格判定，問答不做這類推估。"
-    "請使用本站的試算問卷，它會逐題確認你的條件後以確定性規則計算，"
-    "並列出完整計算式與法規出處。"
+    f"這個問題要依你的個別條件判定金額或資格，問答不做這類推估。{_TOOLS_HINT}"
 )
 
 

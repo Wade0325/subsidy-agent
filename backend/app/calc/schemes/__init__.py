@@ -15,3 +15,7 @@ ALL_SCHEMES: list[Scheme] = [
     UnemploymentScheme(),
     LtcScheme(),
 ]
+
+# 試算問卷與補助健檢各算得出哪幾項。問答請人改用工具時照這裡講，算不出來的才不會也叫人去填
+QUESTIONNAIRE_SCOPE = "租金補貼"
+SCAN_SCOPE = "、".join(scheme.name for scheme in ALL_SCHEMES)
