@@ -69,7 +69,6 @@ class UnemploymentRelated(BaseModel):
     early_reemployment_ratio: float  # 提早就業獎助：尚未請領餘額之比率（第18條）
     training_allowance_ratio: float  # 職訓生活津貼（第19條）
     training_allowance_months: int
-    source_url: str
 
 
 class UnemploymentRules(BaseModel):

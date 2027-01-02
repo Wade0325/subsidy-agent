@@ -20,7 +20,9 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
+from app.chat.links import jump_to, open_at
 from app.chat.models import Chunk
+from app.chat.refs import ARTICLE_HEAD
 from app.chat.segments import split_segments
 
 logger = logging.getLogger("rent.parse")
@@ -122,18 +124,26 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
 # 附表四/五在官方申請網站「分級制度說明」頁。key 用 startswith 比對，涵蓋「附表四·1」子塊
 RENT_TABLES_FILE = "laws/GL001395_作業規定附表_115.txt"
 RENT_TABLE_URLS = {
-    "附表一": "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6",
-    "附表四": "https://has.nlma.gov.tw/house300e/front/infoExtend",
-    "附表五": "https://has.nlma.gov.tw/house300e/front/infoExtend",
+    "附表一": jump_to("https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6",
+                  "家庭成員之平均每人每月所得基準"),
+    "附表四": jump_to("https://has.nlma.gov.tw/house300e/front/infoExtend", "每月租金補貼金額表"),
+    "附表五": jump_to("https://has.nlma.gov.tw/house300e/front/infoExtend", "每月租金補貼金額加碼表"),
 }
 
 # 長照附表 chunk 的顯示來源：連結點開要看得到那個數字（law.moj 法規頁只有附件下載連結）。
 # 附表二各等級額度在 1966「申請長照服務」頁直接列出；附表四的照顧組合，1966 各服務頁
 # 有列出價格的代碼改指該頁（見 _ltc_code_urls）；附表五各服務的部分負擔比率沒有中央
-# 網頁逐項列出，維持法規頁
+# 網頁逐項列出，和其餘的代碼一樣開到附表 PDF 的那一頁
 LTC_TABLES_FILE = "laws/L0070059_長照給付辦法附表.txt"
 LTC_1966_FILE = "laws/MOHW_長照服務項目與給付_1966.txt"
-LTC_TABLE_URLS = {"附表二": "https://1966.gov.tw/LTC/cp-6533-70777-207.html"}
+LTC_TABLE_URLS = {"附表二": jump_to("https://1966.gov.tw/LTC/cp-6533-70777-207.html", "長照服務給付額度表")}
+
+# 官方網頁上只有附件、沒有這些文字的檔案：連結只能開到掛著附件的那一頁（附件點了會下載）
+ATTACHMENT_ONLY_FILES = {
+    "laws/MOHW_長照十年計畫3.0_核定本節選.txt",
+    "laws/WDA_產業新尖兵計畫問答集.txt",
+    "laws/BLI_勞保投保薪資分級表_115.txt",
+}
 
 # 需要指定切法的檔案；其餘依內容判斷（見 _detect_layout）
 LAYOUTS = {
@@ -211,6 +221,7 @@ class Piece:
     body: str
     url: str | None = None  # 段落自己的原頁網址（section 切法）；None 用整份文件的網址
     group: int = 0  # 迷你塊只在同一群組（同一大段落／附表／節）內合併
+    no: str = ""  # 官方網站寫法的條號或點次（「19-2」）；沒有條號的段落是空字串
 
 
 MIN_BODY_CHARS = 6  # 比這更短的段落是空標題或殘渣，不成塊
@@ -242,46 +253,42 @@ class _Collector:
         self.ref: str | None = None
         self.lines: list[str] = []
         self.url: str | None = None
+        self.no = ""
         self.group = 0
 
     def start(self, ref: str | None, lines: list[str], url: str | None = None,
-              new_group: bool = False) -> None:
+              new_group: bool = False, no: str = "") -> None:
         self.flush()
         if new_group:
             self.group += 1
-        self.ref, self.lines, self.url = ref, lines, url
+        self.ref, self.lines, self.url, self.no = ref, lines, url, no
 
     def flush(self) -> None:
         body = "\n".join(self.lines).strip()
         if self.ref is not None and len(body) >= MIN_BODY_CHARS:
-            self.pieces.append(Piece(self.ref, body, self.url, self.group))
+            self.pieces.append(Piece(self.ref, body, self.url, self.group, self.no))
         self.lines = []
 
 
 # ---------- article：法律與法規命令 ----------
 
-# 只認「整行就是條號」的標題：內文提到「依第 18 條規定」不能被當成條文開頭
-# （勞保局彙整檔曾因此整份被切成「第18條·1、第18條·2…」）
-_ARTICLE_HEAD = re.compile(
-    r"^[ \t　]*第\s*(?P<num>[\d一二三四五六七八九十百千零〇]+)(?:-(?P<dash>\d+))?\s*條"
-    r"(?:\s*之\s*(?P<sub>[\d一二三四五六七八九十]+))?[ \t　]*(?:（[^）\n]*）)?[ \t　]*$",
-    re.M,
-)
 # 章節標題夾在兩條之間，會被併進前一條的尾巴，切掉
 _CHAPTER_LINE = re.compile(r"^[ \t　]*第\s*[一二三四五六七八九十百]+\s*[編章節](?:[ \t　].*)?\n?", re.M)
 
 
 def _split_articles(text: str) -> list[Piece]:
-    marks = list(_ARTICLE_HEAD.finditer(text))
+    marks = list(ARTICLE_HEAD.finditer(text))
     pieces = []
     for i, m in enumerate(marks):
         end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
         body = _CHAPTER_LINE.sub("", text[m.start():end]).strip()
-        ref = f"第{_cn_int(m['num'])}" + (f"-{m['dash']}" if m["dash"] else "") + "條"
+        no = f"{_cn_int(m['num'])}" + (f"-{m['dash']}" if m["dash"] else "")
+        ref = f"第{no}條"
         if m["sub"]:
             ref += f"之{_cn_int(m['sub'])}"
+            no += f"-{_cn_int(m['sub'])}"
         if len(body) >= MIN_BODY_CHARS:
-            pieces.append(Piece(ref, body))
+            pieces.append(Piece(ref, body, no=no))
     return pieces
 
 
@@ -314,7 +321,7 @@ def _split_points(text: str) -> list[Piece]:
             pending, in_annex = [], True
             continue
         if not in_annex and (m := _POINT_HEAD.match(ln)):
-            out.start(f"{part}第{m.group(1)}點", pending + [ln])
+            out.start(f"{part}第{m.group(1)}點", pending + [ln], no=str(_cn_int(m.group(1))))
             pending = []
             continue
         if pending or out.ref is None:
@@ -327,6 +334,10 @@ def _split_points(text: str) -> list[Piece]:
     return out.pieces
 
 
+# 語料檔裡寫「這一段在哪一頁」的行：引用連結點開就是那一頁
+_SECTION_SOURCE = re.compile(r"^（來源：(?P<url>https?://[^\s；;）]+)[^）]*）$")
+
+
 # ---------- table：附表 ----------
 
 _TABLE_HEAD = re.compile(r"^附表[一二三四五六七八九十]+(?:之[一二三四五六七八九十]+)?")
@@ -335,20 +346,27 @@ _RECORD_HEAD = re.compile(r"^【(?P<cat>[^】]*)】(?:(?P<code>[A-Z]{2}\d{2}[a-z
 
 
 def _split_tables(text: str) -> list[Piece]:
+    """「附表X」為界。「（來源：…#page=N）」行表示從這裡開始的內容在 PDF 的第 N 頁。"""
     out = _Collector()
     table = None
+    url: str | None = None
     for ln in text.split("\n"):
         line = ln.strip()
         if m := _TABLE_HEAD.match(line):
-            table = m.group(0)
+            table, url = m.group(0), None
             out.start(table, [ln], new_group=True)
             continue
         if table is None:
             continue  # 第一個附表標題前的文字不收
+        if s := _SECTION_SOURCE.match(line):
+            url = s["url"]
+            if out.ref == table:
+                out.url = url
+            continue
         if r := _RECORD_HEAD.match(line):
             if out.ref == table and len(out.lines) == 1:
                 out.lines = []  # 附表標題後直接接紀錄：標題不自成只有一行的空塊
-            out.start(f"{table}·{r['code'] or r['cat'] + '通則'}", [ln])
+            out.start(f"{table}·{r['code'] or r['cat'] + '通則'}", [ln], url)
             continue
         out.lines.append(ln)
     out.flush()
@@ -358,7 +376,6 @@ def _split_tables(text: str) -> list[Piece]:
 # ---------- section：網頁彙整檔 ----------
 
 _SECTION_HEAD = re.compile(r"^◎\s*(?P<title>\S.*?)\s*$")
-_SECTION_SOURCE = re.compile(r"^（來源：(?P<url>https?://[^\s；;）]+)[^）]*）$")
 
 
 def _split_sections(text: str) -> list[Piece]:
@@ -468,7 +485,7 @@ _SPLITTERS = {
 
 
 def _detect_layout(text: str) -> str:
-    if len(_ARTICLE_HEAD.findall(text)) >= 2:
+    if len(ARTICLE_HEAD.findall(text)) >= 2:
         return "article"
     lines = text.split("\n")
     if sum(1 for ln in lines if _TABLE_HEAD.match(ln.strip())) >= 2:
@@ -505,9 +522,13 @@ def _merge_tiny(pieces: list[Piece]) -> list[Piece]:
     for p in pieces:
         prev = merged[-1] if merged else None
         if prev and len(p.body) < MIN_CHUNK_CHARS and p.group == prev.group:
-            # 前言通常只有法規名稱：短的第一點併進來時，改用第一點的 ref
-            ref = p.ref if prev.ref == "前言" else _range_ref(prev.ref, p.ref)
-            merged[-1] = replace(prev, ref=ref, body=prev.body + "\n" + p.body)
+            # 前言通常只有法規名稱：短的第一點併進來時，改用第一點的 ref。
+            # 併成範圍時不留點次：單一點的網頁看不到後面幾點，要開整部法規的頁面
+            preface = prev.ref == "前言"
+            merged[-1] = replace(
+                prev, ref=p.ref if preface else _range_ref(prev.ref, p.ref),
+                body=prev.body + "\n" + p.body, no=p.no if preface else "",
+            )
         else:
             merged.append(p)
     return merged
@@ -561,16 +582,18 @@ def _ltc_code_urls() -> dict[str, str]:
     return mapping
 
 
-def _source_url(rel: str, ref: str, default: str) -> str:
-    """附表 chunk 改指「逐字列出該數字」的官方網頁；其餘用整份文件的網址。"""
+def _source_url(rel: str, piece: Piece, default: str, document: str) -> str:
+    """打開就看得到這一段的官方網址：附表指到列出那個數字的網頁或 PDF 的那一頁，條文指到那一條。"""
     if rel == RENT_TABLES_FILE:
-        return next((u for k, u in RENT_TABLE_URLS.items() if ref.startswith(k)), default)
+        return next((u for k, u in RENT_TABLE_URLS.items() if piece.ref.startswith(k)), default)
     if rel == LTC_TABLES_FILE:
-        if ref in LTC_TABLE_URLS:
-            return LTC_TABLE_URLS[ref]
-        code = ref.partition("·")[2]
-        return _ltc_code_urls().get(code, default)
-    return default
+        code = piece.ref.partition("·")[2]
+        if page := _ltc_code_urls().get(code):
+            return jump_to(page, code)
+        return LTC_TABLE_URLS.get(piece.ref) or piece.url or default
+    if rel in ATTACHMENT_ONLY_FILES or piece.ref == "前言":
+        return default
+    return open_at(piece.url or default, piece.no, piece.body, document)
 
 
 def build_chunks(topic: str | None = None) -> list[Chunk]:
@@ -580,7 +603,8 @@ def build_chunks(topic: str | None = None) -> list[Chunk]:
     for rel, name, url, revised, status, entry_topic in CORPUS:
         if topic is not None and entry_topic != topic:
             continue
-        layout, pieces = split_chunks(source_text(rel), LAYOUTS.get(rel))
+        document = source_text(rel)
+        layout, pieces = split_chunks(document, LAYOUTS.get(rel))
         if not pieces:
             logger.warning("切塊 %s：切出 0 塊，來源可能是空檔或格式異常", rel)
             continue
@@ -589,7 +613,7 @@ def build_chunks(topic: str | None = None) -> list[Chunk]:
                     Path(rel).name, entry_topic, layout,
                     len(pieces), min(lens), sum(lens) // len(lens), max(lens))
         for p in pieces:
-            src = p.url or _source_url(rel, p.ref, url)
+            src = _source_url(rel, p, url, document)
             logger.debug("  chunk[%d]《%s·%s》%d 字｜%s…",
                          cid, name, p.ref, len(p.body), p.body[:40].replace("\n", "␤"))
             chunks.append(Chunk(

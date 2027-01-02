@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from app.chat.parse import build_chunks, split_chunks, strip_header
 
 
@@ -125,10 +127,28 @@ def test_ltc_tables_are_split_per_care_code_with_prices():
 def test_ltc_table_links_point_to_pages_that_show_the_numbers():
     chunks = {c.ref: c for c in build_chunks("ltc") if c.law_name == "長期照顧服務申請及給付辦法附表"}
     # 附表二各等級額度：1966「申請長照服務」頁直接列出
-    assert chunks["附表二"].source_url == "https://1966.gov.tw/LTC/cp-6533-70777-207.html"
+    assert chunks["附表二"].source_url.startswith("https://1966.gov.tw/LTC/cp-6533-70777-207.html#:~:text=")
     # 喘息、專業服務的代碼在 1966 服務頁連同價格列出
-    assert chunks["附表四·GA05"].source_url == "https://1966.gov.tw/LTC/cp-6454-70075-207.html"
-    assert chunks["附表四·CB02"].source_url == "https://1966.gov.tw/LTC/cp-6451-70123-207.html"
-    # 輔具頁只列代碼沒有價格：維持法規頁
-    assert chunks["附表四·EC11"].source_url.startswith("https://law.moj.gov.tw/")
-    assert chunks["附表五"].source_url.startswith("https://law.moj.gov.tw/")
+    assert chunks["附表四·GA05"].source_url == "https://1966.gov.tw/LTC/cp-6454-70075-207.html#:~:text=GA05"
+    assert chunks["附表四·CB02"].source_url == "https://1966.gov.tw/LTC/cp-6451-70123-207.html#:~:text=CB02"
+    # 輔具頁只列代碼沒有價格：開到附表 PDF 的那一頁
+    pdf = "https://law.moj.gov.tw/LawClass/LawGetFile.ashx?FileId="
+    assert chunks["附表四·EC11"].source_url == f"{pdf}0000398331#page=36"
+    assert chunks["附表五"].source_url == f"{pdf}0000398333#page=1"
+
+
+def test_ltc_table_records_open_the_pdf_page_they_are_printed_on():
+    for c in build_chunks("ltc"):
+        if c.law_name == "長期照顧服務申請及給付辦法附表" and "1966.gov.tw" not in c.source_url:
+            assert re.fullmatch(r".*FileId=\d+#page=\d+", c.source_url), c.ref
+            assert "（來源：" not in c.text, c.ref
+
+
+def test_table_page_lines_apply_until_the_next_one():
+    text = (
+        "附表四 照顧組合\n（來源：https://example.gov.tw/a.pdf#page=1）\n"
+        "【居家照顧】BA01 基本身體清潔：給（支）付價格 260 元\n【居家照顧】BA02 基本日常照顧：給（支）付價格 195 元\n"
+        "（來源：https://example.gov.tw/a.pdf#page=2）\n【居家照顧】BA03 測量生命徵象：給（支）付價格 35 元"
+    )
+    _, pieces = split_chunks(text, "table")
+    assert [(p.ref, p.url[-1]) for p in pieces] == [("附表四·BA01", "1"), ("附表四·BA02", "1"), ("附表四·BA03", "2")]

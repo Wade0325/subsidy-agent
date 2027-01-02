@@ -299,7 +299,7 @@ subsidy-agent/
 
 ### 新增或更新補助的規則
 
-1. 把官方原文放進 `reference/laws/`，來源、版本與授權登記在 `reference/sources.yaml`（[ADR 0008](docs/adr/0008-corpus-comes-from-official-sources.md)）。要讓問答也查得到，再加進 `backend/app/chat/parse.py` 的 `CORPUS`。
+1. 把官方原文放進 `reference/laws/`，來源、版本與授權登記在 `reference/sources.yaml`（[ADR 0008](docs/adr/0008-corpus-comes-from-official-sources.md)）。要讓問答也查得到，再加進 `backend/app/chat/parse.py` 的 `CORPUS`。「官方來源」的連結會自己指到那一條（`backend/app/chat/links.py`）；PDF 附表在內文寫上「（來源：網址#page=頁碼）」，官方網頁上只有附件時列進 `ATTACHMENT_ONLY_FILES`。
 2. 數字寫進規則表：租金補貼在 `backend/app/calc/rules/`，其他在 `backend/app/calc/schemes/rules/`，檔名帶日期，程式讀日期最新的那一份。每一組數字附上看得到它的官方網址。
 3. 在 `tests/unit/test_rules_conformance*.py` 加上和原文比對的測試（[ADR 0002](docs/adr/0002-rule-tables-must-match-the-official-text.md)）。
 4. 新的補助另外寫一個方案（`backend/app/calc/schemes/`，照現有的寫），登記在 `schemes/__init__.py` 的 `ALL_SCHEMES`。需要新的個人資料欄位時，後端的 `app/schemas/profile.py`、前端的 `src/api.ts` 與 `src/profile.ts` 一起加，測試會檢查有沒有漏。

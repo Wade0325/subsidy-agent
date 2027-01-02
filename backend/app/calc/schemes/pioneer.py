@@ -21,6 +21,7 @@ _QUOTES: dict[str, Quote] = {
     "student": ("產業新尖兵計畫問答集", "片段", "不含日間部在學學生"),
     "fee": ("產業新尖兵計畫", "第八點", "補助每一參訓青年自付額及訓練單位所代墊之訓練費用"),
     "self_pay": ("產業新尖兵計畫", "第六點", "繳交自行負擔之新臺幣（以下同）一萬元訓練費用"),
+    "self_pay_refund": ("產業新尖兵計畫", "第八點", "結訓日次日起九十日內，已依法參加就業保險"),
     "reward_target": ("失業青年職前訓練獎勵要點", "第四點", "本要點獎勵對象為本國籍失業青年，年滿十五歲至二十九歲"),
     "reward_hours": ("失業青年職前訓練獎勵要點", "第四點", "每月訓練總時數應達一百小時以上"),
     "reward_amount": ("失業青年職前訓練獎勵要點", "第五點", "政策性產業課程：每月發給新臺幣八千元"),
@@ -99,21 +100,24 @@ class PioneerScheme:
         citer.add("not_employed")
         citer.add("student")
         citer.add("once")
-        citer.add("fee")
-        citer.add("self_pay")
         steps = [
             CalcStep(
                 label="訓練費補助",
                 detail=f"自付額＋訓練單位代墊訓練費合計最高 {p.training_fee_cap:,} 元",
-                source_url=p.source_url,
+                source_url=citer.cite("fee"),
             ),
             CalcStep(
                 label="自付額",
+                detail=f"須先繳自付額 {p.self_pay:,} 元",
+                source_url=citer.cite("self_pay"),
+            ),
+            CalcStep(
+                label="自付額退還",
                 detail=(
-                    f"須先繳自付額 {p.self_pay:,} 元；結訓（出席達 2/3）且結訓日次日起 "
-                    f"{p.self_pay_refund_days} 日內依法參加就業保險者，可申請退還自付額"
+                    f"結訓（出席達 2/3）且結訓日次日起 {p.self_pay_refund_days} 日內"
+                    "依法參加就業保險者，可申請退還自付額"
                 ),
-                source_url=p.source_url,
+                source_url=citer.cite("self_pay_refund"),
             ),
         ]
         return SchemeResult(
@@ -205,12 +209,12 @@ class TrainingRewardScheme:
                     f"政策性產業課程每月 {r.monthly:,} 元，"
                     f"合計上限 {r.total_cap:,} 元（{r.total_cap // r.monthly} 個月）"
                 ),
-                source_url=r.source_url,
+                source_url=citer.cite("reward_amount"),
             ),
             CalcStep(
                 label="時數門檻",
                 detail=f"訓練期間每月訓練總時數應達 {r.min_monthly_hours} 小時以上",
-                source_url=r.source_url,
+                source_url=citer.cite("reward_hours"),
             ),
         ]
         return SchemeResult(
