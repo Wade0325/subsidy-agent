@@ -229,24 +229,32 @@ _REFUSAL = re.compile(
 # 條件的開頭與結尾。「主要是」「六萬一千」「若干」「十小時」裡的不是
 _IF = r"(?:如果|假如|假設|(?<![主需須定不])要是|若(?!干)|(?<![一二三四五六七八九十百千\d])萬一|一旦|只要|除非)"
 _WHEN = r"(?:的話|(?<!小)時候?)"
-# 結論的開頭。「就業」「規則」「立即」「方便」裡的不是
-_THEN = r"(?:就(?![業學醫讀職診任])|(?<![規細原準守])則|(?<![立隨])即(?![使將])|(?<![方順])便(?![利民])|那麼)"
+# 結論的開頭。「就業」「就近」「規則」「立即」「即時」「方便」「不便」裡的不是
+_THEN = (
+    r"(?:就(?![業學醫讀職診任近養地])|(?<![規細原準守])則|(?<![立隨])即(?![使將時])"
+    r"|(?<![方順不])便(?![利民])|那麼)"
+)
 _SPAN = rf"(?:(?!{_THEN}).)*"  # 還沒講到結論的一段
-# 「如果你不符合資格」講的是條件，沒有替他認定。「若無弱勢身分屬第三級」的「若」管的是弱勢身分，
-# 所以判定的動詞要緊接在「如果」或「你」後面才算。
+# 「如果你不符合資格」講的是條件，沒有替他認定：判定的動詞要緊接在「如果」或「如果你」後面。
+# 「如果」和「你」之間只能是「（爭議結果）確定」這種話，「若無弱勢身分您屬於第三級」的「您」已經是結論的主詞。
 _IF_BEFORE = re.compile(
-    rf"{_IF}(?:{_SPAN}[你您妳])?(?:還|仍|也|又|都|並|已經?|確定|剛好|不)*"
-    rf"(?=符合|具備|滿足|屬|列|適用|可|能|享有|是|為){_SPAN}$"
+    rf"{_IF}(?:(?:(?:(?!{_THEN}|{_WHEN}).)*(?:確定|認定|認為|發現))?[你您妳])?"
+    r"(?:目前|現在|之後|後來|還|仍|也|又|都|並|已經?|確定|剛好|不)*$"
 )
 _IF_AFTER = re.compile(rf"^{_SPAN}{_WHEN}$")
+_NEW_CLAIM = re.compile(rf"[，；：:。！？\n]|{_THEN}")  # 動詞和級別之間換了一句話，後面那個才是結論
+# 找判定在哪個子句用的，不用來切：半形逗號與冒號也算。切的時候用 _CLAUSE_SPLIT
 _CLAUSE_MARK = re.compile(r"[，；、：:。！？\n]|,(?!\d)")
 
 
-def _is_condition(text: str, end: int) -> bool:
-    """end 之前那個判定所在的子句，是不是在講條件（如果…、…的話、…時），而不是認定。"""
-    start = max((m.end() for m in _CLAUSE_MARK.finditer(text, 0, end)), default=0)
-    stop = m.start() if (m := _CLAUSE_MARK.search(text, end)) else len(text)
-    return bool(_IF_BEFORE.search(text[start:end]) or _IF_AFTER.search(text[end:stop]))
+def _inside_condition(text: str, m: re.Match[str]) -> bool:
+    """命中的判定是不是寫在條件裡（如果你…、你…的話、你…時），而不是替他認定。"""
+    verb = m.start(min(2, m.re.groups))  # 判定的動詞是第 2 組；沒有主詞的「屬於第二級」是第 1 組
+    if _NEW_CLAIM.search(text[verb : m.end()]):
+        return False
+    start = max((mark.end() for mark in _CLAUSE_MARK.finditer(text, 0, verb)), default=0)
+    stop = mark.start() if (mark := _CLAUSE_MARK.search(text, m.end())) else len(text)
+    return bool(_IF_BEFORE.search(text[start:verb]) or _IF_AFTER.search(text[m.end() : stop]))
 
 
 def case_specific_claims(text: str) -> list[str]:
@@ -260,53 +268,73 @@ def case_specific_claims(text: str) -> list[str]:
         found += [
             m.group(0) for m in pattern.finditer(text)
             # 命中位置之前若出現「無法判定…」這類拒絕語氣，視為免責句而非判定
-            if not _REFUSAL.search(text[: m.end()]) and not _is_condition(text, m.end())
+            if not _REFUSAL.search(text[: m.end()]) and not _inside_condition(text, m)
         ]
     return found
 
 
 _SENTENCE_END = "。！？\n"
 # 子句切點：整句被判定有問題時退而逐子句檢查，讓正確的法規引述不會被同句裡的
-# 一個壞數字一起帶走（模型也常整段只用逗號、完全不下句號）。
+# 一個壞數字一起帶走（模型也常整段只用逗號、完全不下句號）。不切半形逗號，金額裡有。
 _CLAUSE_SPLIT = re.compile(r"(?<=[，；、])")
-_CONDITION = re.compile(rf"{_IF}{_SPAN}$|{_WHEN}[，、]$")
-_MORE = re.compile(r"^\s*(?:且|並|而且|或|以及|同時)")  # 接著同一串條件：「如果你單身，且沒有自有住宅」
-_LEAD = re.compile(r"後[，、]$")  # 「提出申請後，」也要有下文
-_ASKS = re.compile(r"是否|能否|可否|是不是|有沒有|符不符合|多少|幾|哪")  # 只是在問，後面的說明不靠它
+_CONDITION_CLAUSE = re.compile(rf"{_IF}{_SPAN}$|{_WHEN}[，、]$")
+# 接著同一串條件：「如果你單身，且沒有自有住宅」，或沒有寫「且」的「如果你單身，年收入低於…，可以申請」
+_AND = re.compile(r"^\s*(?:且|並|而且|或|以及|同時)")
+_LIMIT = re.compile(r"低於|高於|少於|多於|小於|大於|超過|未滿|未達|不到|不滿|不足|以[上下內]")
+_GOVERNS_BEFORE = re.compile(r"只要|除非")  # 寫在中間時也管前面：「都可以申請，只要年收入低於…，不限年齡」
+_OWN_RESULT = re.compile(r"(?:為|是|可以?領|能領|可獲得?|補助|補貼)\s*\d")  # 「若加碼 1.2 倍為 2,880 元」自己有結論
+_NEEDS_REST = re.compile(r"後[，、]$")  # 「提出申請後，」要有下文
+_ASKS = re.compile(  # 只是在問，或在說看什麼決定，後面的說明不靠它
+    r"是否|能否|可否|能不能|可不可|是不是|有沒有|符不符合|多少|幾|哪|要看(?![護診醫病])|而定|取決"
+)
 
 
-def _conditions(clauses: list[str]) -> list[range]:
+def _condition_runs(clauses: list[str]) -> list[range]:
     """哪幾個子句連起來是同一串條件。"""
     runs, n = [], 0
     while n < len(clauses):
         first = n
-        if _CONDITION.search(clauses[n].strip()):
-            while n + 1 < len(clauses) and (clauses[n].endswith("、") or _MORE.search(clauses[n + 1])):
+        if _CONDITION_CLAUSE.search(clauses[n].strip()):
+            while n + 1 < len(clauses) and (
+                clauses[n].endswith("、")
+                or _AND.search(clauses[n + 1])
+                or (n + 2 < len(clauses) and _LIMIT.search(clauses[n + 1]))  # 最後一個子句是結論
+            ):
                 n += 1
             runs.append(range(first, n + 1))
         n += 1
     return runs
 
 
+def _ruled_by(clauses: list[str], run: range) -> list[int]:
+    """這一串條件管的是哪幾個子句。通常是後面的；寫在最後，或是「只要、除非」時，前面的也是。"""
+    after = range(run.stop, len(clauses))
+    if after:
+        before = _GOVERNS_BEFORE.search(clauses[run.start]) and not re.match(_THEN, clauses[run.stop].strip())
+    else:
+        before = not _OWN_RESULT.search(clauses[run.stop - 1])
+    return [*(range(run.start) if before else ()), *after]
+
+
 def _dropped(clauses: list[str], bad: list[bool]) -> list[bool]:
     """每個子句要不要拿掉。條件和它的結論要一起留、一起拿掉：「要是你不符合條件，錢要還回去」
     只留後半句，就變成不管符不符合都要還。"""
-    gone, runs = list(bad), _conditions(clauses)
+    gone, runs = list(bad), _condition_runs(clauses)
     for run in runs:
         if any(bad[n] for n in run):
-            ruled = range(run.stop, len(clauses)) or range(run.start)  # 條件寫在最後時，管的是前面
-            for n in [*run, *ruled]:
+            for n in [*run, *_ruled_by(clauses, run)]:
                 gone[n] = True
     for n, clause in enumerate(clauses):
         if case_specific_claims(clause) and not _ASKS.search(clause):  # 後面的話是從這個判定推出來的
             gone[n:] = [True] * (len(clauses) - n)
             break
-    runs += [range(n, n + 1) for n, clause in enumerate(clauses) if _LEAD.search(clause.strip())]
     for run in runs:
-        # 結論都拿掉了，不留下只有一半的條件；前面還有話時，條件可能是管前面的，留著
-        if run.stop < len(clauses) and all(gone[: run.start]) and all(gone[run.stop :]):
-            for n in run:
-                gone[n] = True
+        # 緊接著的結論拿掉了，條件不能接到更後面不相干的話上。前面還有話時，條件可能是管前面的，留著
+        if run.stop < len(clauses) and gone[run.stop] and all(gone[: run.start]):
+            gone[run.start :] = [True] * (len(clauses) - run.start)
+    for n, clause in enumerate(clauses[:-1]):
+        if _NEEDS_REST.search(clause.strip()) and all(gone[:n]) and all(gone[n + 1 :]):
+            gone[n] = True
     return gone
 
 
@@ -358,12 +386,13 @@ def stream_grounded(stream, sources: list[str]):
         for part in re.split("(?<=；)", text):  # 分號隔開的是不同的事
             clauses = [clause for clause in _CLAUSE_SPLIT.split(part) if clause]
             found = [_problems(clause) for clause in clauses]
-            for clause, bad in zip(clauses, found, strict=True):
-                if bad:
-                    logger.warning("略去一個子句：有 %d 處數字或個案判定沒有出處", len(bad))
-                    logger.debug("略去的子句（%s）：%s", "、".join(bad), clause.strip()[:60])
-            gone = _dropped(clauses, [bool(bad) for bad in found])
-            if more := sum(gone) - sum(bool(bad) for bad in found):
+            for clause, problems in zip(clauses, found, strict=True):
+                if problems:
+                    logger.warning("略去一個子句：有 %d 處數字或個案判定沒有出處", len(problems))
+                    logger.debug("略去的子句（%s）：%s", "、".join(problems), clause.strip()[:60])
+            bad = [bool(problems) for problems in found]
+            gone = _dropped(clauses, bad)
+            if more := sum(gone) - sum(bad):
                 logger.warning("連帶略去 %d 個子句：只留下它們，意思會變", more)
             suppressed += sum(gone)
             kept += [clause for clause, out in zip(clauses, gone, strict=True) if not out]
