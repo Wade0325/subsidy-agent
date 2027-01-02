@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.calc.loader import latest_ruleset
 from app.chat.parse import build_chunks, split_chunks, strip_header
 
 
@@ -120,6 +121,18 @@ def test_ltc_tables_are_split_per_care_code_with_prices():
     assert "機構住宿式喘息服務：給（支）付價格 2,310 元" in ga05.text
     assert "【喘息服務】" in ga05.text
     assert sum(ref.startswith("附表四·") and ref[4:6].isalpha() for ref in chunks) >= 150
+
+
+def test_rent_table_links_point_to_pages_that_show_the_numbers():
+    law = "三百億元中央擴大租金補貼專案計畫作業規定"
+    urls = {c.ref: c.source_url for c in build_chunks("rent") if c.law_name == law}
+    annexes = latest_ruleset().annexes
+    # 公報的附表 PDF 第 N 頁就是附表 N；下載連結（glrs 的 Download.ashx）點開看不到數字
+    assert urls[annexes.income].endswith("/images/Eg01.pdf#page=1")
+    assert urls["附表二"].endswith("/images/Eg01.pdf#page=2")
+    # 金額與加碼倍數在官方申請網站的網頁直接列出（2026-12-30 逐格比對相同）
+    assert urls[annexes.amount] == urls[annexes.bonus] == "https://has.nlma.gov.tw/house300e/front/infoExtend"
+    assert not any("Download.ashx" in url for url in urls.values())
 
 
 def test_ltc_table_links_point_to_pages_that_show_the_numbers():

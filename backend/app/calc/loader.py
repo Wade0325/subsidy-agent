@@ -13,7 +13,7 @@ RULES_DIR = Path(__file__).parent / "rules"
 
 
 def load_ruleset(version: str) -> RuleSet:
-    """載入指定版本的規則集（如 '2026-07-08'）。"""
+    """載入指定版本的規則集（如 '2026-12-30'）。"""
     path = RULES_DIR / f"v{version}.yaml"
     if not path.exists():
         raise FileNotFoundError(f"找不到規則版本檔：{path.name}")

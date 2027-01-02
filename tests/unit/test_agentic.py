@@ -192,6 +192,8 @@ def test_金額上限查詢的乘法由工具完成():
     assert out["base_amount"] == 2400 and out["multiplier"] == 1.2
     assert out["amount_with_bonus"] == 2880
     assert ctx.rule_facts and "2,880" in ctx.rule_facts[0]
+    # 編號跟著規則表：模型照這句話標出處，寫錯會引到評點表
+    assert "2,400 元（附表五）" in ctx.rule_facts[0] and "2,880 元（附表六）" in ctx.rule_facts[0]
 
 
 def test_省略級距時回傳全部三級():
@@ -221,7 +223,8 @@ def test_所得基準查詢():
     ctx = tools.ToolContext()
     out = json.loads(tools.dispatch(
         "get_income_threshold", {"county": "臺北市", "household_type": "married_or_child"}, ctx))
-    assert out["threshold"] == 71327
+    assert out["threshold"] == 72604
+    assert ctx.rule_facts[0].endswith("元（附表一）")
 
 
 def test_日誌只寫工具名稱_不寫查詢內容(monkeypatch, caplog):

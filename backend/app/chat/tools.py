@@ -32,7 +32,7 @@ TOPICS = {
     "career": "職涯補助（產業新尖兵計畫、就業保險失業給付）",
 }
 
-# 附表五的加碼類別：描述「規則有哪些加碼」，而非「使用者屬於哪一種」
+# 加碼表的類別：描述「規則有哪些加碼」，而非「使用者屬於哪一種」
 BONUS_CATEGORIES = {
     "single_youth": "單身青年",
     "newlywed_before_115": "新婚家庭（114/12/31 前登記結婚）",
@@ -124,7 +124,7 @@ TOOL_SPECS = [
             "level": {
                 "type": "integer",
                 "enum": [1, 2, 3],
-                "description": "附表四的級距；省略則一次回傳全部三級的上限",
+                "description": "補貼金額的級距；省略則一次回傳全部三級的上限",
             },
             "district": {
                 "type": "string",
@@ -144,7 +144,7 @@ TOOL_SPECS = [
     ),
     _spec(
         "get_bonus_multiplier",
-        "查詢附表五的加碼倍數。規則查詢，參數是加碼類別而非使用者身分。",
+        "查詢租金補貼的加碼倍數。規則查詢，參數是加碼類別而非使用者身分。",
         {
             "category": {"type": "string", "enum": list(BONUS_CATEGORIES)},
             "num_children": {"type": "integer", "description": "child_* 類別的子女數"},
@@ -153,7 +153,7 @@ TOOL_SPECS = [
     ),
     _spec(
         "get_income_threshold",
-        "查詢附表一的家庭成員平均每人每月所得基準。規則查詢，"
+        "查詢租金補貼的家庭成員平均每人每月所得基準。規則查詢，"
         "參數是縣市與家庭類型，不是使用者的實際所得。",
         {
             "county": _COUNTY_PROP,
@@ -232,12 +232,12 @@ def _tool_search_law(args: dict, ctx: ToolContext) -> str:
     if not isinstance(topic, str) or topic not in TOPICS:
         topic = None
     # 以「子查詢自己」重排，不用使用者的完整原始問題：agent 每次呼叫是一個有獨立
-    # 意圖的子問題，拿全域問題重排會讓精準的子查詢目標掉出前 5，agent 因此拿不到
+    # 意圖的子問題，拿全域問題重排會讓精準的子查詢目標掉出前幾名，agent 因此拿不到
     # 想要的段落、反覆換句話重搜直到燒光預算。
-    hits = retrieve_multi([query], rerank_query=query, topic=topic, n=5)
+    hits = retrieve_multi([query], rerank_query=query, topic=topic)
     if not hits and topic is not None:
         # 主題分包零命中多半是主題猜錯，自動以全語料再試一次
-        hits = retrieve_multi([query], rerank_query=query, topic=None, n=5)
+        hits = retrieve_multi([query], rerank_query=query, topic=None)
     ctx.results.append((query, hits))
 
     # 新穎率回饋：一條新東西都沒撈到時明講，讓模型改變策略而不是換句話再問一次
@@ -266,7 +266,8 @@ def _tool_search_law(args: dict, ctx: ToolContext) -> str:
 
 def _tool_get_amount_limit(args: dict, ctx: ToolContext) -> str:
     county_name = str(args.get("county") or "")
-    rule = latest_ruleset().county(county_name)
+    rules = latest_ruleset()
+    rule = rules.county(county_name)
     level = args.get("level")
     if level is not None and level not in (1, 2, 3):
         return _error("level 必須是 1、2 或 3；省略則回傳全部三級")
@@ -287,11 +288,11 @@ def _tool_get_amount_limit(args: dict, ctx: ToolContext) -> str:
     result: dict = {"county": rule.county, "district": district}
     if level:
         result |= {"level": level, "base_amount": bases[level]}
-        fact = f"{where} 第 {level} 級每月補貼金額上限 {bases[level]:,} 元（附表四）"
+        fact = f"{where} 第 {level} 級每月補貼金額上限 {bases[level]:,} 元（{rules.annexes.amount}）"
     else:
         result["base_amounts"] = {f"level_{lv}": v for lv, v in bases.items()}
         joined = "／".join(f"{bases[lv]:,}" for lv in levels)
-        fact = f"{where} 第 1／2／3 級每月補貼金額上限分別為 {joined} 元（附表四）"
+        fact = f"{where} 第 1／2／3 級每月補貼金額上限分別為 {joined} 元（{rules.annexes.amount}）"
 
     category = args.get("bonus_category")
     if category:
@@ -304,12 +305,12 @@ def _tool_get_amount_limit(args: dict, ctx: ToolContext) -> str:
         if level:
             result |= {"bonus_category": category, "multiplier": mult,
                        "amount_with_bonus": totals[level]}
-            fact += f"；套用「{label}」加碼 {mult} 倍後為 {totals[level]:,} 元（附表五）"
+            fact += f"；套用「{label}」加碼 {mult} 倍後為 {totals[level]:,} 元（{rules.annexes.bonus}）"
         else:
             result |= {"bonus_category": category, "multiplier": mult,
                        "amounts_with_bonus": {f"level_{lv}": v for lv, v in totals.items()}}
             joined = "／".join(f"{totals[lv]:,}" for lv in levels)
-            fact += f"；套用「{label}」加碼 {mult} 倍後分別為 {joined} 元（附表五）"
+            fact += f"；套用「{label}」加碼 {mult} 倍後分別為 {joined} 元（{rules.annexes.bonus}）"
 
     ctx.rule_facts.append(fact)
     return _json(result)
@@ -320,7 +321,7 @@ def _tool_get_bonus_multiplier(args: dict, ctx: ToolContext) -> str:
     if isinstance(got, dict):
         return _json(got)
     mult, label = got
-    ctx.rule_facts.append(f"加碼倍數：{label} 為 {mult} 倍（附表五）")
+    ctx.rule_facts.append(f"加碼倍數：{label} 為 {mult} 倍（{latest_ruleset().annexes.bonus}）")
     return _json({"category": args.get("category"), "multiplier": mult, "label": label})
 
 
@@ -329,11 +330,12 @@ def _tool_get_income_threshold(args: dict, ctx: ToolContext) -> str:
     household_type = args.get("household_type")
     if household_type not in ("normal", "married_or_child"):
         return _error("household_type 必須是 normal 或 married_or_child")
-    rule = latest_ruleset().county(county_name)
+    rules = latest_ruleset()
+    rule = rules.county(county_name)
     value = getattr(rule.income_threshold, household_type)
     label = "一般（最低生活費 3.0 倍）" if household_type == "normal" else "新婚或育有未成年子女（3.5 倍）"
     ctx.rule_facts.append(
-        f"{rule.county} 家庭成員平均每人每月所得基準：{label} {value:,} 元（附表一）"
+        f"{rule.county} 家庭成員平均每人每月所得基準：{label} {value:,} 元（{rules.annexes.income}）"
     )
     return _json({"county": rule.county, "household_type": household_type, "threshold": value})
 

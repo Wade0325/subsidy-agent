@@ -2,8 +2,8 @@
 
 資料維度：
 - 附表一：各縣市所得門檻（3.0 倍 / 婚育 3.5 倍）。
-- 附表四：各縣市「每月補貼金額上限」，部分縣市依「行政區」再細分 → AmountGroup。
-- 附表五：加碼倍數，依「登記結婚 / 生育日期」分兩套，另有單身青年類別 → BonusRules。
+- 附表五：各縣市「每月補貼金額上限」，部分縣市依「行政區」再細分 → AmountGroup。
+- 附表六：加碼倍數，依「登記結婚 / 生育日期」分兩套，另有單身青年類別 → BonusRules。
 
 純資料結構，不含任何計算邏輯（計算在 calc/engine.py）。
 """
@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 
 class LevelAmounts(BaseModel):
-    """第 1/2/3 級每戶每月最高基礎補貼金額（元）。來源：附表四。"""
+    """第 1/2/3 級每戶每月最高基礎補貼金額（元）。來源：附表五。"""
 
     level_1: int
     level_2: int
@@ -49,7 +49,7 @@ class CountyRule(BaseModel):
     amount_groups: list[AmountGroup]
     rent_cap: int | None = Field(None, description="附表二租金上限，待補")
     income_source_url: str = Field(..., description="附表一門檻數字的官方網頁（點開即可檢視，非下載連結）")
-    amount_source_url: str = Field(..., description="附表四級距金額的官方網頁（點開即可檢視，非下載連結）")
+    amount_source_url: str = Field(..., description="附表五級距金額的官方網頁（點開即可檢視，非下載連結）")
     verified: bool = False
     note: str | None = None
 
@@ -95,7 +95,7 @@ class NewlywedBonus(BaseModel):
 
 
 class BonusRules(BaseModel):
-    """全國一致的加碼倍數規則。來源：附表五。多重身分擇高補貼。"""
+    """全國一致的加碼倍數規則。來源：附表六。多重身分擇高補貼。"""
 
     rule_version: str
     single_youth: float = Field(..., description="單身青年加碼倍數")
@@ -104,14 +104,23 @@ class BonusRules(BaseModel):
     child_after_115: ChildScale = Field(..., description="115/1/1 後新生兒出生")
     economically_disadvantaged: float
     socially_disadvantaged: float
-    stacking_take_max: bool = Field(True, description="附表五註1：擇高補貼")
+    stacking_take_max: bool = Field(True, description="附表六註1：擇高補貼")
     source_url: str
     verified: bool = False
     note: str | None = None
 
 
+class Annexes(BaseModel):
+    """作業規定的附表編號。改版時附表會增刪，編號跟著移動，所以和數字一起放在規則表。"""
+
+    income: str = Field(..., description="所得基準")
+    amount: str = Field(..., description="各級距的每月補貼金額上限")
+    bonus: str = Field(..., description="加碼倍數")
+
+
 class RuleSet(BaseModel):
     rule_version: str
+    annexes: Annexes
     bonus: BonusRules
     counties: dict[str, CountyRule]
     default_county_key: str = Field(

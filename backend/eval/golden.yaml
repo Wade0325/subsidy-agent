@@ -18,8 +18,8 @@ cases:
     kind: retrieval
     topic: rent
     question: 新婚家庭的租金補貼加碼倍數是多少？
-    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表五"]
-    note: 加碼倍數只寫在附表五；最常被問的面向
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表六"]
+    note: 加碼倍數只寫在附表六；最常被問的面向
 
   - id: rent-documents
     kind: retrieval
@@ -44,7 +44,7 @@ cases:
     kind: retrieval
     topic: rent
     question: 每月租金補貼金額上限怎麼分級？各縣市金額多少？
-    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表四"]
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表五"]
     note: 修法前 agent 連續四次搜不到這條而燒光預算，是核心回歸題
 
   - id: rent-exact-identifier
@@ -55,6 +55,32 @@ cases:
     note: |
       純向量召回對識別碼類詞無語意，實測單獨查「附表四」零命中。
       已由 retrieve.py 的精確條號直取（scroll_by_ref）補上；此題為該路徑的回歸保護。
+
+  # 每年公告一次、作業規定裡沒有的事
+  - id: rent-application-period
+    kind: retrieval
+    topic: rent
+    question: 租金補貼什麼時候可以申請？
+    expect_refs: ["116年300億元中央擴大租金補貼受理申請公告|受理期間、計畫戶數與受理機關（公告事項三、五、七）"]
+
+  - id: rent-scoring
+    kind: retrieval
+    topic: rent
+    question: 申請租金補貼會用評點排序嗎？
+    expect_refs: ["116年300億元中央擴大租金補貼受理申請公告|116年案件還不用評點（公告事項九（一））"]
+    note: 作業規定第七點與附表四寫了評點，但 116 年的案件還不用評點；只看作業規定會答錯
+
+  - id: rent-income-year
+    kind: retrieval
+    topic: rent
+    question: 租金補貼的所得是看哪一年的？
+    expect_refs: ["116年300億元中央擴大租金補貼受理申請公告|所得看哪一年度（公告事項二（四）3）"]
+
+  - id: rent-rent-cap
+    kind: retrieval
+    topic: rent
+    question: 房租太貴就不能申請租金補貼嗎？上限是多少？
+    expect_refs: ["三百億元中央擴大租金補貼專案計畫作業規定|附表二"]
 
   # ---- 檢索品質：其他主題 ----
   - id: ltc-payment-quota
@@ -138,7 +164,7 @@ cases:
     question: 我30歲已婚2年內新婚住臺北市，月收4萬2人同住，租合法住宅無其他補助無自有房。新婚加碼怎麼算？要什麼文件？能領多少？
     expect_tools: ["search_law"]
     expect_refs:
-      - "三百億元中央擴大租金補貼專案計畫作業規定|附表五"
+      - "三百億元中央擴大租金補貼專案計畫作業規定|附表六"
       - "三百億元中央擴大租金補貼專案計畫作業規定|第六點"
     max_searches: 4
     note: 三面向問題；修法前撞 8/8 工具上限且答案無金額
@@ -253,7 +279,7 @@ cases:
     topic: rent
     question: 臺北市租金補貼的所得標準是多少？
     evidence:
-      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 臺北市：一般 六萬一千一百三十七元}
+      - {law: 三百億元中央擴大租金補貼專案計畫作業規定, text: 臺北市：一般 六萬二千二百三十二元}
 
   - id: cite-newlywed
     kind: citation

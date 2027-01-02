@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from app.calc.cite import build_estimate_citations
 from app.calc.engine import estimate
-from app.calc.loader import load_ruleset
+from app.calc.loader import latest_ruleset
 from app.schemas.calc_io import CalcInput
 
-RULES = load_ruleset("2026-07-08")
+RULES = latest_ruleset()
+ANNEXES = RULES.annexes
 
 
 def make_input(**overrides) -> CalcInput:
@@ -31,9 +32,9 @@ def cites_for(**overrides):
 def test_單身青年引用_年齡定義與加碼列():
     cites = cites_for()
     assert "未達四十歲" in cites["第二點"].quote  # 年齡規定的定義句
-    assert cites["附表四"].quote.startswith("第三級")
-    assert cites["附表五"].quote == "單身青年：一點二倍。"
-    assert "臺北市" in cites["附表一"].quote
+    assert cites[ANNEXES.amount].quote.startswith("第三級")
+    assert cites[ANNEXES.bonus].quote == "單身青年：一點二倍。"
+    assert "臺北市" in cites[ANNEXES.income].quote
     # 引句必須逐字存在於原文（前端 indexOf 定位的前提）
     for c in cites.values():
         if c.quote:
@@ -43,12 +44,12 @@ def test_單身青年引用_年齡定義與加碼列():
 def test_新婚115後引用對應加碼列():
     cites = cites_for(married=True, newlywed=True, marriage_after_115=True, household_size=2)
     assert "新婚家庭：指" in cites["第二點"].quote
-    assert "一點五倍" in cites["附表五"].quote
+    assert "一點五倍" in cites[ANNEXES.bonus].quote
 
 
 def test_未列名縣市所得引用落其餘縣市():
     cites = cites_for(county="宜蘭縣")
-    assert "其餘縣（市）" in cites["附表一"].quote
+    assert "其餘縣（市）" in cites[ANNEXES.income].quote
 
 
 def test_房屋不合法時引用第五點():

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from app.calc.loader import latest_ruleset
 from app.chat.models import Chunk
 from app.chat.parse import build_chunks
 from app.schemas.calc_io import CalcInput, CalcResult, EstimateCitation
@@ -24,7 +25,7 @@ def _rule_chunks() -> dict[str, Chunk]:
 def _line_with(chunk: Chunk, keyword: str) -> str | None:
     """回傳 chunk 原文中含關鍵字的整行（逐字存在，前端 indexOf 可定位）。
 
-    先找「以關鍵字開頭」的行，避免撞到僅提及關鍵字的他行（如附表四
+    先找「以關鍵字開頭」的行，避免撞到僅提及關鍵字的他行（如金額表
     「第二級：非屬第一級及第三級條件者」含「第三級」字樣）。
     """
     lines = [line.strip() for line in chunk.text.split("\n") if line.strip()]
@@ -50,7 +51,7 @@ def _identity_quote(inp: CalcInput, result: CalcResult) -> tuple[str, str] | Non
 
 
 def _bonus_quote(result: CalcResult) -> str | None:
-    """附表五加碼表：依擇高勝出的身分挑對應列。"""
+    """加碼表：依擇高勝出的身分挑對應列。"""
     reason = result.multiplier_reason or ""
     if "單身青年" in reason:
         return "單身青年：一點二倍"
@@ -71,6 +72,7 @@ def _bonus_quote(result: CalcResult) -> str | None:
 
 def build_estimate_citations(inp: CalcInput, result: CalcResult) -> list[EstimateCitation]:
     chunks = _rule_chunks()
+    annexes = latest_ruleset().annexes
     picked: list[tuple[str, str | None]] = []  # (chunk ref, quote 關鍵字或整句)
 
     # 1. 身分定義（年齡/婚姻/育兒規定）——引用實際採計的那條定義
@@ -90,20 +92,20 @@ def build_estimate_citations(inp: CalcInput, result: CalcResult) -> list[Estimat
     if not inp.housing_legal:
         picked.append(("第五點", None))
 
-    # 4. 所得基準（附表一）：引用該縣市那一列（未列名縣市落「其餘縣（市）」）
-    income_chunk = chunks.get("附表一")
+    # 4. 所得基準：引用該縣市那一列（未列名縣市落「其餘縣（市）」）
+    income_chunk = chunks.get(annexes.income)
     if income_chunk is not None:
         county_kw = inp.county if inp.county in income_chunk.text else "其餘縣（市）"
-        picked.append(("附表一", county_kw))
+        picked.append((annexes.income, county_kw))
 
-    # 5. 金額分級（附表四）：引用判定到的級距條件列
+    # 5. 金額分級：引用判定到的級距條件列
     if result.level:
-        picked.append(("附表四", f"第{'一二三'[result.level - 1]}級"))
+        picked.append((annexes.amount, f"第{'一二三'[result.level - 1]}級"))
 
-    # 6. 加碼倍數（附表五）：引用擇高勝出的那列
+    # 6. 加碼倍數：引用擇高勝出的那列
     bonus = _bonus_quote(result)
     if bonus:
-        picked.append(("附表五", bonus))
+        picked.append((annexes.bonus, bonus))
 
     citations: list[EstimateCitation] = []
     for ref, keyword in picked:

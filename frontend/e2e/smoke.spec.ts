@@ -189,9 +189,9 @@ test("走完整份問卷並得到精算結果（臺北單身青年→3,600 元�
   const applyLink = page.locator("#chat").getByRole("link", { name: "前往官方網站線上申請" });
   await expect(applyLink).toBeVisible();
   await expect(applyLink).toHaveAttribute("href", "https://has.nlma.gov.tw/house300e/");
-  // 左欄來源面板顯示個人化引用：單身青年 → 年齡定義句整句標亮、附表五加碼列
+  // 左欄來源面板顯示個人化引用：單身青年 → 年齡定義句整句標亮、附表六加碼列
   await expect(page.locator("#sources")).toContainText("未達四十歲");
-  await expect(page.locator("#sources")).toContainText("附表五");
+  await expect(page.locator("#sources")).toContainText("附表六");
   await expect(page.locator("#sources mark").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -275,9 +275,9 @@ test("所得題提供官方式門檻快選（低於門檻→照常算出金額�
   await clickPill(page, "皆無");
   await clickPill(page, "否");
   await fillNumber(page, "1");
-  // 所得題：題目帶入臺北市單人門檻 61,137，快選「低於」免輸入金額
-  await expect(page.locator("#chat")).toContainText("是否低於 61,137 元");
-  await clickPill(page, "低於 61,137 元");
+  // 所得題：題目帶入臺北市單人門檻 62,232，快選「低於」免輸入金額
+  await expect(page.locator("#chat")).toContainText("是否低於 62,232 元");
+  await clickPill(page, "低於 62,232 元");
   await expect(page.locator("#panel")).toContainText("低於門檻（自評）");
   await clickPill(page, "沒有");
   await clickPill(page, "是，合法住宅");

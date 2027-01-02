@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
+from app.calc.loader import latest_ruleset
 from app.chat.models import Chunk
 from app.chat.segments import split_segments
 
@@ -27,20 +28,28 @@ logger = logging.getLogger("rent.parse")
 
 REFERENCE_DIR = Path(__file__).resolve().parents[3] / "reference"
 GLRS = "https://glrs.moi.gov.tw/LawContent.aspx?id="
+GAZETTE = "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/"  # 行政院公報
 MOL = "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id="
+_RENT_TABLES_PDF = GAZETTE + "eg032185/ch02/type2/gov10/num1/images/Eg01.pdf"  # 作業規定附表一～六
 
 # (相對 reference 路徑, 法規名稱, source_url, 修正日期, 狀態, 主題)
 # 主題分包：rent＝租金補貼/租屋；ltc＝長照3.0；career＝職涯補助
 CORPUS: list[tuple[str, str, str, str, str, str]] = [
-    ("laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.html",
-     "三百億元中央擴大租金補貼專案計畫作業規定", GLRS + "GL001395", "民國115年01月09日", "current", "rent"),
-    # 附表一/四/五（所得基準、金額分級、加碼倍數）：精算與問答的權威數字來源。
-    # 文字轉錄自 glrs 附表 PDF；顯示用 source_url 依 ref 覆寫成官方網頁（RENT_TABLE_URLS），
+    # 本文收公報，不收 glrs 網頁：網頁的第九點還寫「附表四及附表五」，和公報、修正對照表不同
+    # （2026-12-30 比對，其餘 16 點相同）
+    ("laws/GL001395_三百億元中央擴大租金補貼專案計畫作業規定.txt",
+     "三百億元中央擴大租金補貼專案計畫作業規定", GAZETTE + "eg032185/ch02/type2/gov10/num1/Eg.htm",
+     "民國115年10月06日", "current", "rent"),
+    # 附表一/五/六（所得基準、金額分級、加碼倍數）：精算與問答的權威數字來源。
+    # 文字轉錄自附表 PDF；顯示用 source_url 依 ref 指到附表那一頁（RENT_TABLE_URLS），
     # 引用連結點開要能直接看到數字、不觸發下載
-    ("laws/GL001395_作業規定附表_115.txt",
-     "三百億元中央擴大租金補貼專案計畫作業規定",
-     "https://glrs.moi.gov.tw/Download.ashx?FileID=24830&id=GL001395&type=LAW",
-     "民國115年01月09日", "current", "rent"),
+    ("laws/GL001395_作業規定附表_116.txt",
+     "三百億元中央擴大租金補貼專案計畫作業規定", _RENT_TABLES_PDF,
+     "民國115年10月06日", "current", "rent"),
+    # 受理期間、戶數、舊戶與審查基準日、所得看哪一年度，每年公告一次，作業規定裡沒有
+    ("laws/MOI_300億租金補貼受理申請公告_116.txt",
+     "116年300億元中央擴大租金補貼受理申請公告", GAZETTE + "eg032189/ch02/type3/gov10/num5/Eg.htm",
+     "民國115年10月13日", "current", "rent"),
     ("laws/GL000315_住宅法.html", "住宅法", GLRS + "GL000315", "民國115年03月04日", "current", "rent"),
     ("laws/GL000438_住宅法施行細則.html", "住宅法施行細則", GLRS + "GL000438", "民國113年12月12日", "current", "rent"),
     ("laws/GL001049_租賃住宅市場發展及管理條例.html",
@@ -118,13 +127,16 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "https://www.bli.gov.tw/0005475.html", "民國114年11月21日修正發布", "current", "career"),
 ]
 
-# 租金補貼附表 chunk 的顯示來源：附表一在不動產資訊平台「申請條件」頁（表2），
-# 附表四/五在官方申請網站「分級制度說明」頁。key 用 startswith 比對，涵蓋「附表四·1」子塊
-RENT_TABLES_FILE = "laws/GL001395_作業規定附表_115.txt"
+# 租金補貼附表 chunk 的顯示來源：都連到公報的附表 PDF（第 N 頁就是附表 N，瀏覽器直接打開），
+# 只有金額表與加碼表改連官方申請網站的「分級制度說明」頁，那裡直接列出數字。
+# 哪一張是金額表、加碼表讀規則表的 annexes。key 用 startswith 比對，涵蓋「附表四·1」子塊
+RENT_TABLES_FILE = "laws/GL001395_作業規定附表_116.txt"
+_RENT_LEVELS_PAGE = "https://has.nlma.gov.tw/house300e/front/infoExtend"
+_ANNEXES = latest_ruleset().annexes
 RENT_TABLE_URLS = {
-    "附表一": "https://pip.moi.gov.tw/Publicize/Info/B1020?y=115&n=%E7%94%B3%E8%AB%8B%E6%A2%9D%E4%BB%B6",
-    "附表四": "https://has.nlma.gov.tw/house300e/front/infoExtend",
-    "附表五": "https://has.nlma.gov.tw/house300e/front/infoExtend",
+    **{f"附表{n}": f"{_RENT_TABLES_PDF}#page={i}" for i, n in enumerate("一二三四五六", 1)},
+    _ANNEXES.amount: _RENT_LEVELS_PAGE,
+    _ANNEXES.bonus: _RENT_LEVELS_PAGE,
 }
 
 # 長照附表 chunk 的顯示來源：連結點開要看得到那個數字（law.moj 法規頁只有附件下載連結）。
@@ -143,6 +155,7 @@ LAYOUTS = {
     "laws/MOHW_長照服務項目與給付_1966.txt": "section",
     "laws/BLI_失業給付與就保給付_彙整.txt": "section",
     "laws/BLI_勞保投保薪資分級表_115.txt": "section",
+    "laws/MOI_300億租金補貼受理申請公告_116.txt": "section",
 }
 
 # glrs 網頁殼的導覽與頁尾殘渣（「您的瀏覽器不支援JavaScript…」那批）：

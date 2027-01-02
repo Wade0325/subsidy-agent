@@ -9,6 +9,7 @@ os.environ.setdefault("QDRANT_PATH", tempfile.mkdtemp(prefix="qdrant_test_"))
 
 import pytest  # noqa: E402
 
+from app.calc.loader import latest_ruleset  # noqa: E402
 from app.chat.embed import get_embedder  # noqa: E402
 from app.chat.parse import build_chunks  # noqa: E402
 from app.chat.retrieve import retrieve  # noqa: E402
@@ -51,6 +52,20 @@ def test_ranked_by_descending_score():
     assert scores == sorted(scores, reverse=True)
 
 
+def test_排第六的條文也交給模型(monkeypatch):
+    """房東的稅賦優惠要看住宅法第 15、16 條。收進 116 年的受理申請公告以後，真的重排模型把第 16 條
+    排在第 6：只交 5 段時，答案會漏掉地價稅。"""
+
+    class RankedReranker:
+        name = "stub-ranked"
+
+        def rerank(self, query, docs):
+            return [1 - i / 100 for i in range(len(docs))]
+
+    monkeypatch.setattr("app.chat.retrieve.get_reranker", lambda: RankedReranker())
+    assert len(retrieve("房東把房子租給領租金補貼的房客，有什麼稅賦優惠？", topic="rent")) >= 6
+
+
 def test_低於相關性門檻一律過濾(monkeypatch):
     """離題問題防護：重排分數全低於門檻時回空，不硬湊 top-n。"""
 
@@ -79,7 +94,7 @@ def test_門檻可由環境變數調整(monkeypatch):
 
 
 def test_附表語料涵蓋加碼與級距_bug回歸_65歲弱勢加碼答不出():
-    """附表一/四/五 必須在語料中，否則「弱勢加碼多少」「各縣市補多少」類問題
+    """所得基準、金額表與加碼表必須在語料中，否則「弱勢加碼多少」「各縣市補多少」類問題
     會因語料不含答案而由 LLM 拼湊出錯誤回答。"""
     chunks = build_chunks()
     tables = {
@@ -87,11 +102,12 @@ def test_附表語料涵蓋加碼與級距_bug回歸_65歲弱勢加碼答不出(
         for c in chunks
         if c.ref.startswith("附表") and c.law_name == "三百億元中央擴大租金補貼專案計畫作業規定"
     }  # 長照給付辦法也有附表五，須以法規名區分
-    assert set(tables) >= {"附表一", "附表四", "附表五"}
-    assert "社會弱勢：一點二倍" in tables["附表五"]
-    assert "擇高補貼" in tables["附表五"]
-    assert "未具有經濟或社會弱勢身分者" in tables["附表四"]  # 第三級條件
-    assert "八千元" in tables["附表四"]  # 臺北市第一級
+    annexes = latest_ruleset().annexes
+    assert set(tables) >= {annexes.income, annexes.amount, annexes.bonus}
+    assert "社會弱勢：一點二倍" in tables[annexes.bonus]
+    assert "擇高補貼" in tables[annexes.bonus]
+    assert "未具有經濟或社會弱勢身分者" in tables[annexes.amount]  # 第三級條件
+    assert "八千元" in tables[annexes.amount]  # 臺北市第一級
 
 
 def test_主題過濾只回傳該主題語料():

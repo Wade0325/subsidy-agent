@@ -1,14 +1,14 @@
-"""規則引擎對帳測試（完整官方精算模型，數字依 v2026-07-08.yaml / 附表一/四/五）。"""
+"""規則引擎對帳測試（完整官方精算模型，數字依最新的規則表）。"""
 
 from __future__ import annotations
 
 import pytest
 
 from app.calc.engine import _pick_multiplier, estimate
-from app.calc.loader import load_ruleset
+from app.calc.loader import latest_ruleset
 from app.schemas.calc_io import CalcInput
 
-RULES = load_ruleset("2026-07-08")
+RULES = latest_ruleset()
 
 
 def make_input(**overrides) -> CalcInput:
@@ -165,7 +165,7 @@ def test_income_over_threshold_ineligible():
 
 
 def test_income_relaxed_threshold_for_child_family():
-    # 有子女 → 3.5 倍門檻 71,327；2人月入 130,000 → 每人 65,000 < 71,327 通過
+    # 有子女 → 3.5 倍門檻 72,604；2人月入 130,000 → 每人 65,000 < 72,604 通過（一般門檻是 62,232）
     r = estimate(
         make_input(num_children=1, household_size=2, monthly_income_total=130000),
         RULES,
@@ -186,8 +186,8 @@ def test_income_self_assessed_below_passes():
     )
     assert r.eligible
     step = next(s for s in r.steps if s.label == "所得門檻檢查")
-    # 臺北市單人：61,137 × 1 人；自評低於門檻
-    assert "自評" in step.detail and "61,137" in step.detail
+    # 臺北市單人：62,232 × 1 人；自評低於門檻
+    assert "自評" in step.detail and "62,232" in step.detail
 
 
 def test_income_self_assessed_over_ineligible():
@@ -198,7 +198,7 @@ def test_income_self_assessed_over_ineligible():
 
 
 def test_income_self_assessed_uses_household_and_relaxed_threshold():
-    # 有子女 2 人家庭 → 3.5 倍門檻 71,327 × 2 = 142,654（全家合計）
+    # 有子女 2 人家庭 → 3.5 倍門檻 72,604 × 2 = 145,208（全家合計）
     r = estimate(
         make_input(
             monthly_income_total=None,
@@ -209,7 +209,7 @@ def test_income_self_assessed_uses_household_and_relaxed_threshold():
         RULES,
     )
     step = next(s for s in r.steps if s.label == "所得門檻檢查")
-    assert "142,654" in step.detail and "3.5 倍" in step.detail
+    assert "145,208" in step.detail and "3.5 倍" in step.detail
 
 
 def test_income_missing_both_rejected():
@@ -220,7 +220,7 @@ def test_income_missing_both_rejected():
 # ---------- 級距判定：家庭成員人數（回歸） ----------
 
 def test_第3級須為家庭成員一人():
-    """附表四原文：「第三級：家庭成員一人且未滿四十歲…」
+    """金額表原文：「第三級：家庭成員一人且未滿四十歲…」
 
     回歸：先前用「未婚且無子女」當代理條件而未檢查人數，未婚無子女但與家人
     同戶者被誤判第 3 級，臺北市基礎 3,000 而非 5,000，加碼後每月少算 2,400 元。
