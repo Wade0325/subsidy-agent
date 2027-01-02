@@ -16,7 +16,7 @@ from app.schemas.profile import Profile
 from app.schemas.scan_io import SchemeResult
 from app.schemas.scheme_rules import LtcRules
 
-_LAW_MAIN = "長期照顧服務申請及給付辦法"       # 本文節選（第7條、第14條）
+_LAW_MAIN = "長期照顧服務申請及給付辦法"
 _LAW_TABLES = "長期照顧服務申請及給付辦法附表"  # 附表二/四/五
 _LAW_1966 = "長照服務項目與給付"               # 1966 專區彙整（住宿機構補助）
 

@@ -63,6 +63,25 @@ cases:
     question: 長照需要等級對應的照顧及專業服務給付額度是多少？
     expect_refs: ["長期照顧服務申請及給付辦法附表|*"]
 
+  - id: ltc-foreign-caregiver
+    kind: retrieval
+    topic: ltc
+    question: 家裡請了外籍看護，還可以用長照嗎？額度會變少嗎？
+    expect_refs: ["長期照顧服務申請及給付辦法|第10條"]
+    note: 只給三成額度、不能用在居家照顧。條文寫「聘僱外國人從事家庭看護工作」，和口語差很多
+
+  - id: ltc-unused-quota
+    kind: retrieval
+    topic: ltc
+    question: 這個月的長照額度沒用完，可以留到下個月嗎？
+    expect_refs: ["長期照顧服務申請及給付辦法|第12條"]
+
+  - id: ltc-residents-excluded
+    kind: retrieval
+    topic: ltc
+    question: 住在養護機構的人，還能申請居家服務嗎？
+    expect_refs: ["長期照顧服務申請及給付辦法|第2條"]
+
   - id: career-newcomer
     kind: retrieval
     topic: career

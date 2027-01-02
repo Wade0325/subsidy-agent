@@ -81,9 +81,8 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
      "長期照顧服務申請及給付辦法附表",
      "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059",
      "民國114年06月19日修正", "current", "ltc"),
-    # 本文節選：給付對象等級（第7條）與部分負擔第一/二/三類身分別定義（第14條）
-    # ——附表只有比率沒有身分定義，健檢方案引用與規則表對帳需要這段
-    ("laws/L0070059_長照給付辦法_本文節選.txt",
+    # 誰能用、額度怎麼用、哪些不能重複、部分負擔的身分別：附表只有金額與比率
+    ("laws/L0070059_長照給付辦法_本文.txt",
      "長期照顧服務申請及給付辦法",
      "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059",
      "民國114年06月19日修正", "current", "ltc"),
