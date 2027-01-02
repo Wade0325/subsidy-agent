@@ -172,10 +172,15 @@ def test_salary_table_cap():
 
 
 def test_salary_table_title_says_the_top_level():
-    # 標題的「最高一級」是整理時加的，換成正式發布的分級表時要跟著改
+    # 標題的「最高一級」是整理時加的，分級表改版時要跟著改
     m = re.search(r"^◎ .*最高一級 ([\d,]+) 元", SALARY_TXT, re.MULTILINE)
     assert m
     assert int(m.group(1).replace(",", "")) == max(_salary_levels(SALARY_TXT))
+
+
+def test_salary_table_link_is_the_table_in_the_corpus():
+    # 健檢結果的連結要打開問答引用的同一張表：分級表改版時只換一邊，就會連到舊的
+    assert EI_RULES.benefit.salary_table_source_url in SALARY_TXT
 
 
 def test_salary_cap_matches_press_release():

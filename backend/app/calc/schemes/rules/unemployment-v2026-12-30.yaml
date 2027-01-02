@@ -12,7 +12,7 @@ benefit:
   dependent_max: 2        # 最多計至百分之二十（= 2 人）
   insured_salary_cap: 50600    # 就業保險投保薪資分級表第 12 級
   source_url: "https://laws.mol.gov.tw/FLAW/FLAWDAT0202.aspx?id=FL023221"
-  salary_table_source_url: "https://www.mol.gov.tw/1607/1632/1633/102791/post"
+  salary_table_source_url: "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032242/ch08/type1/gov82/num51/images/Eg01.pdf"
   verified: true
 
 previous:  # 新制施行前的規定：離職前 6 個月或投保期間還有一部分在舊制的人，要提醒他結果不同

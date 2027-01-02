@@ -309,10 +309,10 @@ laws:
   - name: 就業保險投保薪資分級表（116年1月1日起適用）
     file: laws/MOL_就業保險投保薪資分級表_116.txt
     authority: 勞動部
-    source_url: "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032224/ch08/type3/gov82/num19/images/Eg01.pdf"
-    revised: 民國115年12月03日預告草案（勞動保1字第1150157821號），正式發布後要換掉
-    fetched: 2026-12-30
+    source_url: "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032242/ch08/type1/gov82/num51/images/Eg01.pdf"
+    revised: 民國115年12月30日訂定（勞動保1字第1150102990號令），116年1月1日生效
+    fetched: 2027-01-03
     status: current
-    note: 全表12級（30,900～50,600），部分工時與庇護性就業另有較低級距。上限50,600已由勞動部
-      12月23日新聞稿證實；整張表還是預告草案，正式發布的分級表刊登公報後要逐字核對、換掉才能合併
+    note: 全表12級（30,900～50,600），部分工時與庇護性就業另有較低級距。上限50,600另有勞動部
+      12月23日新聞稿可以對
     role: 失業給付金額上限的計算依據

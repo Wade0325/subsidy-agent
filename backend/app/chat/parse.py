@@ -129,7 +129,7 @@ CORPUS: list[tuple[str, str, str, str, str, str]] = [
     # 投保薪資上限（12 級，最高 50,600）：「失業給付最多能領多少」的計算依據
     ("laws/MOL_就業保險投保薪資分級表_116.txt",
      "就業保險投保薪資分級表",
-     "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032224/ch08/type3/gov82/num19/images/Eg01.pdf",
+     "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032242/ch08/type1/gov82/num51/images/Eg01.pdf",
      "民國116年01月01日施行", "current", "career"),
 ]
 
