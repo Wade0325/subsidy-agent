@@ -84,6 +84,13 @@ def test_超過舊上限_提醒的金額含眷屬加給():
     assert any("36,640" in w for w in r.warnings)
 
 
+def test_填的已經是平均時_提醒說不用再調整():
+    # 116 年 1 月離職：5 個月投保 45,800 元、1 個月 50,600 元，合計除以六（施行細則第 12-2 條）
+    r = SCHEME.evaluate(make_profile(avg_insured_salary=46600))
+    assert r.estimated_amount == 27960
+    assert any("不用再調整" in w for w in r.warnings)
+
+
 def test_沒有超過舊上限_金額不受影響_不提醒():
     r = SCHEME.evaluate(make_profile(avg_insured_salary=45800))
     assert not any("45,800" in w for w in r.warnings)

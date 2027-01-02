@@ -156,6 +156,7 @@ class UnemploymentScheme:
                 f"前 6 個月的平均，{new_year - 1} 年的月份上限是 {previous.insured_salary_cap:,} 元："
                 f"{new_year - 1} 年底以前離職的每月約 {before:,} 元，"
                 f"前 6 個月有一部分在 {new_year - 1} 年的介於兩者之間。"
+                "你填的如果就是這 6 個月投保薪資的平均，金額已經是對的，不用再調整。"
             )
 
         monthly = round(salary_used * ratio_total)
