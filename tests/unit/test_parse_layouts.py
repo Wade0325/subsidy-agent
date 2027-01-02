@@ -72,6 +72,14 @@ def test_qa_numbers_must_be_consecutive():
     assert _refs(text, "qa") == ["問答1", "問答2", "問答3"]
 
 
+def test_pioneer_faq_splits_into_its_18_questions():
+    faq = [c for c in build_chunks("career") if c.law_name == "產業新尖兵計畫問答集"]
+    assert [c.ref for c in faq] == [f"問答{i}" for i in range(1, 19)]
+    assert {c.source_url for c in faq} == {"https://ttms.etraining.gov.tw/eYVTR/eFAQ?selPlan=7"}
+    # 題目與答案要在同一塊：問「打電話問哪裡」時，分機才會跟著出來
+    assert "可以洽詢？" in faq[17].text and "(02)8995-6399分機1814~1819、1821" in faq[17].text
+
+
 def test_outline_refs_carry_chapter_and_section():
     goal = "營造共生社區，促進健康老化，這一行足夠長不會被當作殘渣。"
     text = (

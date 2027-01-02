@@ -68,6 +68,18 @@ def test_career主題關鍵數字齊備():
     assert "45,800" in corpus  # 115年投保薪資上限（分級表第11級）
 
 
+def test_career語料不指向已停用的新尖兵網站():
+    """elite.taiwanjobs.gov.tw 在 115 年 11 月 30 日停止使用，改到青年職訓資源網。"""
+    chunks = corpus_chunks("career")
+    assert not [c.ref for c in chunks if "elite.taiwanjobs.gov.tw" in c.text + c.source_url]
+
+
+def test_career語料寫明AI工具費包含在訓練費上限內():
+    """新聞稿寫「另補助最高 8,000 元」，規定寫在每人 10 萬元額度內、不另增加：以規定為準。"""
+    corpus = "\n".join(c.text for c in corpus_chunks("career")).replace(" ", "")
+    assert "應於本計畫每人最高補助新臺幣10萬元額度內編列，不另增加補助額度" in corpus
+
+
 def test_career規則含修法草案警示():
     """就保法修正草案（等待期7日等）未三讀生效，主題規則須提醒模型勿當現行制度。"""
     _, career_system = _corpus("career")

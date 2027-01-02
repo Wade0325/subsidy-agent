@@ -113,6 +113,18 @@ cases:
     question: 產業新尖兵學習獎勵金每月多少？
     expect_refs: ["失業青年職前訓練獎勵要點|第五點"]
 
+  - id: career-pioneer-ai-tools
+    kind: retrieval
+    topic: career
+    question: 產業新尖兵的課程會補助付費的 AI 工具嗎？
+    expect_refs: ["產業新尖兵計畫訓練課程辦理原則|*"]
+
+  - id: career-pioneer-contact
+    kind: retrieval
+    topic: career
+    question: 想參加產業新尖兵，中部要打電話問誰？
+    expect_refs: ["產業新尖兵計畫問答集|問答18"]
+
   - id: career-waiting-period
     kind: retrieval
     topic: career
