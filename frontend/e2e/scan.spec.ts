@@ -119,6 +119,24 @@ test("缺項按鈕聚焦表單欄位→補填→重掃轉為符合（長照第5�
   await expect(page.locator("#card-ltc")).toContainText("24,100 元");
 });
 
+test("住宿式機構補助：沒評估過等級，有中度以上身心障礙證明也判得出來（每月 15,000）", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await expect(page.locator("#pf-residential_basis")).toBeHidden();
+  await page.locator("#pf-uses_residential_care").getByRole("button", { name: "是", exact: true }).click();
+  await page.locator("#pf-residential_basis").getByRole("button", { name: "有中度以上身心障礙證明" }).click();
+  await page.locator("#scan-run").click();
+  const card = page.locator("#card-ltc");
+  await expect(card).toContainText("每月最高");
+  await expect(card).toContainText("15,000 元");
+  await expect(card).toContainText("不能再用居家、社區、喘息等長照服務");
+  // 改成 112 年以前就入住：每月 5,000 元
+  await page.locator("#pf-residential_basis").getByRole("button", { name: "112/1/1 前就入住到現在" }).click();
+  await page.locator("#scan-run").click();
+  await expect(card).toContainText("5,000 元");
+  await card.locator("details summary").click();
+  await expect(card.locator("mark").first()).toContainText("補助金額 5,000 元/每月");
+});
+
 test("只填 1 歲：可判定的方案直接進不符合（4❌＋1⚠️），不全掛缺資料", async ({ page }) => {
   await seedProfile(page, { age: 1 });
   await page.goto("/", { waitUntil: "networkidle" });

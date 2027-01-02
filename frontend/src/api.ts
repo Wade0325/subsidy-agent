@@ -110,7 +110,8 @@ export interface ProfileData {
   dependents?: number | null;
   care_level?: number | null;
   uses_residential_care?: boolean | null;
-  tax_rate_below_20?: boolean | null;
+  // 等級未達 4 級或未評估時，住宿式機構補助的其他資格
+  residential_basis?: "disability_moderate" | "resident_before_112" | "none" | null;
 }
 
 // /api/scan 回傳：每方案一筆三態結果

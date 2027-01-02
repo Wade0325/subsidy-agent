@@ -105,7 +105,20 @@ cases:
     kind: retrieval
     topic: ltc
     question: 住進長照住宿式機構，政府補助多少？
-    expect_refs: ["長照服務項目與給付|住宿式服務機構使用者補助方案"]
+    expect_refs: ["住宿式服務機構使用者補助方案|伍、二至五 補助金額及核發方式"]
+
+  - id: ltc-residential-exclusive
+    kind: retrieval
+    topic: ltc
+    question: 住在護理之家領補助，還能用居家服務嗎？
+    expect_refs: ["住宿式服務機構使用者補助方案|伍、六 注意事項"]
+    note: 同一個月不能重複的補助寫在方案的注意事項，和金額不在同一段
+
+  - id: ltc-residential-deadline
+    kind: retrieval
+    topic: ltc
+    question: 住宿式機構補助什麼時候要申請？
+    expect_refs: ["住宿式服務機構使用者補助方案|陸、一(一)至(三) 申請程序與期限"]
 
   - id: career-reward-amount
     kind: retrieval
@@ -293,8 +306,9 @@ cases:
     topic: ltc
     question: 住進長照住宿式機構，政府補助多少？
     evidence:
-      - {law: 長照服務項目與給付, text: 最高每人每年6萬元之補助}
-      - {law: 長照服務項目與給付, text: 調增補助為每人每年12萬元}
+      - {law: 住宿式服務機構使用者補助方案, text: "補助金額 15,000 元/每月；資格認定條件為以下擇一"}
+      - {law: 住宿式服務機構使用者補助方案, text: "既有住民：補助金額 5,000 元/每月"}
+    note: 115 年起按月計算、不看所得稅率；1966 頁的說明仍提到 112 到 114 年的每年 12 萬元，不能當成現在的金額
 
   - id: cite-pioneer-reward
     kind: citation

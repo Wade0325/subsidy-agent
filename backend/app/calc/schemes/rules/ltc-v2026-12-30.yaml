@@ -1,6 +1,6 @@
 # 長照給付（長期照顧服務申請及給付辦法 114-06-19 修正）規則表
 # 數字對帳：tests/unit/test_rules_conformance_ltc.py（對 reference/laws/ 原文）
-rule_version: "2026-07-27"
+rule_version: "2026-12-30"
 
 care_monthly:  # 附表二：各等級每月照顧及專業服務額度（B、C 碼）
   2: 10020
@@ -46,11 +46,14 @@ identity_class_map:
   mid_low_income: 1
   none: 3
 
-residential:  # 住宿式服務機構使用者補助（1966 專區彙整）
-  general_yearly: 60000
-  tax_rate_threshold: 20
-  level4_up_yearly: 120000
-  min_level_no_meanstest: 4  # 等級達 4 級以上調增為 12 萬/年並取消排富
+residential:  # 住宿式服務機構使用者補助方案（115 年 8 月 28 日核定，115-01-01 起適用），金額都是每月
+  monthly: 15000                             # 中、重度失能：等級達 min_level 級以上，或持有中度以上身心障礙證明
+  min_level: 4
+  existing_resident_monthly: 5000            # 既有住民：下面這一天之前（不含）已入住，未經評估或未達 min_level 級
+  existing_resident_before: "112 年 1 月 1 日"
+  disability_addon_monthly: 5000             # 身心障礙者住宿費用加碼補助：已領身心障礙者住宿式照顧費用補助的人
+  disability_addon_approved_until: "115 年度" # 加碼補助限這一年度以前（含）就核定的人
+  apply_until: "12 月 16 日"                  # 當年度的申請受理期限
   source_url: "https://1966.gov.tw/LTC/cp-6457-69925-207.html"
 
 source_url: "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0070059"

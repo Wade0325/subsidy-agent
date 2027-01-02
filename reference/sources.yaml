@@ -147,11 +147,34 @@ laws:
     file: laws/MOHW_長照服務項目與給付_1966.txt
     authority: 衛生福利部長期照顧司
     source_url: "https://1966.gov.tw/LTC/np-6450-207.html"
-    revised: 民國115年07月09日更新（各頁更新日不同，見檔內各節）
-    fetched: 2026-07-17
+    revised: 民國115年11月16日更新（各頁更新日不同，見檔內各節）
+    fetched: 2026-12-30
     status: current
-    note: 彙整 1966 專區六頁——照顧服務/專業服務(復能給付)/交通接送/輔具與居家無障礙/喘息服務(價格表)/住宿式機構使用者補助(每年最高12萬)；各節附原頁 URL
+    note: 彙整 1966 專區六頁——照顧服務/專業服務(復能給付)/交通接送/輔具與居家無障礙/喘息服務(價格表)/住宿式機構使用者補助(每月最高1萬5,000元)；各節附原頁 URL。
+      2026-12-30 六頁都和官方頁重新比對：住宿式機構使用者補助的內文改版，其餘五頁內文沒有變
     role: 長照3.0 具體福利與補助（四包錢額度與服務內容）
+  - name: 住宿式服務機構使用者補助方案（115 年 8 月 28 日核定本，節選）
+    file: laws/MOHW_住宿式服務機構使用者補助方案_115.txt
+    authority: 衛生福利部
+    source_url: "https://1966.gov.tw/LTC/cp-6457-69925-207.html"
+    download_url: "https://www.mohw.gov.tw/dl-102464-0fdda332-2964-4525-a998-cb55761c255c.html"
+    announced_at: "https://www.mohw.gov.tw/cp-16-87895-1.html"   # 115 年 9 月 10 日公告
+    revised: 民國115年08月28日核定（自 115-01-01 起適用，期程至 117-12-31）
+    fetched: 2026-12-30
+    status: current
+    note: 取代 114 年以前每年最高 6 萬元／12 萬元、有所得稅率門檻的舊制。節選肆至捌與拾貳；補助金額表是合併儲存格，
+      逐列轉寫，其餘文字和 PDF 逐字比對過（5,885 字相同）
+    role: 住宿式機構補助的資格、每月金額、同月不得重複的補助與申請期限
+  - name: 住宿式服務機構使用者補助方案問答集（民眾版，節選 Q28、Q37）
+    file: laws/MOHW_住宿式服務機構使用者補助方案_問答集節選.txt
+    authority: 衛生福利部
+    source_url: "https://1966.gov.tw/LTC/cp-6457-69925-207.html"
+    download_url: "https://www.mohw.gov.tw/dl-102600-e2676cd5-c570-41fd-8f29-0e1921ca8efe.html"
+    revised: 民國115年10月19日
+    fetched: 2026-12-30
+    status: current
+    note: 方案拾貳寫 115 年度的時程另外函知地方政府，實際日期（9 月 14 日起受理，12 月 16 日截止）在這兩題
+    role: 住宿式機構補助 115 年度的申請期限
   - name: 長期照顧服務申請及給付辦法 附表二/四/四之一/五
     file: laws/L0070059_長照給付辦法附表.txt
     authority: 衛生福利部
